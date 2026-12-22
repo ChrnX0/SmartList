@@ -1,0 +1,23 @@
+.botao {
+  min-height: var(--toque-minimo);
+  padding: 0 var(--espaco);
+  font: inherit;
+  font-weight: 600;
+  color: var(--cor-texto);
+  background: var(--cor-fundo);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  cursor: pointer;
+  /* Sem isto, dois toques rápidos dão zoom na página. */
+  touch-action: manipulation;
+}
+
+.principal {
+  color: var(--cor-sobre-destaque);
+  background: var(--cor-destaque);
+  border-color: var(--cor-destaque);
+}
+
+.botao[aria-disabled='true'] {
+  cursor: progress;
+}

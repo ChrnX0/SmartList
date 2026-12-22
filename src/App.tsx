@@ -7,8 +7,8 @@ import { Entrar } from './telas/entrar/Entrar';
 import { AvisoRecusa } from './ui/AvisoRecusa';
 import { AvisoVersao } from './ui/AvisoVersao';
 import { BarraConexao } from './ui/BarraConexao';
+import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
-import estilos from './ui/BotaoSair.module.css';
 
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
@@ -41,9 +41,7 @@ function Parado({ texto }: { texto: string }) {
   return (
     <>
       <p role="alert">{texto}</p>
-      <button type="button" className={estilos.botao} onClick={() => window.location.reload()}>
-        Tentar de novo
-      </button>
+      <Botao onClick={() => window.location.reload()}>Tentar de novo</Botao>
     </>
   );
 }

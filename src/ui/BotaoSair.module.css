@@ -1,28 +1,10 @@
-.botao {
-  min-height: var(--toque-minimo);
-  padding: 0 var(--espaco);
-  font: inherit;
-  font-weight: 600;
-  color: var(--cor-texto);
-  background: var(--cor-fundo);
-  border: 1px solid var(--cor-borda);
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.principal {
-  color: var(--cor-sobre-destaque);
-  background: var(--cor-destaque);
-  border-color: var(--cor-destaque);
-}
-
 .dialogo {
   box-sizing: border-box;
   max-width: min(24rem, calc(100vw - 2 * var(--espaco)));
   color: var(--cor-texto);
   background: var(--cor-fundo);
   border: 1px solid var(--cor-borda);
-  border-radius: 8px;
+  border-radius: var(--raio);
 }
 
 .dialogo p {
@@ -33,8 +15,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--espaco) / 2);
-}
-
-.botao[aria-disabled='true'] {
-  cursor: progress;
 }

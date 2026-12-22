@@ -1,21 +1,41 @@
+/*
+  As cores e medidas do app, num lugar só.
+  A cor de destaque é uma só e quer dizer "fazer": numa lista, é só o botão de baixa.
+  O resto é cinza neutro. Assim o verde nunca disputa atenção com outra coisa.
+*/
 :root {
   color-scheme: light dark;
   --cor-fundo: #ffffff;
+  --cor-superficie: #eff1f0; /* fundo do número e das faixas de grupo */
   --cor-texto: #1a1d1b;
+  --cor-texto-suave: #565e59; /* unidade, contagem: lê bem, mas não chama */
   --cor-destaque: #146c43;
   --cor-sobre-destaque: #ffffff;
-  --cor-borda: #767f78;
+  --cor-borda: #767f78; /* contorno do que se toca */
+  --cor-linha: #dadedb; /* só separa; nada depende dela para ser entendido */
+
+  /* Em rem, para crescer junto com o tamanho de letra escolhido no aparelho. */
+  --letra-pequena: 0.875rem;
+  --letra-item: 1.0625rem;
+  --letra-titulo: 1.5rem;
+  --letra-numero: min(2.25rem, 14vw); /* já é enorme: com letra aumentada, para de crescer antes de sair da tela */
+
   --toque-minimo: 48px;
+  --toque-principal: 64px; /* a baixa: dá para acertar com luva */
   --espaco: 16px;
+  --raio: 8px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --cor-fundo: #121513;
-    --cor-texto: #e8ece9;
+    --cor-fundo: #141615;
+    --cor-superficie: #262a28;
+    --cor-texto: #eceeed;
+    --cor-texto-suave: #a9b1ac;
     --cor-destaque: #6fd3a0;
     --cor-sobre-destaque: #06210f;
     --cor-borda: #7d877f;
+    --cor-linha: #343936;
   }
 }
 
@@ -26,4 +46,15 @@ body {
   color: var(--cor-texto);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+}
+
+/* Quem usa teclado sempre vê onde está. */
+:focus-visible {
+  outline: 3px solid var(--cor-texto);
+  outline-offset: 2px;
+}
+
+/* Com uma janela aberta, a página de trás não rola junto. */
+html:has(dialog[open]) {
+  overflow: hidden;
 }

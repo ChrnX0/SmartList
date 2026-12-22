@@ -1,0 +1,412 @@
+.tela {
+  --altura-tipo: 3rem; /* o subtipo prende logo abaixo do tipo, então precisa saber a altura dele */
+  max-width: 44rem;
+  margin: calc(-1 * var(--espaco)) auto 0;
+  /* Espaço para o último item não ficar embaixo do aviso. */
+  padding-bottom: 6rem;
+}
+
+/* As faixas vão de ponta a ponta no celular. */
+@media (max-width: 46rem) {
+  .tela { margin-inline: calc(-1 * var(--espaco)); }
+}
+
+.topo {
+  padding: 12px var(--espaco);
+}
+
+.topo h1 {
+  margin: 0;
+  font-size: var(--letra-titulo);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.topo p {
+  margin: 2px 0 0;
+  color: var(--cor-texto-suave);
+}
+
+/* ---- Grupos ---- */
+
+.tipo,
+.subtipo {
+  position: sticky;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.tipo {
+  z-index: 2;
+  top: 0;
+  font-size: 1.25rem;
+  background: var(--cor-superficie);
+}
+
+.subtipo {
+  z-index: 1;
+  top: var(--altura-tipo);
+  font-size: 1rem;
+  background: var(--cor-fundo);
+  border-bottom: 1px solid var(--cor-linha);
+}
+
+.tipo button,
+.subtipo button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: max(var(--toque-minimo), var(--altura-tipo));
+  padding: 4px var(--espaco) 4px 12px;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.tipo button:focus-visible,
+.subtipo button:focus-visible {
+  outline-offset: -3px;
+}
+
+.tipo small,
+.subtipo small {
+  margin-inline-start: 4px;
+  font-size: var(--letra-pequena);
+  font-weight: 400;
+  color: var(--cor-texto-suave);
+  white-space: nowrap;
+}
+
+.seta {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  transition: rotate 180ms ease-out;
+}
+
+[aria-expanded='true'] > .seta {
+  rotate: 90deg;
+}
+
+/* A única animação do app: mostra para onde o grupo foi. */
+.recolhe {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 180ms ease-out, visibility 180ms;
+}
+
+.recolhe[inert] {
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+
+.recolhe > div {
+  min-width: 0;
+  min-height: 0;
+  /* `clip` e não `hidden`: com `hidden`, o cabeçalho do subgrupo não ficaria preso no alto. */
+  overflow: clip;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seta,
+  .recolhe { transition: none; }
+}
+
+/* Letra muito grande ou celular deitado: dois cabeçalhos presos tomariam a tela. Fica só o primeiro. */
+@media (max-width: 17em), (max-height: 26em) {
+  .subtipo { position: static; }
+}
+
+/* ---- Itens ---- */
+
+.tela ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 12px 12px;
+  border-bottom: 1px solid var(--cor-linha);
+}
+
+.item svg,
+.seta {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.item button {
+  touch-action: manipulation;
+}
+
+/* A foto é pequena, mas a área de toque em volta tem o tamanho mínimo. */
+.quem {
+  display: grid;
+  place-items: center;
+  min-width: var(--toque-minimo);
+  min-height: var(--toque-minimo);
+  margin-inline: -8px -4px;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.nome {
+  flex: 1 1 6rem;
+  min-width: 0;
+  font-size: var(--letra-item);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* Com o pedido editável, ou quando é comprido, o nome fica com a primeira linha inteira. */
+.comPedido .nome,
+.nomeLongo {
+  flex-basis: calc(100% - 4rem);
+}
+
+/* Mudar o pedido: só contorno, letra comum. Não se parece com a baixa nem fica perto dela. */
+.pedido {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+
+.pedido button {
+  display: grid;
+  place-items: center;
+  width: var(--toque-minimo);
+  height: var(--toque-minimo);
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--raio);
+  cursor: pointer;
+}
+
+.pedido button[aria-disabled='true'] {
+  color: var(--cor-linha);
+  cursor: default;
+}
+
+.pedido svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.pedidoTexto {
+  display: grid;
+  min-width: 2.75rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.pedidoTexto small {
+  font-size: 0.75rem;
+  color: var(--cor-texto-suave);
+}
+
+/* O que falta e a baixa formam uma peça só, encostada à direita: é onde o olho e o polegar param. */
+.baixa {
+  flex: none;
+  display: flex;
+  margin-inline-start: auto;
+}
+
+/* Ao lado do pedido, ocupa o que sobra: todas as peças ficam do mesmo tamanho, uma embaixo da outra.
+   Só desce para outra linha quando o número não cabe. */
+.comPedido .baixa {
+  flex: 1 1 9rem;
+  max-width: 20rem;
+}
+
+/* Tela de 320px: lado a lado, a unidade viraria três linhas. Melhor a peça embaixo, inteira. */
+@media (max-width: 21.5em) {
+  .comPedido .baixa { flex-basis: 12rem; }
+}
+
+.falta,
+.tudo {
+  min-height: var(--toque-principal);
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+
+.falta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: center;
+  align-items: center;
+  justify-items: end;
+  flex: 1 1 auto;
+  min-width: 7.5rem;
+  padding: 4px 10px 4px 8px;
+  column-gap: 2px;
+  color: var(--cor-texto);
+  background: var(--cor-superficie);
+  border-radius: var(--raio) 0 0 var(--raio);
+}
+
+.numero {
+  font-size: var(--letra-numero);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  grid-column: 1 / -1;
+}
+
+.comPedido .falta {
+  min-width: min-content;
+}
+
+/* Números de cinco algarismos (10.500) ou mais encolhem um pouco para continuar na mesma linha. */
+.numeroLongo {
+  font-size: min(1.75rem, 12vw);
+}
+
+/* A seta diz que tocar no número abre algo, sem gastar mais uma palavra em cada linha. */
+.falta svg {
+  width: 1rem;
+  height: 1rem;
+  color: var(--cor-texto-suave);
+}
+
+.unidade {
+  margin-top: 2px;
+  font-size: var(--letra-pequena);
+  line-height: 1.2;
+  text-align: end;
+  text-wrap: balance;
+  color: var(--cor-texto-suave);
+}
+
+.tudo {
+  flex: none;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: var(--toque-principal);
+  padding: 4px 8px;
+  font-size: var(--letra-pequena);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--cor-sobre-destaque);
+  background: var(--cor-destaque);
+  border-radius: 0 var(--raio) var(--raio) 0;
+}
+
+.tudo svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  stroke-width: 3;
+}
+
+/* ---- Concluídos ---- */
+
+.concluido .nome {
+  font-weight: 400;
+}
+
+.concluido > button:last-child {
+  margin-inline-start: auto;
+}
+
+.feito {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-size: var(--letra-pequena);
+  color: var(--cor-texto-suave);
+  font-variant-numeric: tabular-nums;
+}
+
+.feito strong {
+  padding: 0 6px;
+  color: var(--cor-texto);
+  border: 1px solid var(--cor-borda);
+  border-radius: 4px;
+}
+
+/* ---- Baixa parcial ---- */
+
+.parcial {
+  display: grid;
+}
+
+.resumo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 var(--espaco);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--cor-linha);
+}
+
+.resumo strong {
+  font-size: 1.5rem;
+}
+
+.resumo,
+.parcial input {
+  font-variant-numeric: tabular-nums;
+}
+
+.parcial input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--toque-principal);
+  margin-top: 8px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: var(--letra-numero);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: end;
+  color: inherit;
+  background: var(--cor-superficie);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+
+.parcial input:focus-visible {
+  outline-offset: -1px;
+}
+
+.ajuda {
+  min-height: 1.5rem;
+  margin: 8px 0 var(--espaco);
+  text-align: end;
+}
+
+.ajuda p {
+  margin: 0;
+}
+
+.confirmar {
+  min-height: var(--toque-principal);
+  font-size: 1.125rem;
+}

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { mensagemDeErro } from '../../dados/erros-login';
 import { entrar } from '../../dados/sessao';
+import { Botao } from '../../ui/Botao';
 import { useConectado } from '../../ui/useConectado';
-import estilos from './Entrar.module.css';
 
 export function Entrar() {
   const [erro, setErro] = useState<string | null>(null);
@@ -23,9 +23,7 @@ export function Entrar() {
   return (
     <>
       <p>Listas compartilhadas para a equipe.</p>
-      <button type="button" className={estilos.botao} onClick={aoTocar}>
-        Entrar com Google
-      </button>
+      <Botao principal onClick={aoTocar}>Entrar com Google</Botao>
       {!conectado && <p>O primeiro acesso precisa de internet.</p>}
       <p role="alert">{erro}</p>
     </>

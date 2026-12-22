@@ -1,0 +1,43 @@
+/* Cores trocadas (letra clara no escuro, e o contrário no tema escuro): destaca sem gastar o verde. */
+.aviso {
+  position: fixed;
+  z-index: 3;
+  inset: auto calc(var(--espaco) / 2) calc(var(--espaco) / 2 + env(safe-area-inset-bottom));
+  max-width: 36rem;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--espaco);
+  padding: 4px 4px 4px var(--espaco);
+  color: var(--cor-fundo);
+  background: var(--cor-texto);
+  border-radius: var(--raio);
+}
+
+.texto {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.acao {
+  min-height: var(--toque-minimo);
+  padding: 0 var(--espaco);
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background: none;
+  border: 0;
+  border-radius: var(--raio);
+  cursor: pointer;
+}
+
+.acao:focus-visible {
+  outline-color: var(--cor-fundo);
+  outline-offset: -4px;
+}

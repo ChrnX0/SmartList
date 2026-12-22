@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { Operacao } from '../dados/pendentes';
 import { filaEnviada, sair, sairMesmoAssim } from '../dados/sessao';
 import { TextoRecusas } from './AvisoRecusa';
+import { Botao } from './Botao';
 import estilos from './BotaoSair.module.css';
 
 function textoPendentes(pendentes: number, incerto: boolean): string {
@@ -50,9 +51,7 @@ export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: 
   return (
     <>
       {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
-      <button type="button" className={estilos.botao} aria-disabled={saindo} onClick={() => tentar(sair)}>
-        Sair
-      </button>
+      <Botao aria-disabled={saindo} onClick={() => tentar(sair)}>Sair</Botao>
       {erro && <p role="alert">Não foi possível sair. Tente de novo.</p>}
       <dialog ref={dialogo} className={estilos.dialogo} aria-labelledby="sair-aviso" onClose={() => setAberto(false)}>
         {aberto && (
@@ -63,19 +62,15 @@ export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: 
               <p>{textoPendentes(pendentes, incerto)}</p>
             </div>
             <div className={estilos.acoes}>
-              <button type="button" className={`${estilos.botao} ${estilos.principal}`} onClick={fechar}>
-                Continuar aqui
-              </button>
-              <button
-                type="button"
-                className={estilos.botao}
+              <Botao principal onClick={fechar}>Continuar aqui</Botao>
+              <Botao
                 onClick={() => {
                   fechar();
                   void tentar(sairMesmoAssim);
                 }}
               >
                 {perde ? 'Sair e perder' : 'Sair'}
-              </button>
+              </Botao>
             </div>
           </>
         )}

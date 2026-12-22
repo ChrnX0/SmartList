@@ -1,5 +1,5 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import estilos from './AvisoVersao.module.css';
+import { Aviso } from './Aviso';
 
 export function AvisoVersao() {
   const {
@@ -9,17 +9,10 @@ export function AvisoVersao() {
     onRegisterError: (erro) => console.error(erro),
   });
 
-  // A região fica sempre na página para o leitor de tela anunciar quando o texto aparecer.
   return (
-    <div role="status">
-      {temVersaoNova && (
-        <div className={estilos.aviso}>
-          <span>Nova versão disponível ·</span>
-          <button type="button" className={estilos.botao} onClick={() => updateServiceWorker(true)}>
-            Atualizar
-          </button>
-        </div>
-      )}
-    </div>
+    <Aviso
+      texto={temVersaoNova ? 'Nova versão disponível' : null}
+      acao={{ rotulo: 'Atualizar', aoTocar: () => updateServiceWorker(true) }}
+    />
   );
 }

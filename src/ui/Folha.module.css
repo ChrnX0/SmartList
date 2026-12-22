@@ -1,0 +1,42 @@
+/* Sobe do pé da tela: é onde o polegar alcança. */
+.folha {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 36rem;
+  max-height: calc(100dvh - 2 * var(--espaco));
+  margin: auto auto 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--cor-texto);
+  background: var(--cor-fundo);
+  border: 0;
+  border-radius: 16px 16px 0 0;
+}
+
+.folha::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.conteudo {
+  padding: var(--espaco) var(--espaco) calc(var(--espaco) + env(safe-area-inset-bottom));
+}
+
+.topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0 var(--espaco);
+  margin-bottom: calc(var(--espaco) / 2);
+}
+
+.topo h2 {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

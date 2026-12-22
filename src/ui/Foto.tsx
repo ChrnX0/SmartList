@@ -1,0 +1,26 @@
+import { useState } from 'react';
+import type { Membro } from '../dominio/tipos';
+import estilos from './Foto.module.css';
+
+function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/);
+  const letras = [partes[0], partes.length > 1 ? partes.at(-1) : ''].map((p) => [...(p ?? '')][0] ?? '');
+  return letras.join('').toLocaleUpperCase('pt-BR') || '?';
+}
+
+/** Foto da pessoa. Sem foto, ou se ela não carregar (sem internet, por exemplo), mostra as iniciais. */
+export function Foto({ membro }: { membro: Pick<Membro, 'nome' | 'fotoUrl'> }) {
+  // Guarda o endereço que falhou, e não "falhou": assim uma foto nova é tentada.
+  const [falhou, setFalhou] = useState<string | null>(null);
+  const temFoto = membro.fotoUrl !== '' && membro.fotoUrl !== falhou;
+  return (
+    <span role="img" aria-label={membro.nome.trim().replace(/\s+/g, ' ') || 'Pessoa sem nome'} className={estilos.foto}>
+      {temFoto ? (
+        // As fotos do Google podem ser recusadas quando o navegador conta de que site veio o pedido.
+        <img src={membro.fotoUrl} alt="" referrerPolicy="no-referrer" onError={() => setFalhou(membro.fotoUrl)} />
+      ) : (
+        iniciais(membro.nome)
+      )}
+    </span>
+  );
+}

@@ -1,4 +1,5 @@
 import type { Operacao } from '../dados/pendentes';
+import { Botao } from './Botao';
 import estilos from './AvisoRecusa.module.css';
 
 function texto(ops: Operacao[], uma: string, varias: string) {
@@ -28,9 +29,7 @@ export function AvisoRecusa({ recusas, aoDispensar }: { recusas: Operacao[]; aoD
           <div>
             <TextoRecusas recusas={recusas} />
           </div>
-          <button type="button" className={estilos.botao} onClick={() => aoDispensar(recusas)}>
-            Entendi
-          </button>
+          <Botao principal onClick={() => aoDispensar(recusas)}>Entendi</Botao>
         </div>
       )}
     </div>
