@@ -1,4 +1,6 @@
-.botao {
+/* `:where` tira a força destas regras: a classe de quem usa o botão vence sempre,
+   seja qual for a ordem em que os arquivos de estilo carregam. */
+:where(.botao) {
   min-height: var(--toque-minimo);
   padding: 0 var(--espaco);
   font: inherit;
@@ -12,7 +14,7 @@
   touch-action: manipulation;
 }
 
-.principal {
+:where(.principal) {
   color: var(--cor-sobre-destaque);
   background: var(--cor-destaque);
   border-color: var(--cor-destaque);

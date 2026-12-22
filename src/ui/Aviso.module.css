@@ -1,10 +1,19 @@
+/*
+  Preso no pé da tela enquanto a página rola. No fim da página ocupa o próprio espaço,
+  então nunca tampa o último item, por mais avisos que haja. A Folha abre por cima dele.
+*/
+.lugar {
+  position: sticky;
+  z-index: 3;
+  bottom: calc(var(--espaco) / 2 + env(safe-area-inset-bottom));
+  align-self: center;
+  width: min(100% + var(--espaco), 36rem);
+  margin: auto calc(-0.5 * var(--espaco)) calc(-0.5 * var(--espaco));
+}
+
 /* Cores trocadas (letra clara no escuro, e o contrário no tema escuro): destaca sem gastar o verde. */
 .aviso {
-  position: fixed;
-  z-index: 3;
-  inset: auto calc(var(--espaco) / 2) calc(var(--espaco) / 2 + env(safe-area-inset-bottom));
-  max-width: 36rem;
-  margin: 0 auto;
+  margin-top: calc(var(--espaco) / 2);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

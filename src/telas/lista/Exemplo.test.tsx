@@ -58,5 +58,60 @@ test('quem só dá baixa não vê [−] e [+]', () => {
 
 test('o excedente aparece no item concluído', () => {
   render(<Exemplo />);
+  const concluidos = grupo(/^Concluídos/);
+  expect(concluidos.getAttribute('aria-expanded')).toBe('false'); // começa recolhido, como no desenho
+  fireEvent.click(concluidos);
   expect(linha('Maracujá').getByText('+2 a mais')).toBeTruthy();
+});
+
+/** Toca como quem usa teclado: o foco está no botão na hora do toque. */
+function tocar(botao: HTMLElement) {
+  botao.focus();
+  fireEvent.click(botao);
+}
+const falta = (nome: string) => linha(nome).getByRole('button', { name: /resta/ });
+
+test('depois de concluir, o foco vai para o próximo item; desfazer leva ao item que voltou', () => {
+  render(<Exemplo />);
+  tocar(linha('Chocolate').getByRole('button', { name: /^Baixa de tudo/ }));
+  expect(document.activeElement).toBe(falta('Morango'));
+  tocar(screen.getByRole('button', { name: 'Desfazer' }));
+  expect(document.activeElement).toBe(falta('Chocolate'));
+});
+
+test('concluir o último item leva o foco ao anterior', () => {
+  render(<Exemplo />);
+  tocar(linha('Casquinha crocante').getByRole('button', { name: /^Baixa de tudo/ }));
+  expect(document.activeElement).toBe(falta('Creme'));
+});
+
+test('restaurar leva o foco ao item de volta na lista; com o grupo recolhido, ao título', () => {
+  render(<Exemplo />);
+  tocar(screen.getByRole('button', { name: 'Restaurar Abacaxi' }));
+  expect(document.activeElement).toBe(falta('Abacaxi'));
+
+  fireEvent.click(grupo(/^Tradicionais/));
+  tocar(screen.getByRole('button', { name: 'Restaurar Maracujá' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+});
+
+test('[−] que conclui o item avisa, oferece desfazer e não perde o foco', () => {
+  render(<Exemplo />);
+  // Limão: pedido 8, baixado 5. Três toques em [−] deixam o pedido igual ao que já saiu.
+  const menos = () => linha('Limão').getByRole('button', { name: /^Diminuir/ });
+  tocar(menos());
+  tocar(menos());
+  expect(screen.getByRole('status').textContent).toBe('');
+  tocar(menos());
+  expect(screen.getByRole('status').textContent).toContain('Limão concluído');
+  expect(document.activeElement).toBe(falta('Uva'));
+  tocar(screen.getByRole('button', { name: 'Desfazer' }));
+  expect(falta('Limão').getAttribute('aria-label')).toMatch(/resta 1 de 6 caixa A/);
+});
+
+test('"resta 1" e "restam 2"', () => {
+  render(<Exemplo />);
+  expect(falta('Morango').getAttribute('aria-label')).toContain('restam 2 ');
+  fireEvent.click(linha('Morango').getByRole('button', { name: /^Diminuir/ }));
+  expect(falta('Morango').getAttribute('aria-label')).toContain('resta 1 ');
 });

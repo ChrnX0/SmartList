@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Membro } from '../dominio/tipos';
 import estilos from './Foto.module.css';
 
@@ -12,6 +12,13 @@ function iniciais(nome: string): string {
 export function Foto({ membro }: { membro: Pick<Membro, 'nome' | 'fotoUrl'> }) {
   // Guarda o endereço que falhou, e não "falhou": assim uma foto nova é tentada.
   const [falhou, setFalhou] = useState<string | null>(null);
+  useEffect(() => {
+    if (falhou === null) return;
+    // Pode ter falhado só por falta de internet: quando ela volta, tenta de novo.
+    const tentar = () => setFalhou(null);
+    window.addEventListener('online', tentar);
+    return () => window.removeEventListener('online', tentar);
+  }, [falhou]);
   const temFoto = membro.fotoUrl !== '' && membro.fotoUrl !== falhou;
   return (
     <span role="img" aria-label={membro.nome.trim().replace(/\s+/g, ' ') || 'Pessoa sem nome'} className={estilos.foto}>

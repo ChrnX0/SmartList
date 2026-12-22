@@ -32,3 +32,11 @@ test('foto que não carrega vira iniciais; uma foto nova é tentada de novo', ()
   rerender(<Foto membro={{ nome: 'Bia', fotoUrl: 'https://exemplo.test/nova.jpg' }} />);
   expect(container.querySelector('img')?.getAttribute('src')).toBe('https://exemplo.test/nova.jpg');
 });
+
+test('foto que falhou sem internet é tentada de novo quando a internet volta', () => {
+  const { container } = render(<Foto membro={{ nome: 'Bia', fotoUrl: 'https://exemplo.test/bia.jpg' }} />);
+  fireEvent.error(container.querySelector('img')!);
+  expect(container.querySelector('img')).toBeNull();
+  fireEvent(window, new Event('online'));
+  expect(container.querySelector('img')).not.toBeNull();
+});

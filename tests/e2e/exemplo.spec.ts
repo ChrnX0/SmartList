@@ -1,9 +1,10 @@
 // A tela de exemplo confere a base visual num navegador de verdade: janela, foco e medidas não existem no jsdom.
+import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
-const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: restam/ });
+const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: resta/ });
 const folha = (page: Page) => page.getByRole('dialog', { name: 'Baixa de Chocolate' });
 
 /** O que está errado nas medidas: rolagem de lado, texto cortado ou alvo de toque pequeno. */
@@ -12,12 +13,15 @@ const defeitos = (page: Page) => page.evaluate(() => {
   const largura = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > largura) lista.push(`rola de lado: ${document.documentElement.scrollWidth}`);
   if (!document.querySelector('main li')) lista.push('a lista não apareceu');
-  const visiveis = [...document.querySelectorAll<HTMLElement>('main *')].filter((e) => !e.closest('[inert]') && e.getClientRects().length > 0);
+  const visiveis = [...document.querySelectorAll<HTMLElement>('main *, #avisos *')].filter((e) => !e.closest('[inert]') && e.getClientRects().length > 0);
   for (const e of visiveis) {
     const r = e.getBoundingClientRect();
     const nome = `${e.tagName} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').slice(0, 40)}"`;
     if (r.width > 0 && (r.left < -0.5 || r.right > largura + 0.5)) lista.push(`fora da tela: ${nome}`);
     if (e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) lista.push(`cortado: ${nome}`);
+    // Número que vaza do próprio botão: o começo some e ele parece outro número.
+    const botao = e.parentElement?.closest('button')?.getBoundingClientRect();
+    if (botao && (r.left < botao.left - 0.5 || r.right > botao.right + 0.5)) lista.push(`vaza do botão: ${nome}`);
     if (e.matches('button, input') && (r.width < 47.5 || r.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
   }
   // Dois botões da mesma linha nunca podem ocupar o mesmo lugar.
@@ -80,7 +84,7 @@ test('a baixa parcial mostra o resultado antes de confirmar e recusa texto invá
   await campo.fill('3');
   await folha(page).getByRole('button', { name: 'Dar baixa de 3' }).click();
   await expect(folha(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: /^Chocolate: restam 1 de 6/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Chocolate: resta 1 de 6/ })).toBeFocused();
 });
 
 test('os cabeçalhos do grupo ficam no alto ao rolar', async ({ page }) => {
@@ -92,20 +96,79 @@ test('os cabeçalhos do grupo ficam no alto ao rolar', async ({ page }) => {
   expect(Math.abs(subtipo.y - (tipo.y + tipo.height))).toBeLessThanOrEqual(1);
 });
 
-for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
-  test(`nada cortado nem sobreposto com ${largura}px e letra de ${fonte}px`, async ({ page, context }) => {
+for (const papel of ['editor', 'baixa']) for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
+  test(`nada cortado nem sobreposto: ${papel}, ${largura}px, letra de ${fonte}px`, async ({ page, context }) => {
     await page.setViewportSize({ width: largura, height: 740 });
     // Igual a mudar o tamanho da letra nas configurações do navegador.
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
-    await page.goto('/exemplo');
+    await page.goto(`/exemplo?papel=${papel}&numeros=grandes`);
     await expect(numero(page)).toBeVisible();
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${fonte}px`);
+    await page.getByRole('button', { name: /^Concluídos/ }).click();
+    await expect(page.getByRole('listitem', { name: 'Maracujá' })).toBeVisible();
     expect(await defeitos(page)).toEqual([]);
+
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
-    await numero(page).click();
     expect(await defeitos(page)).toEqual([]);
+    for (const item of ['Colherinha', 'Guardanapo']) {
+      await page.getByRole('button', { name: new RegExp(`^${item}: resta`) }).click();
+      for (const texto of ['3', '1.000.000.000', '999.999.999,999']) {
+        await page.getByRole('textbox').fill(texto);
+        expect(await defeitos(page)).toEqual([]);
+      }
+      await page.keyboard.press('Escape');
+    }
   });
 }
+
+test('dois avisos ficam visíveis e tocáveis, e não cobrem a folha', async ({ page }) => {
+  await page.goto('/exemplo');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  const original = await readFile('dist-emulador/sw.js', 'utf8');
+  try {
+    // Um byte diferente basta para o navegador tratar como versão nova.
+    await writeFile('dist-emulador/sw.js', `${original}\n// versão nova`);
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+    const atualizar = page.getByRole('button', { name: 'Atualizar' });
+    const desfazer = page.getByRole('button', { name: 'Desfazer' });
+    await expect(atualizar).toBeVisible();
+    await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
+    await expect(desfazer).toBeVisible();
+    // `trial` confere que o toque chegaria ao botão, sem nada por cima, mas não toca.
+    await atualizar.click({ trial: true });
+    await desfazer.click({ trial: true });
+
+    await numero(page).click();
+    const confirmar = folha(page).getByRole('button', { name: 'Dar baixa' });
+    await confirmar.click({ trial: true });
+    await folha(page).getByRole('button', { name: 'Fechar' }).click();
+
+    // No fim da lista, os avisos não tampam o último título.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.getByRole('button', { name: /^Concluídos/ }).click({ trial: true });
+    await desfazer.click();
+    await expect(desfazer).toBeHidden();
+    await expect(atualizar).toBeVisible();
+  } finally {
+    await writeFile('dist-emulador/sw.js', original);
+  }
+});
+
+test('voltando com o teclado, o foco não fica atrás dos cabeçalhos presos', async ({ page }) => {
+  await page.goto('/exemplo');
+  await page.getByRole('listitem', { name: 'Uva' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await page.getByRole('button', { name: /^Baixa de tudo: Uva/ }).focus();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Shift+Tab');
+    const [topo, limite, nome] = await page.evaluate(() => {
+      const presos = [...document.querySelectorAll('h2 button, h3 button')].slice(0, 2).map((b) => b.getBoundingClientRect().bottom);
+      const foco = document.activeElement!;
+      return [foco.getBoundingClientRect().top, Math.max(...presos), foco.getAttribute('aria-label')] as const;
+    });
+    expect(topo, nome ?? '').toBeGreaterThanOrEqual(limite);
+  }
+});
 
 test('só o recolher tem animação, e ela some para quem pediu menos movimento', async ({ page }) => {
   await page.goto('/exemplo');

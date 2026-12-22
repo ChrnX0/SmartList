@@ -18,7 +18,7 @@
   --letra-pequena: 0.875rem;
   --letra-item: 1.0625rem;
   --letra-titulo: 1.5rem;
-  --letra-numero: min(2.25rem, 14vw); /* já é enorme: com letra aumentada, para de crescer antes de sair da tela */
+  --letra-numero: 2.25rem;
 
   --toque-minimo: 48px;
   --toque-principal: 64px; /* a baixa: dá para acertar com luva */
@@ -39,7 +39,12 @@
   }
 }
 
+/* Em coluna e com a altura da tela, para os avisos ficarem no pé mesmo quando há pouco conteúdo. */
 body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
   margin: 0;
   padding: var(--espaco);
   background: var(--cor-fundo);

@@ -1,6 +1,6 @@
 // Tela de exemplo, com dados de mentira, para aprovar o visual. Só entra na versão do emulador (ver src/main.tsx).
 // As contas são as de verdade, de src/dominio. A Tarefa 10 parte destas peças para montar a tela real.
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { item, lista as listaFalsa, membro } from '../../dominio/exemplos';
 import { situacao, tituloItem } from '../../dominio/item';
@@ -59,20 +59,33 @@ const PRODUTOS: [tipo: string, subtipo: string, linhas: Linha[]][] = [
   ]],
 ];
 
-const ITENS: Item[] = PRODUTOS.flatMap(([tipo, subtipo, linhas]) => linhas.map(([quem, produto, pedida, baixada, unidade]) => {
+// Os maiores números que o app aceita, para os testes de medida. Ficam fora da tela mostrada ao dono.
+const GRANDES: typeof PRODUTOS = [
+  ['Casquinhas', 'Pacotes', [
+    ['C', 'Colherinha', 1e9, 0, 'unidade'],
+    ['D', 'Guardanapo', 999_999_999.999, 0.001, 'unidade'],
+    ['B', 'Canudo', 999_999_999.999, 1e9, 'unidade'],
+  ]],
+];
+
+const montar = (produtos: typeof PRODUTOS): Item[] => produtos.flatMap(([tipo, subtipo, linhas]) => linhas.map(([quem, produto, pedida, baixada, unidade]) => {
   const base = item();
   return {
     ...base,
     id: produto,
     valores: { produto, tipo, subtipo },
-    pedida: pedida * 1000, // as quantidades são guardadas em milésimos
-    baixada: baixada * 1000,
+    pedida: Math.round(pedida * 1000), // as quantidades são guardadas em milésimos
+    baixada: Math.round(baixada * 1000),
     unidade,
     ultimo: { ...base.ultimo, uid: quem },
   };
 }));
 
 const titulo = (i: Item) => tituloItem(i, LISTA, new Map(), new Map());
+// Em português, o plural começa no 2: "resta 1,5", "restam 2".
+const restam = (milesimos: number) => (milesimos < 2000 ? 'resta' : 'restam');
+/** Diz ao CSS o comprimento do número, para a letra diminuir em vez de esconder algarismos. */
+const caber = (numero: string) => ({ '--letras': Math.max(numero.length, 1) }) as CSSProperties;
 const contar = (n: number) => (n === 1 ? '1 item' : `${n} itens`);
 
 // ---- Peças ----
@@ -135,7 +148,7 @@ function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; 
   const resto = i.baixada > 0 ? `de ${mostrarQuantidade(i.pedida)} ${i.unidade}` : i.unidade;
   const minimo = i.pedida <= 1000;
   return (
-    <li className={`${estilos.item} ${editor ? estilos.comPedido : ''}`} aria-label={nome}>
+    <li className={`${estilos.item} ${editor ? estilos.comPedido : ''}`} data-item={i.id} aria-label={nome}>
       <Quem item={i} />
       <span className={`${estilos.nome} ${nome.length > 24 ? estilos.nomeLongo : ''}`}>{nome}</span>
       {editor && (
@@ -147,7 +160,7 @@ function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; 
           </button>
           <span className={estilos.pedidoTexto}>
             <small>pedido</small>
-            <span>{mostrarQuantidade(i.pedida)}</span>
+            <span style={caber(mostrarQuantidade(i.pedida))}>{mostrarQuantidade(i.pedida)}</span>
           </span>
           <button type="button" aria-label={`Aumentar o pedido de ${nome}`} onClick={() => acoes.pedir(i, i.pedida + 1000)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg>
@@ -155,11 +168,11 @@ function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; 
         </div>
       )}
       <div className={estilos.baixa}>
-        <button type="button" className={estilos.falta} aria-label={`${nome}: restam ${falta} ${resto}. Dar baixa em parte`}
+        <button type="button" data-foco className={estilos.falta} aria-label={`${nome}: ${restam(restante)} ${falta} ${resto}. Dar baixa em parte`}
           onClick={() => acoes.abrirBaixa(i)}>
-          <span className={`${estilos.numero} ${falta.length > 5 ? estilos.numeroLongo : ''}`}>{falta}</span>
+          <span className={`${estilos.numero} ${falta.length > 5 ? estilos.numeroLongo : ''}`} style={caber(falta)}>{falta}</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
-          <span className={estilos.unidade}>{resto}</span>
+          <span className={estilos.unidade} style={i.baixada > 0 ? caber(mostrarQuantidade(i.pedida)) : undefined}>{resto}</span>
         </button>
         <button type="button" className={estilos.tudo} aria-label={`Baixa de tudo: ${nome}, ${falta} ${i.unidade}`}
           onClick={() => acoes.baixar(i, restante)}>
@@ -179,7 +192,7 @@ function LinhaConcluida({ item: i, acoes }: { item: Item; acoes: Acoes }) {
       <Quem item={i} />
       <span className={estilos.nome}>
         {nome}
-        <span className={estilos.feito}>
+        <span className={estilos.feito} style={caber(`+${mostrarQuantidade(Math.max(i.baixada, i.pedida))}`)}>
           <span>{mostrarQuantidade(i.baixada)} de {mostrarQuantidade(i.pedida)} {i.unidade}</span>
           {excedente > 0 && <strong>+{mostrarQuantidade(excedente)} a mais</strong>}
         </span>
@@ -210,19 +223,19 @@ function BaixaParcial({ item: i, aoConfirmar }: { item: Item; aoConfirmar: (mile
 
   return (
     <form className={estilos.parcial} onSubmit={confirmar}>
-      <p className={estilos.resumo}>
+      <p className={estilos.resumo} style={caber(mostrarQuantidade(i.pedida))}>
         <span>Falta</span>
         <span><strong>{mostrarQuantidade(situacao(i).restante)}</strong> de {mostrarQuantidade(i.pedida)} {i.unidade}</span>
       </p>
       <label htmlFor={id}>Quanto está saindo agora?</label>
-      <input id={id} data-foco-inicial inputMode="decimal" autoComplete="off" value={texto}
+      <input id={id} data-foco-inicial inputMode="decimal" autoComplete="off" value={texto} style={caber(texto)}
         aria-invalid={erro} aria-describedby={`${id}-ajuda`}
         onChange={(e) => { setTexto(e.target.value); setErro(false); }} />
       <div id={`${id}-ajuda`} className={estilos.ajuda}>
         <p role="alert">{erro && 'Digite um número, como 2 ou 2,5.'}</p>
         {!erro && <p aria-live="polite">{milesimos === null ? 'O que faltar continua na lista.' : previsao(i, milesimos)}</p>}
       </div>
-      <Botao principal type="submit" className={estilos.confirmar}>
+      <Botao principal type="submit" className={estilos.confirmar} style={caber(texto)}>
         {milesimos === null ? 'Dar baixa' : `Dar baixa de ${mostrarQuantidade(milesimos)}`}
       </Botao>
     </form>
@@ -231,30 +244,71 @@ function BaixaParcial({ item: i, aoConfirmar }: { item: Item; aoConfirmar: (mile
 
 // ---- Tela ----
 
-export function Exemplo({ papel = 'editor' }: { papel?: 'editor' | 'baixa' }) {
-  const [itens, setItens] = useState(ITENS);
+/** Linhas de itens em aberto, na ordem em que aparecem, sem as de grupos recolhidos. */
+const linhasNaTela = () => [...document.querySelectorAll<HTMLElement>('[data-item]')].filter((l) => !l.closest('[inert]'));
+
+interface PropsExemplo { papel?: 'editor' | 'baixa'; numerosGrandes?: boolean }
+
+export function Exemplo({ papel = 'editor', numerosGrandes = false }: PropsExemplo) {
+  const [itens, setItens] = useState(() => montar(numerosGrandes ? [...PRODUTOS, ...GRANDES] : PRODUTOS));
   const [naFolha, setNaFolha] = useState<Item | null>(null);
-  const [aviso, setAviso] = useState<{ texto: string; antes: Item } | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; antes: Item; vez: number } | null>(null);
   const cabecalho = useRef<HTMLHeadingElement>(null);
 
-  // A linha concluída muda de lugar e leva o foco junto. Sem isto, quem usa teclado voltaria ao começo da página.
+  // Para onde levar o foco quando o botão tocado sai da tela, em ordem de preferência.
+  // Sem isto, quem usa teclado ou leitor de tela voltaria ao começo da página a cada baixa.
+  const destinos = useRef<string[]>([]);
+  const vez = useRef(0);
+
   useEffect(() => {
-    if (aviso && document.activeElement === document.body) cabecalho.current?.focus({ preventScroll: true });
-  }, [aviso]);
+    const ids = destinos.current;
+    destinos.current = [];
+    // Se o foco está em algum lugar, ele não se perdeu: não mexe.
+    if (ids.length === 0 || document.activeElement !== document.body) return;
+    for (const id of ids) {
+      const linha = linhasNaTela().find((l) => l.dataset.item === id);
+      // O número, e não o ✓: apertar Enter de novo por engano só abre a folha.
+      if (linha) return linha.querySelector<HTMLElement>('[data-foco]')!.focus();
+    }
+    cabecalho.current?.focus();
+  });
 
   const trocar = (novo: Item) => setItens((atuais) => atuais.map((i) => (i.id === novo.id ? novo : i)));
+
+  /** Grava a mudança que pode concluir o item e, se concluir, avisa e leva o foco ao vizinho. */
+  function mudar(antes: Item, novo: Item, textoSeAberto: string | null) {
+    trocar(novo);
+    const concluiu = situacao(novo).concluido;
+    if (concluiu) {
+      const ids = linhasNaTela().map((l) => l.dataset.item!);
+      const aqui = ids.indexOf(antes.id);
+      destinos.current = [...ids.slice(aqui + 1), ...ids.slice(0, aqui).reverse()];
+      // Sem nenhum vizinho, sobra o título da lista.
+      if (destinos.current.length === 0) destinos.current = [antes.id];
+    }
+    const texto = concluiu ? `${titulo(antes)} concluído` : textoSeAberto;
+    if (texto) setAviso({ texto, antes, vez: ++vez.current });
+  }
+
+  function desfazer() {
+    if (!aviso) return;
+    destinos.current = [aviso.antes.id];
+    trocar(aviso.antes);
+    setAviso(null);
+  }
+
   const acoes: Acoes = {
     baixar(i, milesimos) {
-      const novo = { ...i, baixada: i.baixada + milesimos };
-      trocar(novo);
       setNaFolha(null);
-      setAviso({
-        texto: situacao(novo).concluido ? `${titulo(i)} concluído` : `Baixa de ${mostrarQuantidade(milesimos)} em ${titulo(i)}`,
-        antes: i,
-      });
+      mudar(i, { ...i, baixada: i.baixada + milesimos }, `Baixa de ${mostrarQuantidade(milesimos)} em ${titulo(i)}`);
     },
-    pedir: (i, pedida) => trocar({ ...i, pedida }),
-    restaurar: (i) => trocar({ ...i, baixada: 0 }),
+    // Diminuir o pedido até o que já saiu também conclui o item.
+    pedir: (i, pedida) => mudar(i, { ...i, pedida }, null),
+    restaurar(i) {
+      destinos.current = [i.id];
+      trocar({ ...i, baixada: 0 });
+      setAviso(null);
+    },
     abrirBaixa: setNaFolha,
   };
 
@@ -276,7 +330,7 @@ export function Exemplo({ papel = 'editor' }: { papel?: 'editor' | 'baixa' }) {
         <p>Fábrica, {contar(abertos.length)} em aberto</p>
       </header>
       {agrupar(abertos, LISTA, new Map(), new Map()).map((g) => desenhar(g, 1))}
-      <Grupo nome="Concluídos" total={concluidos.length} nivel={1}>
+      <Grupo nome="Concluídos" total={concluidos.length} nivel={1} abertoNoInicio={false}>
         <ul>{concluidos.map((i) => <LinhaConcluida key={i.id} item={i} acoes={acoes} />)}</ul>
       </Grupo>
       <Folha aberta={naFolha !== null} titulo={naFolha ? `Baixa de ${titulo(naFolha)}` : ''} aoFechar={() => setNaFolha(null)}>
@@ -284,7 +338,8 @@ export function Exemplo({ papel = 'editor' }: { papel?: 'editor' | 'baixa' }) {
       </Folha>
       <Aviso
         texto={aviso?.texto ?? null}
-        acao={{ rotulo: 'Desfazer', aoTocar: () => { if (aviso) trocar(aviso.antes); setAviso(null); } }}
+        vez={aviso?.vez}
+        acao={{ rotulo: 'Desfazer', aoTocar: desfazer }}
       />
     </main>
   );

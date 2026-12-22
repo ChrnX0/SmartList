@@ -1,9 +1,13 @@
 .tela {
   --altura-tipo: 3rem; /* o subtipo prende logo abaixo do tipo, então precisa saber a altura dele */
+  /*
+    Um número com o começo cortado parece outro número. Então a letra dele nunca passa do tamanho em que
+    todos os algarismos cabem na tela: --letras é o comprimento do texto, posto por "caber" no Exemplo.tsx.
+    Só muda algo com números enormes ou letra muito aumentada.
+  */
+  --letras: 1;
   max-width: 44rem;
   margin: calc(-1 * var(--espaco)) auto 0;
-  /* Espaço para o último item não ficar embaixo do aviso. */
-  padding-bottom: 6rem;
 }
 
 /* As faixas vão de ponta a ponta no celular. */
@@ -150,6 +154,8 @@
 
 .item button {
   touch-action: manipulation;
+  /* Ao chegar pelo teclado, para antes dos dois cabeçalhos presos no alto e do aviso no pé. */
+  scroll-margin-block: calc(2 * max(var(--toque-minimo), var(--altura-tipo)) + 8px) 5rem;
 }
 
 /* A foto é pequena, mas a área de toque em volta tem o tamanho mínimo. */
@@ -221,6 +227,10 @@
   line-height: 1.2;
 }
 
+.pedidoTexto > span {
+  font-size: min(1rem, 100vw / var(--letras));
+}
+
 .pedidoTexto small {
   font-size: 0.75rem;
   color: var(--cor-texto-suave);
@@ -230,6 +240,7 @@
 .baixa {
   flex: none;
   display: flex;
+  max-width: 100%;
   margin-inline-start: auto;
 }
 
@@ -260,7 +271,7 @@
   align-items: center;
   justify-items: end;
   flex: 1 1 auto;
-  min-width: 7.5rem;
+  min-width: min(7.5rem, 50vw);
   padding: 4px 10px 4px 8px;
   column-gap: 2px;
   color: var(--cor-texto);
@@ -269,7 +280,7 @@
 }
 
 .numero {
-  font-size: var(--letra-numero);
+  font-size: min(var(--letra-numero), 14vw, 100vw / var(--letras));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -283,7 +294,7 @@
 
 /* Números de cinco algarismos (10.500) ou mais encolhem um pouco para continuar na mesma linha. */
 .numeroLongo {
-  font-size: min(1.75rem, 12vw);
+  font-size: min(1.75rem, 12vw, 100vw / var(--letras));
 }
 
 /* A seta diz que tocar no número abre algo, sem gastar mais uma palavra em cada linha. */
@@ -295,7 +306,7 @@
 
 .unidade {
   margin-top: 2px;
-  font-size: var(--letra-pequena);
+  font-size: min(var(--letra-pequena), 85vw / var(--letras));
   line-height: 1.2;
   text-align: end;
   text-wrap: balance;
@@ -338,7 +349,7 @@
   flex-wrap: wrap;
   gap: 4px 8px;
   margin-top: 2px;
-  font-size: var(--letra-pequena);
+  font-size: min(var(--letra-pequena), 85vw / var(--letras));
   color: var(--cor-texto-suave);
   font-variant-numeric: tabular-nums;
 }
@@ -366,8 +377,13 @@
   border-bottom: 1px solid var(--cor-linha);
 }
 
+.resumo > span {
+  max-width: 100%;
+  font-size: min(1rem, 100vw / var(--letras));
+}
+
 .resumo strong {
-  font-size: 1.5rem;
+  font-size: min(1.5rem, 100vw / var(--letras));
 }
 
 .resumo,
@@ -382,7 +398,7 @@
   margin-top: 8px;
   padding: 4px 12px;
   font: inherit;
-  font-size: var(--letra-numero);
+  font-size: min(var(--letra-numero), 14vw, 100vw / var(--letras));
   font-weight: 700;
   line-height: 1.2;
   text-align: end;
@@ -408,5 +424,5 @@
 
 .confirmar {
   min-height: var(--toque-principal);
-  font-size: 1.125rem;
+  font-size: min(1.125rem, 100vw / var(--letras));
 }

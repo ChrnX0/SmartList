@@ -1,6 +1,7 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { AvisoVersao } from './ui/AvisoVersao';
 import './ui/tokens.css';
 
 // Atalhos dos testes; some da versão de publicar.
@@ -16,7 +17,11 @@ createRoot(document.getElementById('raiz')!).render(
   <StrictMode>
     {Exemplo ? (
       <Suspense>
-        <Exemplo papel={window.location.search === '?papel=baixa' ? 'baixa' : 'editor'} />
+        <Exemplo
+          papel={window.location.search.includes('papel=baixa') ? 'baixa' : 'editor'}
+          numerosGrandes={window.location.search.includes('numeros=grandes')}
+        />
+        <AvisoVersao />
       </Suspense>
     ) : (
       <App />
