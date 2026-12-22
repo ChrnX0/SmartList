@@ -50,6 +50,18 @@
     },
     {
       "collectionGroup": "servidor",
+      "fieldPath": "suspensos",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "servidor",
+      "fieldPath": "assinadoPor",
+      "indexes": [
+        { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "servidor",
       "fieldPath": "bloqueados",
       "indexes": []
     },

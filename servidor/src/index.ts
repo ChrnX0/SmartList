@@ -2,7 +2,7 @@
 // a conta fica em acessos.ts e conclusao.ts.
 import { logger, setGlobalOptions } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/firestore';
-import { aplicarConvite, avisoDeLista, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from './acessos.js';
+import { aplicarConvite, avisoDeLista, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from './acessos.js';
 import { getFirestore, initializeApp, type DocumentData } from './banco.js';
 import { mudaConclusao, recalcularConclusao } from './conclusao.js';
 import { mudouNoEspaco } from './conferir.js';
@@ -55,6 +55,9 @@ export const aoMudarAcessoMembro = onDocumentWritten({ document: 'empresas/{empr
   if (!antes && typeof depois?.email === 'string') {
     const { email } = depois;
     await semDadosPessoais('aoMudarAcessoMembro', () => aplicarConvite(db, empresaId, uid, email));
+  }
+  if (antes && depois && antes.organizador !== depois.organizador) {
+    await semDadosPessoais('aoMudarAcessoMembro', () => conferirAssinadasPor(db, empresaId, uid));
   }
   if (antes && !depois) await semDadosPessoais('aoMudarAcessoMembro', () => limparMembro(db, empresaId, uid));
 });

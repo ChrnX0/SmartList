@@ -153,7 +153,7 @@ Página oficial: [Spend caps](https://firebase.google.com/docs/projects/billing/
 
 Se o serviço ainda não aparecer na lista, anote e volte aqui depois de publicar as funções (fim do passo 12).
 
-**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora.
+**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora. Depois de uma pausa, talvez seja preciso salvar de novo os acessos dos espaços.
 
 ## 9. Criar a chave dos avisos (Web Push)
 
@@ -297,7 +297,7 @@ Se `publicar` ficar vermelho em `firebase deploy --only functions`, as regras j�
 
 Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/projects/iam/permissions), [Eventarc roles](https://docs.cloud.google.com/eventarc/docs/roles-permissions) e [Troubleshoot Cloud Run functions](https://docs.cloud.google.com/functions/docs/troubleshooting)
 
-**Por quê:** as Cloud Functions são o código que espalha os acessos e marca as datas de conclusão. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`.
+**Por quê:** as Cloud Functions são o código que espalha os acessos e marca as datas de conclusão. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`. Não convide ninguém antes de as funções estarem publicadas.
 
 > **Não testei esta parte num projeto de verdade.** Se aparecer `ERROR`, pare, copie a mensagem e mande no chat.
 

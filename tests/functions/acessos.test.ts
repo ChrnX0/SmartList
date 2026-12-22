@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { aplicarConvite, limparMembro, recalcularEspaco, recalcularLista } from '../../servidor/src/acessos';
+import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from '../../servidor/src/acessos';
 import { campoRef, comFalha, comPausa, convite, direto as db, espaco, gravadoEm, lista, membro, novaEmpresa, type Empresa } from './apoio';
 
 const recalcular = (e: Empresa, ...listas: string[]) => listas.reduce((antes, l) => antes.then(() => recalcularLista(db, e.id, l)), Promise.resolve());
@@ -178,7 +178,7 @@ describe('referências', () => {
     expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
   });
 
-  test('quem lê o destino pode referenciar; se perder o destino, a referência cai', async () => {
+  test('quem lê o destino pode referenciar; tirar o papel suspende na hora e devolver restaura o campo', async () => {
     const e = await novaEmpresa(db);
     await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' } }));
     await e.gravar('listas/c1', doCaio([campoRef('produtos')]));
@@ -186,8 +186,88 @@ describe('referências', () => {
     expect(await e.ler('listas/produtos')).toMatchObject({ leitoresRef: ['caio'] });
     await e.mudar('listas/produtos', { papeis: {}, leitores: [] });
     await recalcular(e, 'produtos');
+    // Suspensa: ninguém lê por ela, mas o campo continua lá.
     expect(await e.ler('listas/produtos')).toMatchObject({ leitores: [], leitoresRef: [] });
-    expect((await e.ler('listas/c1')).campos).toEqual([apagada]);
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [campoRef('produtos')] });
+    expect(await e.ler('listas/c1/servidor/referencias')).toMatchObject({ bloqueados: [], alvos: [], aprovadas: [{ por: 'caio', estado: 'suspensa' }] });
+    // Devolver pelo espaço vale igual.
+    await e.mudar('espacos/s1', { papeis: { caio: 'leitor' } });
+    await recalcularEspaco(db, e.id, 's1');
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: ['produtos'], campos: [campoRef('produtos')] });
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['caio']);
+  });
+
+  test('referência suspensa não volta com a assinatura da organizadora; um campo novo dela vale', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' } }));
+    await e.gravar('listas/c1', doCaio([campoRef('produtos')]));
+    await recalcular(e, 'c1');
+    // Ela assinar enquanto valia também não troca de quem a referência depende.
+    await e.mudar('listas/c1', { estruturaPor: 'olga' });
+    await recalcular(e, 'c1');
+    await e.mudar('listas/produtos', { papeis: {}, leitores: [] });
+    await recalcular(e, 'produtos', 'c1');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+    await e.mudar('listas/c1', { campos: [campoRef('produtos'), { id: 'cor', nome: 'Cor', tipo: 'texto' }], referencias: ['produtos'], estruturaPor: 'olga' });
+    await recalcular(e, 'c1', 'produtos');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [campoRef('produtos'), { id: 'cor' }] });
+    await e.mudar('listas/c1', { campos: [campoRef('produtos', 'novo')], estruturaPor: 'olga' });
+    await recalcular(e, 'c1');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['caio']);
+  });
+
+  test('virar organizador devolve a leitura, e deixar de ser tira de novo', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' } }));
+    await e.gravar('listas/c1', doCaio([campoRef('produtos')]));
+    await recalcular(e, 'c1');
+    await e.mudar('listas/produtos', { papeis: {}, leitores: [] });
+    await recalcular(e, 'produtos');
+    for (const [organizador, leitoresRef] of [[true, ['caio']], [false, []]] as const) {
+      await e.mudar('membros/caio', { organizador });
+      await conferirAssinadasPor(db, e.id, 'caio');
+      expect((await e.ler('listas/produtos')).leitoresRef).toEqual(leitoresRef);
+    }
+  });
+
+  test('dar leitor a mais uma pessoa não recalcula os pedidos; só mexe nos de quem perdeu', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor', bia: 'leitor' } }));
+    for (const [l, uid] of [['c1', 'caio'], ['c2', 'caio'], ['b1', 'bia']] as const) {
+      await e.gravar(`listas/${l}`, lista({ papeis: { [uid]: 'editor' }, criadoPor: uid, estruturaPor: uid, campos: [campoRef('produtos')] }));
+    }
+    await recalcular(e, 'c1', 'c2', 'b1');
+    const contas = () => { let n = 0; return { banco: new Proxy(db, { get(alvo, nome) {
+      if (nome === 'runTransaction') n++;
+      const v = Reflect.get(alvo, nome, alvo) as unknown;
+      return typeof v === 'function' ? v.bind(alvo) : v;
+    } }), total: () => n }; };
+    await e.mudar('listas/produtos', { papeis: { caio: 'leitor', bia: 'leitor', ana: 'leitor' } });
+    const ganho = contas();
+    await recalcularLista(ganho.banco, e.id, 'produtos');
+    expect(ganho.total()).toBe(1); // só a própria lista Produtos
+    await e.mudar('listas/produtos', { papeis: { caio: 'leitor', ana: 'leitor' } });
+    const perda = contas();
+    await recalcularLista(perda.banco, e.id, 'produtos');
+    expect(perda.total()).toBe(2); // Produtos e o pedido da Bia
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['caio']);
+  });
+
+  test('um pedido com falha não segura os outros, e repetir faz só o que faltou', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' } }));
+    const nomes = ['c1', 'c2', 'c3'];
+    for (const l of nomes) await e.gravar(`listas/${l}`, doCaio([campoRef('produtos')]));
+    await recalcular(e, ...nomes);
+    await e.mudar('listas/produtos', { papeis: {}, leitores: [] });
+    // A primeira transação é a de Produtos; a terceira, o segundo pedido.
+    await expect(recalcularLista(comFalha(db, 3), e.id, 'produtos')).rejects.toThrow();
+    const ligados = async () => (await Promise.all(nomes.map((l) => e.ler(`listas/${l}`)))).filter((l) => l.referencias.length > 0).length;
+    expect(await ligados()).toBe(1);
+    await expect(conferirAssinantes(comFalha(db, 2), e.id, 'produtos')).resolves.toBeUndefined(); // sobrou um só
+    expect(await ligados()).toBe(0);
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
   });
 
   test('a organizadora sair da empresa não apaga as referências que ela fez', async () => {
@@ -282,6 +362,147 @@ describe('lista duplicada', () => {
   });
 });
 
+describe('cópia de lista com referência que não vale', () => {
+  const doCaio = (campos: unknown[], mais = {}) => lista({ papeis: { caio: 'editor' }, leitores: ['caio'], criadoPor: 'caio', estruturaPor: 'caio', campos, ...mais });
+  const copiaDe = (duplicadaDe: string, mais = {}) => lista({ duplicadaDe, campos: [campoRef('secreta')], referencias: ['secreta'], ...mais });
+  const semAcesso = async (e: Empresa, ...copias: string[]) => {
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+    for (const c of copias) {
+      const l = await e.ler(`listas/${c}`);
+      expect(l.campos[0]).toEqual({ id: 'produto', nome: 'Produto', tipo: 'referencia', removido: true });
+      expect((await e.ler(`listas/${c}/servidor/referencias`)).bloqueados).toEqual(['produto']);
+    }
+  };
+
+  test('a organizadora copia uma lista com referência bloqueada: o bloqueio vai junto, e pela corrente de cópias', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', lista());
+    await e.gravar('listas/x', doCaio([campoRef('secreta')]));
+    await recalcular(e, 'x');
+    await e.gravar('listas/copia', copiaDe('x'));
+    await e.gravar('listas/neta', copiaDe('copia'));
+    await recalcular(e, 'neta');
+    await recalcular(e, 'copia');
+    await semAcesso(e, 'copia', 'neta');
+    expect((await e.ler('listas/copia')).papeis).toEqual({ caio: 'editor' });
+  });
+
+  test('a cópia chega antes de o servidor olhar a original: a original é conferida primeiro', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', lista());
+    await e.gravar('listas/x', doCaio([campoRef('secreta')]));
+    await e.gravar('listas/copia', copiaDe('x'));
+    await e.gravar('listas/neta', copiaDe('copia'));
+    await recalcular(e, 'neta');
+    await semAcesso(e, 'x', 'neta');
+  });
+
+  test('bloqueio descoberto depois chega às cópias, mesmo com falha no meio', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', lista());
+    const versao = doCaio([campoRef('secreta')]);
+    await e.gravar('listas/x', { ...versao, estruturaPor: 'olga' });
+    await e.gravar('listas/copia', copiaDe('x'));
+    await e.gravar('listas/neta', copiaDe('copia'));
+    await recalcular(e, 'x', 'copia', 'neta');
+    await expect(recalcularLista(comFalha(db, 2), e.id, 'x', versao)).rejects.toThrow();
+    await recalcularLista(db, e.id, 'x', versao);
+    await semAcesso(e, 'x', 'copia', 'neta');
+  });
+
+  test('referência suspensa na original nasce suspensa na cópia, e depende da mesma pessoa', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', lista({ papeis: { caio: 'leitor' } }));
+    await e.gravar('listas/x', doCaio([campoRef('secreta')]));
+    await recalcular(e, 'x');
+    await e.mudar('listas/secreta', { papeis: {}, leitores: [] });
+    await recalcular(e, 'secreta');
+    await e.gravar('listas/copia', copiaDe('x'));
+    await recalcular(e, 'copia');
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+    expect(await e.ler('listas/copia')).toMatchObject({ referencias: [], leitores: ['caio'], campos: [campoRef('secreta')] });
+    await e.mudar('listas/secreta', { papeis: { caio: 'leitor' } });
+    await recalcular(e, 'secreta');
+    expect((await e.ler('listas/copia')).referencias).toEqual(['secreta']);
+    // Copiada enquanto valia: perder o papel suspende as duas, e não só a original.
+    await e.mudar('listas/secreta', { papeis: {}, leitores: [] });
+    await recalcular(e, 'secreta');
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+  });
+
+  test('origem falsa, que não existe ou em círculo não dá acesso nem gira sem fim', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', lista({ papeis: { ana: 'leitor' } }));
+    await e.gravar('listas/boa', lista({ papeis: { ana: 'editor' }, campos: [campoRef('secreta')] }));
+    await recalcular(e, 'boa');
+    for (const [l, origem] of [['f1', 'boa'], ['f2', 'nao-existe'], ['f3', 'f3'], ['f4', 'f5'], ['f5', 'f4']] as const) {
+      await e.gravar(`listas/${l}`, doCaio([campoRef('secreta')], { duplicadaDe: origem }));
+    }
+    await recalcular(e, 'f1', 'f2', 'f3', 'f4', 'f5');
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual(['ana']);
+    for (const l of ['f1', 'f2', 'f3', 'f4', 'f5']) expect(await e.ler(`listas/${l}`)).toMatchObject({ papeis: { caio: 'editor' }, leitores: ['caio'], referencias: [], campos: [{ removido: true }] });
+  }, 30_000);
+});
+
+describe('sair, voltar e convite pendente', () => {
+  const daBia = (mais = {}) => lista({ papeis: { bia: 'editor', ana: 'editor' }, criadoPor: 'bia', estruturaPor: 'bia', campos: [campoRef('produtos')], ...mais });
+  async function biaSaiu(pedido: string) {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { bia: 'leitor' } }));
+    await e.gravar(`listas/${pedido}`, daBia());
+    await recalcular(e, 'produtos', pedido);
+    await db.doc(`${e.caminho}/membros/bia`).delete();
+    await limparMembro(db, e.id, 'bia');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana']);
+    return e;
+  }
+
+  // O nome do pedido vem antes ou depois de "produtos": a ordem não pode importar.
+  for (const pedido of ['a-pedido', 'z-pedido']) {
+    test(`voltar com os mesmos acessos mantém o campo Produto (${pedido})`, async () => {
+      const e = await biaSaiu(pedido);
+      await e.gravar('membros/bia', membro('bia'));
+      await e.gravar('convites/bia@teste.com', convite('bia', { papeisLista: { [pedido]: 'editor', produtos: 'leitor' } }));
+      await recalcular(e, pedido); // um aviso qualquer da lista chega antes do convite
+      expect(await e.ler(`listas/${pedido}`)).toMatchObject({ campos: [campoRef('produtos')] });
+      expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+      await aplicarConvite(db, e.id, 'bia', 'bia@teste.com');
+      expect(await e.ler(`listas/${pedido}`)).toMatchObject({ referencias: ['produtos'], campos: [campoRef('produtos')], leitores: ['ana', 'bia'] });
+      expect(await e.ler('listas/produtos')).toMatchObject({ leitores: ['bia'], leitoresRef: ['ana', 'bia'] });
+    });
+  }
+
+  test('voltar com o pedido mas sem Produtos suspende, e dar Produtos depois restaura', async () => {
+    const e = await biaSaiu('pedido');
+    await e.gravar('membros/bia', membro('bia'));
+    await e.gravar('convites/bia@teste.com', convite('bia', { papeisLista: { pedido: 'editor' } }));
+    await aplicarConvite(db, e.id, 'bia', 'bia@teste.com');
+    expect(await e.ler('listas/pedido')).toMatchObject({ referencias: [], campos: [campoRef('produtos')] });
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+    await e.mudar('listas/produtos', { papeis: { bia: 'leitor' } });
+    await recalcular(e, 'produtos');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana', 'bia']);
+  });
+
+  test('referência nova com convite pendente espera; a organizadora assinar não a aprova; o convite decide', async () => {
+    for (const [papeisLista, vale] of [[{ secreta: 'leitor' }, true], [{}, false]] as const) {
+      const e = await novaEmpresa(db);
+      await e.gravar('listas/secreta', lista());
+      await e.gravar('convites/caio@teste.com', convite('caio', { papeisLista: { c1: 'editor', ...papeisLista } }));
+      const c1 = lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('secreta')] });
+      await e.gravar('listas/c1', c1);
+      await recalcular(e, 'c1');
+      await e.mudar('listas/c1', { estruturaPor: 'olga' });
+      await recalcular(e, 'c1');
+      expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [campoRef('secreta')] });
+      expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+      await aplicarConvite(db, e.id, 'caio', 'caio@teste.com');
+      expect((await e.ler('listas/secreta')).leitoresRef).toEqual(vale ? ['caio'] : []);
+      expect((await e.ler('listas/c1')).campos[0].removido).toBe(vale ? undefined : true);
+    }
+  });
+});
+
 describe('entrar e sair da empresa', () => {
   test('convite aceito aplica os papéis e é apagado', async () => {
     const e = await novaEmpresa(db);
@@ -373,6 +594,21 @@ describe('ao mesmo tempo', () => {
     soltar();
     await Promise.all([velho, novo]);
     expect(await e.ler('listas/l1')).toMatchObject({ papeisEspaco: {}, leitores: [] });
+  }, 60_000);
+
+  test('papel retirado de Produtos no meio do recálculo de um pedido: a leitura para', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' } }));
+    await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('produtos')] }));
+    const { pausado, leu, soltar } = comPausa(db);
+    const velho = recalcularLista(pausado, e.id, 'c1');
+    await leu; // já viu que Caio lê Produtos e ainda não gravou
+    const novo = e.mudar('listas/produtos', { papeis: {}, leitores: [] }).then(() => recalcularLista(db, e.id, 'produtos'));
+    await new Promise((r) => setTimeout(r, 300));
+    soltar();
+    await Promise.all([velho, novo]);
+    expect(await e.ler('listas/produtos')).toMatchObject({ leitores: [], leitoresRef: [] });
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [campoRef('produtos')] });
   }, 60_000);
 
   test('membro removido no meio do convite não fica com acesso', async () => {

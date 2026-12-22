@@ -98,3 +98,20 @@ test('entrar pelo convite e sair da empresa; nenhum registro traz nome ou e-mail
   expect(registros.length).toBeGreaterThan(0);
   expect(registros.filter((r) => /@teste\.com|Particular|Falhou/.test(r))).toEqual([]);
 }, 180_000);
+
+test('tirar e devolver o papel no destino, ou virar organizador: a referência para e volta sozinha', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' }, leitores: ['caio'] }));
+  await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, leitores: ['caio'], criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('produtos')] }));
+  await sossego();
+  const conferir = async (acao: () => Promise<unknown>, leitoresRef: string[]) => {
+    await contar(acao);
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(leitoresRef);
+    expect((await e.ler('listas/c1')).campos).toEqual([campoRef('produtos')]);
+  };
+  await conferir(() => e.mudar('listas/produtos', { papeis: {}, leitores: [] }), []);
+  await conferir(() => e.mudar('espacos/s1', { papeis: { caio: 'leitor' } }), ['caio']);
+  await conferir(() => e.mudar('espacos/s1', { papeis: {} }), []);
+  await conferir(() => e.mudar('membros/caio', { organizador: true }), ['caio']);
+  await conferir(() => e.mudar('membros/caio', { organizador: false }), []);
+}, 240_000);
