@@ -37,3 +37,8 @@ export function mostrarQuantidade(milesimos: number): string {
   const fracao = String(total % 1000).padStart(3, '0').replace(/0+$/, '');
   return (milesimos < 0 && total > 0 ? '-' : '') + inteiro + (fracao && `,${fracao}`);
 }
+
+/** "falta 1", "falta 1,5", "faltam 2": em português, o plural começa no 2. */
+export function mostrarFalta(milesimos: number): string {
+  return `${milesimos < 2000 ? 'falta' : 'faltam'} ${mostrarQuantidade(milesimos)}`;
+}

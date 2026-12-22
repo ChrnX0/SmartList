@@ -8,6 +8,12 @@ function iniciais(nome: string): string {
   return letras.join('').toLocaleUpperCase('pt-BR') || '?';
 }
 
+/** Uma das três cores, pela primeira letra do nome: a mesma pessoa fica sempre com a mesma. */
+function cor(nome: string): string {
+  const letra = iniciais(nome).codePointAt(0)!;
+  return [estilos.cor1, estilos.cor2, estilos.cor3][letra % 3]!;
+}
+
 /** Foto da pessoa. Sem foto, ou se ela não carregar (sem internet, por exemplo), mostra as iniciais. */
 export function Foto({ membro }: { membro: Pick<Membro, 'nome' | 'fotoUrl'> }) {
   // Guarda o endereço que falhou, e não "falhou": assim uma foto nova é tentada.
@@ -21,7 +27,7 @@ export function Foto({ membro }: { membro: Pick<Membro, 'nome' | 'fotoUrl'> }) {
   }, [falhou]);
   const temFoto = membro.fotoUrl !== '' && membro.fotoUrl !== falhou;
   return (
-    <span role="img" aria-label={membro.nome.trim().replace(/\s+/g, ' ') || 'Pessoa sem nome'} className={estilos.foto}>
+    <span role="img" aria-label={membro.nome.trim().replace(/\s+/g, ' ') || 'Pessoa sem nome'} className={`${estilos.foto} ${cor(membro.nome)}`}>
       {temFoto ? (
         // As fotos do Google podem ser recusadas quando o navegador conta de que site veio o pedido.
         <img src={membro.fotoUrl} alt="" referrerPolicy="no-referrer" onError={() => setFalhou(membro.fotoUrl)} />

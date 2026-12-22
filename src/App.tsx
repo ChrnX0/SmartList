@@ -7,8 +7,10 @@ import { Entrar } from './telas/entrar/Entrar';
 import { AvisoRecusa } from './ui/AvisoRecusa';
 import { AvisoVersao } from './ui/AvisoVersao';
 import { BarraConexao } from './ui/BarraConexao';
+import { Bloco } from './ui/Bloco';
 import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
+import estilos from './App.module.css';
 
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
@@ -73,9 +75,9 @@ function Casca({ pendentes, children }: { pendentes: number; children: ReactNode
   return (
     <>
       <BarraConexao pendentes={pendentes} />
-      <main>
-        <h1 id="titulo" tabIndex={-1}>SmartList</h1>
-        {children}
+      <main className={estilos.tela}>
+        <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>
+        <Bloco className={estilos.conteudo}>{children}</Bloco>
       </main>
       <AvisoVersao />
     </>

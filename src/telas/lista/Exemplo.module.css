@@ -6,28 +6,48 @@
     Só muda algo com números enormes ou letra muito aumentada.
   */
   --letras: 1;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 44rem;
-  margin: calc(-1 * var(--espaco)) auto 0;
-}
-
-/* As faixas vão de ponta a ponta no celular. */
-@media (max-width: 46rem) {
-  .tela { margin-inline: calc(-1 * var(--espaco)); }
+  margin: calc(-1 * var(--espaco-medio)) auto 0;
 }
 
 .topo {
-  padding: 12px var(--espaco);
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  margin-inline: calc(-1 * var(--espaco-medio)) -2px;
 }
 
 .topo h1 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--letra-titulo);
-  line-height: 1.25;
-  overflow-wrap: anywhere;
+  font-weight: var(--peso-forte);
+  overflow-wrap: break-word;
 }
 
-.topo p {
-  margin: 2px 0 0;
+.topo button {
+  display: grid;
+  place-items: center;
+  min-width: var(--toque-minimo);
+  height: var(--toque-minimo);
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* Seta e título na mesma distância da beira que no desenho. */
+.topo button:first-child {
+  box-sizing: border-box;
+  padding-inline-start: var(--espaco-minimo);
+}
+
+.topo .buscar {
   color: var(--cor-texto-suave);
 }
 
@@ -37,39 +57,56 @@
 .subtipo {
   position: sticky;
   margin: 0;
-  line-height: 1.25;
+  font-weight: var(--peso-forte);
+  background: var(--cor-fundo);
 }
 
 .tipo {
   z-index: 2;
   top: 0;
-  font-size: 1.25rem;
-  background: var(--cor-superficie);
+  font-size: var(--letra-grupo);
 }
 
 .subtipo {
   z-index: 1;
   top: var(--altura-tipo);
-  font-size: 1rem;
-  background: var(--cor-fundo);
-  border-bottom: 1px solid var(--cor-linha);
+  font-size: var(--letra-apoio);
+  color: var(--cor-texto-suave);
 }
 
 .tipo button,
 .subtipo button {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-end;
   width: 100%;
   min-height: max(var(--toque-minimo), var(--altura-tipo));
-  padding: 4px var(--espaco) 4px 12px;
+  padding: var(--espaco-minimo) var(--espaco-pequeno) var(--espaco-pequeno);
   font: inherit;
-  font-weight: 700;
   color: inherit;
   text-align: start;
   background: none;
   border: 0;
   cursor: pointer;
+}
+
+/* Aproveita a folga embaixo dos botões do alto, para o primeiro título não ficar longe deles. */
+.topo + .grupo > .tipo {
+  margin-top: calc(-1 * var(--espaco-minimo));
+}
+
+.tipo button {
+  align-items: center;
+  padding-bottom: 0;
+}
+
+/* Aberto, o toque avança 6px sobre a beira vazia do bloco de baixo, e o título fica perto dele como no desenho. */
+.subtipo {
+  display: flow-root; /* sem isto, o bloco inteiro subiria e o título taparia os cantos dele */
+}
+
+.subtipo button[aria-expanded='true'] {
+  margin-bottom: -6px;
+  padding-bottom: 14px;
 }
 
 .tipo button:focus-visible,
@@ -79,22 +116,22 @@
 
 .tipo small,
 .subtipo small {
-  margin-inline-start: 4px;
-  font-size: var(--letra-pequena);
+  margin-inline-start: var(--espaco-minimo);
+  font-size: var(--letra-apoio);
   font-weight: 400;
   color: var(--cor-texto-suave);
   white-space: nowrap;
 }
 
 .seta {
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  transition: rotate 180ms ease-out;
+  margin-inline-start: auto;
+  color: var(--cor-texto-suave);
+  transition: rotate 180ms ease-out, opacity 180ms ease-out;
 }
 
 [aria-expanded='true'] > .seta {
-  rotate: 90deg;
+  rotate: 180deg;
+  opacity: 0;
 }
 
 /* A única animação do app: mostra para onde o grupo foi. */
@@ -135,21 +172,16 @@
 }
 
 .item {
+  --recuo: max(50px, 1.625rem + 12px); /* onde o nome começa; a linha que separa os itens também */
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  padding: 8px 12px 12px;
-  border-bottom: 1px solid var(--cor-linha);
+  min-height: 62px;
+  box-sizing: border-box;
+  padding: 7px 6px 7px 2px;
 }
 
-.item svg,
-.seta {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.item + .item {
+  background: linear-gradient(var(--cor-linha), var(--cor-linha)) no-repeat var(--recuo) 0 / calc(100% - var(--recuo) - 14px) 1px;
 }
 
 .item button {
@@ -158,207 +190,181 @@
   scroll-margin-block: calc(2 * max(var(--toque-minimo), var(--altura-tipo)) + 8px) 5rem;
 }
 
-/* A foto é pequena, mas a área de toque em volta tem o tamanho mínimo. */
-.quem {
-  display: grid;
-  place-items: center;
-  min-width: var(--toque-minimo);
-  min-height: var(--toque-minimo);
-  margin-inline: -8px -4px;
+.quem,
+.nome,
+.pedido button,
+.baixa {
+  box-sizing: border-box;
   padding: 0;
+  font: inherit;
   color: inherit;
   background: none;
   border: 0;
-  border-radius: 50%;
+}
+
+.quem,
+.pedido button,
+.baixa,
+button.nome {
   cursor: pointer;
+}
+
+/* A foto é pequena, mas a área de toque em volta tem o tamanho mínimo. */
+.quem {
+  flex: none;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  min-width: var(--toque-minimo);
+  min-height: var(--toque-minimo);
+  padding-inline-end: 10px;
+  border-radius: var(--raio);
+}
+
+/* O nome e os botões ficam lado a lado enquanto a maior palavra do nome couber; senão, os botões descem. */
+.corpo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 .nome {
-  flex: 1 1 6rem;
+  flex: 1 1 min-content;
   min-width: 0;
-  font-size: var(--letra-item);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  min-height: var(--toque-minimo);
+  text-align: start;
+  overflow-wrap: break-word;
 }
 
-/* Com o pedido editável, ou quando é comprido, o nome fica com a primeira linha inteira. */
-.comPedido .nome,
+/* Nome muito comprido usa a linha inteira; espremido ao lado dos botões, viraria oito linhas. */
 .nomeLongo {
-  flex-basis: calc(100% - 4rem);
+  flex-basis: 100%;
 }
 
-/* Mudar o pedido: só contorno, letra comum. Não se parece com a baixa nem fica perto dela. */
-.pedido {
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--cor-borda);
-  border-radius: var(--raio);
-}
-
-.pedido button {
-  display: grid;
-  place-items: center;
-  width: var(--toque-minimo);
-  height: var(--toque-minimo);
-  padding: 0;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: var(--raio);
-  cursor: pointer;
-}
-
-.pedido button[aria-disabled='true'] {
-  color: var(--cor-linha);
-  cursor: default;
-}
-
-.pedido svg {
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.pedidoTexto {
-  display: grid;
-  min-width: 2.75rem;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.pedidoTexto > span {
-  font-size: min(1rem, 100vw / var(--letras));
-}
-
-.pedidoTexto small {
-  font-size: 0.75rem;
+.nome small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--letra-pequena);
   color: var(--cor-texto-suave);
+  font-variant-numeric: tabular-nums;
 }
 
-/* O que falta e a baixa formam uma peça só, encostada à direita: é onde o olho e o polegar param. */
-.baixa {
+/* Com o texto numa linha só (item concluído), fica no meio da altura, como nos botões. */
+span.nome {
+  display: grid;
+  align-content: center;
+}
+
+.nome strong {
+  font-weight: var(--peso-forte);
+  color: var(--cor-texto);
+}
+
+.controles {
   flex: none;
   display: flex;
+  align-items: center;
   max-width: 100%;
   margin-inline-start: auto;
 }
 
-/* Ao lado do pedido, ocupa o que sobra: todas as peças ficam do mesmo tamanho, uma embaixo da outra.
-   Só desce para outra linha quando o número não cabe. */
-.comPedido .baixa {
-  flex: 1 1 9rem;
-  max-width: 20rem;
-}
-
-/* Tela de 320px: lado a lado, a unidade viraria três linhas. Melhor a peça embaixo, inteira. */
-@media (max-width: 21.5em) {
-  .comPedido .baixa { flex-basis: 12rem; }
-}
-
-.falta,
-.tudo {
-  min-height: var(--toque-principal);
-  font: inherit;
-  border: 0;
-  cursor: pointer;
-}
-
-.falta {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-content: center;
+/*
+  A pílula desenhada tem 36px de altura e 32px para cada sinal, como no desenho aprovado. A área de toque
+  é maior: 48px de altura e 40px de largura, passando 6px para fora da pílula e 2px para dentro do número.
+*/
+.pedido {
+  position: relative;
+  isolation: isolate;
+  display: flex;
   align-items: center;
-  justify-items: end;
-  flex: 1 1 auto;
-  min-width: min(7.5rem, 50vw);
-  padding: 4px 10px 4px 8px;
-  column-gap: 2px;
-  color: var(--cor-texto);
-  background: var(--cor-superficie);
-  border-radius: var(--raio) 0 0 var(--raio);
+  margin-inline-start: 2px;
 }
 
-.numero {
-  font-size: min(var(--letra-numero), 14vw, 100vw / var(--letras));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  grid-column: 1 / -1;
+.pedido::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 6px;
+  background: var(--cor-pilula);
+  border-radius: var(--raio);
 }
 
-.comPedido .falta {
-  min-width: min-content;
-}
-
-/* Números de cinco algarismos (10.500) ou mais encolhem um pouco para continuar na mesma linha. */
-.numeroLongo {
-  font-size: min(1.75rem, 12vw, 100vw / var(--letras));
-}
-
-/* A seta diz que tocar no número abre algo, sem gastar mais uma palavra em cada linha. */
-.falta svg {
-  width: 1rem;
-  height: 1rem;
-  color: var(--cor-texto-suave);
-}
-
-.unidade {
-  margin-top: 2px;
-  font-size: min(var(--letra-pequena), 85vw / var(--letras));
-  line-height: 1.2;
-  text-align: end;
-  text-wrap: balance;
-  color: var(--cor-texto-suave);
-}
-
-.tudo {
+.pedido button {
   flex: none;
   display: grid;
-  align-content: center;
-  justify-items: center;
-  min-width: var(--toque-principal);
-  padding: 4px 8px;
-  font-size: var(--letra-pequena);
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--cor-sobre-destaque);
-  background: var(--cor-destaque);
-  border-radius: 0 var(--raio) var(--raio) 0;
-}
-
-.tudo svg {
-  width: 1.75rem;
-  height: 1.75rem;
-  stroke-width: 3;
-}
-
-/* ---- Concluídos ---- */
-
-.concluido .nome {
-  font-weight: 400;
-}
-
-.concluido > button:last-child {
-  margin-inline-start: auto;
-}
-
-.feito {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-top: 2px;
-  font-size: min(var(--letra-pequena), 85vw / var(--letras));
+  place-items: center;
+  width: var(--toque-estreito);
+  height: var(--toque-minimo);
   color: var(--cor-texto-suave);
+  border-radius: var(--raio);
+}
+
+/* Puxa o sinal para o meio da parte desenhada. */
+.pedido button:first-child { padding-inline-start: 4px; }
+.pedido button:last-child { padding-inline-end: 4px; }
+
+.pedido button[aria-disabled='true'] {
+  color: var(--cor-trilho);
+  cursor: default;
+}
+
+.sinal {
+  width: var(--icone-pequeno);
+  height: var(--icone-pequeno);
+}
+
+.quantidade {
+  min-width: 16px;
+  margin-inline: -2px;
+  /* 156px é o que os botões, o anel e as margens ocupam; cada letra mede perto de metade da altura. */
+  font-size: min(var(--letra-item), (100vw - 156px - var(--recuo)) / (var(--letras) * 0.54));
+  font-weight: var(--peso-forte);
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
-.feito strong {
-  padding: 0 6px;
-  color: var(--cor-texto);
-  border: 1px solid var(--cor-borda);
-  border-radius: 4px;
+.soLeitura {
+  margin-inline: var(--espaco-pequeno);
+}
+
+/* O anel fica a 8px da pílula; a área de toque começa onde termina a do [+]. */
+.baixa {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--toque-minimo);
+  height: var(--toque-minimo);
+  padding-inline-end: 6px;
+  color: var(--cor-destaque);
+  border-radius: 50%;
+}
+
+.baixa > * {
+  grid-area: 1 / 1;
+}
+
+.anel {
+  width: 38px;
+  height: 38px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.trilho {
+  stroke: var(--cor-trilho);
+}
+
+.check {
+  width: 22px;
+  height: 22px;
+}
+
+.restaurar {
+  margin-inline: auto var(--espaco-pequeno);
 }
 
 /* ---- Baixa parcial ---- */
@@ -368,42 +374,24 @@
 }
 
 .resumo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
   margin: 0 0 var(--espaco);
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--cor-linha);
-}
-
-.resumo > span {
-  max-width: 100%;
-  font-size: min(1rem, 100vw / var(--letras));
-}
-
-.resumo strong {
-  font-size: min(1.5rem, 100vw / var(--letras));
-}
-
-.resumo,
-.parcial input {
+  color: var(--cor-texto-suave);
   font-variant-numeric: tabular-nums;
 }
 
 .parcial input {
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--toque-principal);
-  margin-top: 8px;
-  padding: 4px 12px;
+  min-height: var(--toque-minimo);
+  margin-top: var(--espaco-pequeno);
+  padding: var(--espaco-pequeno) var(--espaco-medio);
   font: inherit;
-  font-size: min(var(--letra-numero), 14vw, 100vw / var(--letras));
-  font-weight: 700;
-  line-height: 1.2;
+  font-size: min(var(--letra-grupo), 100vw / var(--letras));
+  font-weight: var(--peso-forte);
+  font-variant-numeric: tabular-nums;
   text-align: end;
   color: inherit;
-  background: var(--cor-superficie);
+  background: var(--cor-pilula);
   border: 1px solid var(--cor-borda);
   border-radius: var(--raio);
 }
@@ -413,8 +401,9 @@
 }
 
 .ajuda {
-  min-height: 1.5rem;
-  margin: 8px 0 var(--espaco);
+  min-height: 1.3em;
+  margin: var(--espaco-pequeno) 0 var(--espaco);
+  font-size: var(--letra-apoio);
   text-align: end;
 }
 
@@ -423,6 +412,5 @@
 }
 
 .confirmar {
-  min-height: var(--toque-principal);
-  font-size: min(1.125rem, 100vw / var(--letras));
+  font-size: min(var(--letra-item), 100vw / var(--letras));
 }

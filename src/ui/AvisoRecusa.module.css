@@ -3,10 +3,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--espaco);
+  gap: var(--espaco-medio);
   margin: 0 0 var(--espaco);
-  padding: calc(var(--espaco) / 2) var(--espaco);
-  border: 2px solid var(--cor-texto);
+  padding: var(--espaco-medio);
+  background: var(--cor-pilula);
   border-radius: var(--raio);
 }
 

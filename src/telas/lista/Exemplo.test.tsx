@@ -26,7 +26,20 @@ test('o grupo recolhe e abre, e o conteúdo recolhido sai do alcance do teclado'
 
 test('com baixa parcial, mostra o que falta e o total pedido', () => {
   render(<Exemplo />);
-  expect(linha('Chocolate').getByRole('button', { name: /restam 4 de 6 caixa A/ })).toBeTruthy();
+  expect(linha('Chocolate').getByRole('button', { name: /faltam 4 de 6, caixa A/ })).toBeTruthy();
+});
+
+test('o anel da baixa mostra quanto já saiu, e fica vazio antes da primeira baixa', () => {
+  render(<Exemplo />);
+  const feito = (nome: string) => linha(nome).getByRole('button', { name: /^Baixa de tudo/ }).querySelector('[data-progresso]');
+  // Limão: saíram 5 de 8, ou 62,5%.
+  expect(feito('Limão')!.getAttribute('stroke-dasharray')).toBe('62.5 100');
+  expect(feito('Morango')).toBeNull();
+});
+
+test('quem só dá baixa vê a quantidade, mesmo sem [−] e [+]', () => {
+  render(<Exemplo papel="baixa" />);
+  expect(linha('Coco queimado com castanha').getByText('1.250')).toBeTruthy();
 });
 
 test('dar baixa conclui o item, e desfazer traz de volta com o mesmo restante', () => {
@@ -36,7 +49,7 @@ test('dar baixa conclui o item, e desfazer traz de volta com o mesmo restante', 
   expect(linha('Chocolate').queryByRole('button', { name: /^Baixa de tudo/ })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Desfazer' }));
-  expect(linha('Chocolate').getByRole('button', { name: /restam 4 de 6 caixa A/ })).toBeTruthy();
+  expect(linha('Chocolate').getByRole('button', { name: /faltam 4 de 6, caixa A/ })).toBeTruthy();
 });
 
 test('[−] e [+] mudam o pedido, e [−] para em 1', () => {
@@ -69,7 +82,7 @@ function tocar(botao: HTMLElement) {
   botao.focus();
   fireEvent.click(botao);
 }
-const falta = (nome: string) => linha(nome).getByRole('button', { name: /resta/ });
+const falta = (nome: string) => linha(nome).getByRole('button', { name: /falta/ });
 
 test('depois de concluir, o foco vai para o próximo item; desfazer leva ao item que voltou', () => {
   render(<Exemplo />);
@@ -106,12 +119,12 @@ test('[−] que conclui o item avisa, oferece desfazer e não perde o foco', () 
   expect(screen.getByRole('status').textContent).toContain('Limão concluído');
   expect(document.activeElement).toBe(falta('Uva'));
   tocar(screen.getByRole('button', { name: 'Desfazer' }));
-  expect(falta('Limão').getAttribute('aria-label')).toMatch(/resta 1 de 6 caixa A/);
+  expect(falta('Limão').getAttribute('aria-label')).toMatch(/falta 1 de 6, caixa A/);
 });
 
-test('"resta 1" e "restam 2"', () => {
+test('"falta 1" e "faltam 2"', () => {
   render(<Exemplo />);
-  expect(falta('Morango').getAttribute('aria-label')).toContain('restam 2 ');
+  expect(falta('Morango').getAttribute('aria-label')).toContain('faltam 2,');
   fireEvent.click(linha('Morango').getByRole('button', { name: /^Diminuir/ }));
-  expect(falta('Morango').getAttribute('aria-label')).toContain('resta 1 ');
+  expect(falta('Morango').getAttribute('aria-label')).toContain('falta 1,');
 });

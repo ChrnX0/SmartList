@@ -5,12 +5,14 @@ import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { item, lista as listaFalsa, membro } from '../../dominio/exemplos';
 import { situacao, tituloItem } from '../../dominio/item';
 import { MODELOS } from '../../dominio/modelos';
-import { lerQuantidade, mostrarQuantidade } from '../../dominio/quantidade';
+import { lerQuantidade, mostrarFalta, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Item, Lista, Membro } from '../../dominio/tipos';
 import { Aviso } from '../../ui/Aviso';
+import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
 import { Folha } from '../../ui/Folha';
 import { Foto } from '../../ui/Foto';
+import { Icone } from '../../ui/Icone';
 import estilos from './Exemplo.module.css';
 
 // ---- Dados de mentira ----
@@ -22,7 +24,7 @@ const opcoes: Record<string, string[]> = {
 const modelo = structuredClone(MODELOS.pedidoLoja) as Pick<Lista, 'campos' | 'agrupamento' | 'temQuantidade' | 'unidades'>;
 const LISTA = listaFalsa({
   ...modelo,
-  nome: 'Pedido · Loja A',
+  nome: 'Pedido Loja A',
   campos: modelo.campos.map((c) => (opcoes[c.id] ? { ...c, opcoes: opcoes[c.id] } : c)),
 });
 
@@ -36,16 +38,16 @@ const PRODUTOS: [tipo: string, subtipo: string, linhas: Linha[]][] = [
   ['Picolé', 'Tradicionais', [
     ['B', 'Chocolate', 6, 2, 'caixa A'],
     ['C', 'Morango', 2, 0, 'caixa B'],
-    ['D', 'Coco queimado com cobertura de chocolate branco e castanha', 1250, 0, 'unidade'],
+    ['D', 'Coco queimado com castanha', 1250, 0, 'unidade'],
     ['B', 'Limão', 8, 5, 'caixa A'],
     ['C', 'Uva', 3, 0, 'caixa B'],
     ['C', 'Maracujá', 10, 12, 'caixa A'],
     ['B', 'Abacaxi', 4, 4, 'caixa B'],
   ]],
   ['Picolé', 'Skimos', [
-    ['D', 'Skimo de brigadeiro', 480, 360, 'unidade'],
-    ['B', 'Skimo de doce de leite', 5, 0, 'caixa A'],
-    ['C', 'Skimo de amendoim', 7, 0, 'caixa A'],
+    ['D', 'Brigadeiro', 4, 0, 'caixa A'],
+    ['B', 'Leite em pó', 10, 6, 'caixa A'],
+    ['C', 'Paçoca', 2, 0, 'caixa B'],
   ]],
   ['Sorvete de massa', 'Pote de 2 litros', [
     ['C', 'Flocos', 24, 0, 'unidade'],
@@ -59,11 +61,12 @@ const PRODUTOS: [tipo: string, subtipo: string, linhas: Linha[]][] = [
   ]],
 ];
 
-// Os maiores números que o app aceita, para os testes de medida. Ficam fora da tela mostrada ao dono.
+// O nome mais comprido e os maiores números que o app aceita, para os testes de medida. Ficam fora da tela mostrada ao dono.
 const GRANDES: typeof PRODUTOS = [
   ['Casquinhas', 'Pacotes', [
     ['C', 'Colherinha', 1e9, 0, 'unidade'],
     ['D', 'Guardanapo', 999_999_999.999, 0.001, 'unidade'],
+    ['D', 'Coco queimado com cobertura de chocolate branco e castanha', 1250, 0, 'unidade'],
     ['B', 'Canudo', 999_999_999.999, 1e9, 'unidade'],
   ]],
 ];
@@ -82,21 +85,15 @@ const montar = (produtos: typeof PRODUTOS): Item[] => produtos.flatMap(([tipo, s
 }));
 
 const titulo = (i: Item) => tituloItem(i, LISTA, new Map(), new Map());
-// Em português, o plural começa no 2: "resta 1,5", "restam 2".
-const restam = (milesimos: number) => (milesimos < 2000 ? 'resta' : 'restam');
+/** A linha pequena: "faltam 4 de 6, caixa A". Antes da primeira baixa, só a unidade: o número já está ao lado. */
+const apoio = (i: Item) => (i.baixada > 0 ? `${faltaDe(i)}, ${i.unidade}` : i.unidade);
+const faltaDe = (i: Item) => mostrarFalta(situacao(i).restante) + (i.baixada > 0 ? ` de ${mostrarQuantidade(i.pedida)}` : '');
+const maiuscula = (texto: string) => texto[0]!.toLocaleUpperCase('pt-BR') + texto.slice(1);
 /** Diz ao CSS o comprimento do número, para a letra diminuir em vez de esconder algarismos. */
 const caber = (numero: string) => ({ '--letras': Math.max(numero.length, 1) }) as CSSProperties;
 const contar = (n: number) => (n === 1 ? '1 item' : `${n} itens`);
 
 // ---- Peças ----
-
-function Seta() {
-  return (
-    <svg className={estilos.seta} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9 5l7 7-7 7" />
-    </svg>
-  );
-}
 
 interface PropsGrupo { nome: string; total: number; nivel: 1 | 2; abertoNoInicio?: boolean; children: ReactNode }
 
@@ -109,10 +106,11 @@ function Grupo({ nome, total, nivel, abertoNoInicio = true, children }: PropsGru
     <section className={estilos.grupo}>
       <Titulo className={nivel === 1 ? estilos.tipo : estilos.subtipo}>
         <button type="button" aria-expanded={aberto} aria-controls={id} onClick={() => setAberto(!aberto)}>
-          <Seta />
           <span>
-            {nome} <small>{contar(total)}</small>
+            {nome} {(nivel === 1 || !aberto) && <small>{contar(total)}</small>}
           </span>
+          {/* Só aparece com o grupo recolhido, para dizer que há algo ali. */}
+          <Icone nome="seta" className={estilos.seta} />
         </button>
       </Titulo>
       {/* `inert` tira o que está recolhido do teclado e do leitor de tela. */}
@@ -139,46 +137,57 @@ function Quem({ item: i }: { item: Item }) {
   );
 }
 
-/** Item em aberto. À esquerda, o que foi pedido; à direita, o que falta e a baixa. */
+/** Anel em volta do ✓: a parte colorida é o que já saiu. Os traços medem em centésimos da volta. */
+function Anel({ item: i }: { item: Item }) {
+  return (
+    <svg className={estilos.anel} viewBox="0 0 38 38" aria-hidden="true">
+      <circle cx="19" cy="19" r="17" className={estilos.trilho} />
+      {i.baixada > 0 && (
+        <circle data-progresso cx="19" cy="19" r="17" pathLength="100" transform="rotate(-90 19 19)"
+          strokeDasharray={`${(100 * i.baixada) / i.pedida} 100`} />
+      )}
+    </svg>
+  );
+}
+
+/** Item em aberto. Tocar no nome abre a baixa de uma parte; o ✓ dá baixa de tudo. */
 function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; acoes: Acoes }) {
   const nome = titulo(i);
   const { restante } = situacao(i);
-  const falta = mostrarQuantidade(restante);
-  // "de 6" só aparece quando parte já saiu. Antes disso repetiria o número grande.
-  const resto = i.baixada > 0 ? `de ${mostrarQuantidade(i.pedida)} ${i.unidade}` : i.unidade;
+  const pedida = mostrarQuantidade(i.pedida);
   const minimo = i.pedida <= 1000;
   return (
-    <li className={`${estilos.item} ${editor ? estilos.comPedido : ''}`} data-item={i.id} aria-label={nome}>
+    <li className={estilos.item} data-item={i.id} aria-label={nome}>
       <Quem item={i} />
-      <span className={`${estilos.nome} ${nome.length > 24 ? estilos.nomeLongo : ''}`}>{nome}</span>
-      {editor && (
-        <div role="group" aria-label={`Pedido de ${nome}`} className={estilos.pedido}>
-          {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco do teclado. */}
-          <button type="button" aria-label={`Diminuir o pedido de ${nome}`} aria-disabled={minimo}
-            onClick={() => { if (!minimo) acoes.pedir(i, i.pedida - 1000); }}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg>
-          </button>
-          <span className={estilos.pedidoTexto}>
-            <small>pedido</small>
-            <span style={caber(mostrarQuantidade(i.pedida))}>{mostrarQuantidade(i.pedida)}</span>
-          </span>
-          <button type="button" aria-label={`Aumentar o pedido de ${nome}`} onClick={() => acoes.pedir(i, i.pedida + 1000)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg>
+      <div className={estilos.corpo}>
+        <button type="button" data-foco className={`${estilos.nome} ${nome.length > 32 ? estilos.nomeLongo : ''}`} aria-label={`${nome}: ${faltaDe(i)}, ${i.unidade}. Dar baixa em parte`}
+          onClick={() => acoes.abrirBaixa(i)}>
+          {nome}
+          <small>{apoio(i)}</small>
+        </button>
+        <div className={estilos.controles}>
+          {editor ? (
+            <div role="group" aria-label={`Pedido de ${nome}`} className={estilos.pedido}>
+              {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco do teclado. */}
+              <button type="button" aria-label={`Diminuir o pedido de ${nome}`} aria-disabled={minimo}
+                onClick={() => { if (!minimo) acoes.pedir(i, i.pedida - 1000); }}>
+                <Icone nome="menos" className={estilos.sinal} />
+              </button>
+              <span className={estilos.quantidade} style={caber(pedida)}>{pedida}</span>
+              <button type="button" aria-label={`Aumentar o pedido de ${nome}`} onClick={() => acoes.pedir(i, i.pedida + 1000)}>
+                <Icone nome="mais" className={estilos.sinal} />
+              </button>
+            </div>
+          ) : (
+            // O leitor de tela já ouve a quantidade no botão do nome.
+            <span aria-hidden="true" className={`${estilos.quantidade} ${estilos.soLeitura}`} style={caber(pedida)}>{pedida}</span>
+          )}
+          <button type="button" className={estilos.baixa} aria-label={`Baixa de tudo: ${nome}, ${mostrarQuantidade(restante)} ${i.unidade}`}
+            onClick={() => acoes.baixar(i, restante)}>
+            <Anel item={i} />
+            <Icone nome="check" className={estilos.check} />
           </button>
         </div>
-      )}
-      <div className={estilos.baixa}>
-        <button type="button" data-foco className={estilos.falta} aria-label={`${nome}: ${restam(restante)} ${falta} ${resto}. Dar baixa em parte`}
-          onClick={() => acoes.abrirBaixa(i)}>
-          <span className={`${estilos.numero} ${falta.length > 5 ? estilos.numeroLongo : ''}`} style={caber(falta)}>{falta}</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
-          <span className={estilos.unidade} style={i.baixada > 0 ? caber(mostrarQuantidade(i.pedida)) : undefined}>{resto}</span>
-        </button>
-        <button type="button" className={estilos.tudo} aria-label={`Baixa de tudo: ${nome}, ${falta} ${i.unidade}`}
-          onClick={() => acoes.baixar(i, restante)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-          Baixa
-        </button>
       </div>
     </li>
   );
@@ -188,16 +197,16 @@ function LinhaConcluida({ item: i, acoes }: { item: Item; acoes: Acoes }) {
   const nome = titulo(i);
   const { excedente } = situacao(i);
   return (
-    <li className={`${estilos.item} ${estilos.concluido}`} aria-label={nome}>
+    <li className={estilos.item} aria-label={nome}>
       <Quem item={i} />
-      <span className={estilos.nome}>
-        {nome}
-        <span className={estilos.feito} style={caber(`+${mostrarQuantidade(Math.max(i.baixada, i.pedida))}`)}>
-          <span>{mostrarQuantidade(i.baixada)} de {mostrarQuantidade(i.pedida)} {i.unidade}</span>
-          {excedente > 0 && <strong>+{mostrarQuantidade(excedente)} a mais</strong>}
+      <div className={estilos.corpo}>
+        <span className={estilos.nome}>
+          {nome}
+          <small>{mostrarQuantidade(i.baixada)} de {mostrarQuantidade(i.pedida)}, {i.unidade}</small>
+          {excedente > 0 && <small><strong>+{mostrarQuantidade(excedente)} a mais</strong></small>}
         </span>
-      </span>
-      <Botao aria-label={`Restaurar ${nome}`} onClick={() => acoes.restaurar(i)}>Restaurar</Botao>
+        <Botao className={estilos.restaurar} aria-label={`Restaurar ${nome}`} onClick={() => acoes.restaurar(i)}>Restaurar</Botao>
+      </div>
     </li>
   );
 }
@@ -206,7 +215,7 @@ function LinhaConcluida({ item: i, acoes }: { item: Item; acoes: Acoes }) {
 function previsao(i: Item, milesimos: number): string {
   const depois = situacao({ ...i, baixada: i.baixada + milesimos });
   if (depois.excedente > 0) return `Conclui, com ${mostrarQuantidade(depois.excedente)} a mais que o pedido`;
-  return depois.concluido ? 'Conclui o item' : `Vai faltar ${mostrarQuantidade(depois.restante)}`;
+  return depois.concluido ? 'Conclui o item' : `${depois.restante < 2000 ? 'Vai' : 'Vão'} faltar ${mostrarQuantidade(depois.restante)}`;
 }
 
 function BaixaParcial({ item: i, aoConfirmar }: { item: Item; aoConfirmar: (milesimos: number) => void }) {
@@ -223,10 +232,7 @@ function BaixaParcial({ item: i, aoConfirmar }: { item: Item; aoConfirmar: (mile
 
   return (
     <form className={estilos.parcial} onSubmit={confirmar}>
-      <p className={estilos.resumo} style={caber(mostrarQuantidade(i.pedida))}>
-        <span>Falta</span>
-        <span><strong>{mostrarQuantidade(situacao(i).restante)}</strong> de {mostrarQuantidade(i.pedida)} {i.unidade}</span>
-      </p>
+      <p className={estilos.resumo}>{maiuscula(faltaDe(i))}, {i.unidade}</p>
       <label htmlFor={id}>Quanto está saindo agora?</label>
       <input id={id} data-foco-inicial inputMode="decimal" autoComplete="off" value={texto} style={caber(texto)}
         aria-invalid={erro} aria-describedby={`${id}-ajuda`}
@@ -318,20 +324,22 @@ export function Exemplo({ papel = 'editor', numerosGrandes = false }: PropsExemp
     <Grupo key={g.chave} nome={g.titulo} total={g.total} nivel={nivel}>
       {g.grupos.map((sub) => desenhar(sub, 2))}
       {g.itens.length > 0 && (
-        <ul>{g.itens.map((i) => <LinhaAberta key={i.id} item={i} editor={papel === 'editor'} acoes={acoes} />)}</ul>
+        <Bloco><ul>{g.itens.map((i) => <LinhaAberta key={i.id} item={i} editor={papel === 'editor'} acoes={acoes} />)}</ul></Bloco>
       )}
     </Grupo>
   );
 
   return (
     <main className={estilos.tela}>
+      {/* No exemplo, voltar e buscar são só desenho: as telas a que levam ainda não existem. */}
       <header className={estilos.topo}>
+        <button type="button" aria-label="Voltar"><Icone nome="voltar" /></button>
         <h1 ref={cabecalho} tabIndex={-1}>{LISTA.nome}</h1>
-        <p>Fábrica, {contar(abertos.length)} em aberto</p>
+        <button type="button" aria-label="Buscar" className={estilos.buscar}><Icone nome="buscar" /></button>
       </header>
       {agrupar(abertos, LISTA, new Map(), new Map()).map((g) => desenhar(g, 1))}
       <Grupo nome="Concluídos" total={concluidos.length} nivel={1} abertoNoInicio={false}>
-        <ul>{concluidos.map((i) => <LinhaConcluida key={i.id} item={i} acoes={acoes} />)}</ul>
+        {concluidos.length > 0 && <Bloco><ul>{concluidos.map((i) => <LinhaConcluida key={i.id} item={i} acoes={acoes} />)}</ul></Bloco>}
       </Grupo>
       <Folha aberta={naFolha !== null} titulo={naFolha ? `Baixa de ${titulo(naFolha)}` : ''} aoFechar={() => setNaFolha(null)}>
         {naFolha && <BaixaParcial item={naFolha} aoConfirmar={(milesimos) => acoes.baixar(naFolha, milesimos)} />}

@@ -40,3 +40,9 @@ test('foto que falhou sem internet é tentada de novo quando a internet volta', 
   fireEvent(window, new Event('online'));
   expect(container.querySelector('img')).not.toBeNull();
 });
+
+test('a cor das iniciais vem do nome: a mesma pessoa tem sempre a mesma', () => {
+  const cor = (nome: string) => render(<Foto membro={{ nome, fotoUrl: '' }} />).container.firstElementChild!.className;
+  expect(cor('Bia Nogueira')).toBe(cor('Bia Nogueira'));
+  expect(new Set(['Bia Nogueira', 'Caio Prado', 'Duda Reis'].map(cor)).size).toBe(3);
+});

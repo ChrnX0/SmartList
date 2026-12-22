@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
-const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: resta/ });
+const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: falta/ });
 const folha = (page: Page) => page.getByRole('dialog', { name: 'Baixa de Chocolate' });
 
 /** O que está errado nas medidas: rolagem de lado, texto cortado ou alvo de toque pequeno. */
@@ -22,7 +22,9 @@ const defeitos = (page: Page) => page.evaluate(() => {
     // Número que vaza do próprio botão: o começo some e ele parece outro número.
     const botao = e.parentElement?.closest('button')?.getBoundingClientRect();
     if (botao && (r.left < botao.left - 0.5 || r.right > botao.right + 0.5)) lista.push(`vaza do botão: ${nome}`);
-    if (e.matches('button, input') && (r.width < 47.5 || r.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
+    // Exceção combinada: [−] e [+] podem ter 40px de largura. A altura e todo o resto continuam em 48px.
+    const larguraMinima = e.closest('[role="group"]') ? 39.5 : 47.5;
+    if (e.matches('button, input') && (r.width < larguraMinima || r.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
   }
   // Dois botões da mesma linha nunca podem ocupar o mesmo lugar.
   for (const linha of document.querySelectorAll('li')) {
@@ -74,6 +76,7 @@ test('a baixa parcial mostra o resultado antes de confirmar e recusa texto invá
   await page.goto('/exemplo');
   await numero(page).click();
   const campo = folha(page).getByRole('textbox');
+  await expect(folha(page)).toContainText('Faltam 4 de 6, caixa A');
   await campo.fill('3');
   await expect(folha(page)).toContainText('Vai faltar 1');
   await campo.fill('6');
@@ -84,7 +87,36 @@ test('a baixa parcial mostra o resultado antes de confirmar e recusa texto invá
   await campo.fill('3');
   await folha(page).getByRole('button', { name: 'Dar baixa de 3' }).click();
   await expect(folha(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: /^Chocolate: resta 1 de 6/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Chocolate: falta 1 de 6, caixa A/ })).toBeFocused();
+  await numero(page).click();
+  await expect(folha(page)).toContainText('Falta 1 de 6, caixa A');
+});
+
+test('em 360 e 320px, "1.250" fica na mesma linha do nome, como no desenho', async ({ page }) => {
+  for (const largura of [360, 320]) {
+    await page.setViewportSize({ width: largura, height: 740 });
+    await page.goto('/exemplo');
+    const linha = page.getByRole('listitem', { name: 'Coco queimado com castanha' });
+    const nome = (await linha.getByRole('button', { name: /falta/ }).boundingBox())!;
+    const pedido = (await linha.getByRole('group').boundingBox())!;
+    expect(pedido.x).toBeGreaterThanOrEqual(nome.x + nome.width);
+    expect(pedido.y).toBeLessThan(nome.y + nome.height);
+    expect(await defeitos(page)).toEqual([]);
+  }
+});
+
+test('os títulos não tapam os cantos arredondados dos blocos', async ({ page }) => {
+  await page.goto('/exemplo');
+  await page.getByRole('button', { name: /^Concluídos/ }).click();
+  const tapados = await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    const caixa = (e: Element) => e.getBoundingClientRect();
+    const titulos = [...document.querySelectorAll('h2, h3')].filter((t) => !t.closest('[inert]'));
+    // Cada lista mora num bloco. Com a página no alto, nenhum título está preso, então nada pode se cruzar.
+    return [...document.querySelectorAll('ul')].map((u) => u.parentElement!).flatMap((bloco) =>
+      titulos.filter((t) => caixa(t).bottom > caixa(bloco).top + 0.5 && caixa(t).top < caixa(bloco).bottom - 0.5).map((t) => t.textContent));
+  });
+  expect(tapados).toEqual([]);
 });
 
 test('os cabeçalhos do grupo ficam no alto ao rolar', async ({ page }) => {
@@ -110,8 +142,8 @@ for (const papel of ['editor', 'baixa']) for (const [largura, fonte] of [[360, 1
 
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
     expect(await defeitos(page)).toEqual([]);
-    for (const item of ['Colherinha', 'Guardanapo']) {
-      await page.getByRole('button', { name: new RegExp(`^${item}: resta`) }).click();
+    for (const item of ['Colherinha', 'Guardanapo', 'Coco queimado com cobertura de chocolate branco e castanha']) {
+      await page.getByRole('button', { name: new RegExp(`^${item}: falta`) }).click();
       for (const texto of ['3', '1.000.000.000', '999.999.999,999']) {
         await page.getByRole('textbox').fill(texto);
         expect(await defeitos(page)).toEqual([]);

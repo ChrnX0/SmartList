@@ -1,0 +1,31 @@
+.tela {
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+}
+
+.titulo {
+  margin: var(--espaco-pequeno) var(--espaco-pequeno) var(--espaco-medio);
+  font-size: var(--letra-grupo);
+  font-weight: var(--peso-forte);
+}
+
+.conteudo {
+  padding: var(--espaco);
+}
+
+.conteudo > p {
+  margin: 0 0 var(--espaco);
+  overflow-wrap: anywhere;
+}
+
+/* O lugar do erro fica sempre na página; vazio ou no fim, não ocupa espaço. */
+.conteudo > p:empty,
+.conteudo > p:last-child {
+  margin-bottom: 0;
+}
+
+/* Texto que aparece embaixo do botão. */
+.conteudo button ~ p:not(:empty) {
+  margin-top: var(--espaco);
+}

@@ -1,0 +1,12 @@
+/* `:where`: a classe de quem usa o ícone vence sempre. */
+:where(.icone) {
+  flex: none;
+  display: block;
+  width: var(--icone);
+  height: var(--icone);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

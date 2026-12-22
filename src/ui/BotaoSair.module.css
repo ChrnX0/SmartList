@@ -1,18 +1,23 @@
 .dialogo {
   box-sizing: border-box;
-  max-width: min(24rem, calc(100vw - 2 * var(--espaco)));
+  max-width: min(24rem, calc(100vw - 2 * var(--espaco-medio)));
+  padding: var(--espaco);
   color: var(--cor-texto);
-  background: var(--cor-fundo);
-  border: 1px solid var(--cor-borda);
+  background: var(--cor-superficie);
+  border: 0;
   border-radius: var(--raio);
 }
 
 .dialogo p {
-  margin-top: 0;
+  margin: 0 0 var(--espaco);
 }
 
 .acoes {
   display: flex;
   flex-wrap: wrap;
-  gap: calc(var(--espaco) / 2);
+  gap: var(--espaco-pequeno);
+}
+
+.dialogo::backdrop {
+  background: var(--cor-cortina);
 }
