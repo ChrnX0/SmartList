@@ -41,7 +41,12 @@
   --toque-minimo: 48px;
   --toque-estreito: 40px; /* exceção combinada: só a largura de [−] e [+] na linha */
   --icone: 24px;
+  --icone-medio: 22px;
   --icone-pequeno: 18px;
+  --anel: 38px; /* o círculo em volta do ✓ da baixa */
+  --folga-pilula: 6px; /* a pílula tem 36px de altura dentro dos 48px de toque */
+  --altura-linha: 62px;
+  --altura-topo: 56px;
 
   --espaco-minimo: 4px;
   --espaco-pequeno: 8px;

@@ -15,7 +15,7 @@
 .topo {
   display: flex;
   align-items: center;
-  min-height: 56px;
+  min-height: var(--altura-topo);
   margin-inline: calc(-1 * var(--espaco-medio)) -2px;
 }
 
@@ -175,9 +175,9 @@
   --recuo: max(50px, 1.625rem + 12px); /* onde o nome começa; a linha que separa os itens também */
   display: flex;
   align-items: center;
-  min-height: 62px;
+  min-height: var(--altura-linha);
   box-sizing: border-box;
-  padding: 7px 6px 7px 2px;
+  padding: calc((var(--altura-linha) - var(--toque-minimo)) / 2) 4px calc((var(--altura-linha) - var(--toque-minimo)) / 2) 2px;
 }
 
 .item + .item {
@@ -272,7 +272,8 @@ span.nome {
 
 /*
   A pílula desenhada tem 36px de altura e 32px para cada sinal, como no desenho aprovado. A área de toque
-  é maior: 48px de altura e 40px de largura, passando 6px para fora da pílula e 2px para dentro do número.
+  é maior: 48px de altura e 40px de largura. A do [−] passa 6px para fora da pílula. A do [+] termina junto
+  com ela e cresce só para dentro: o vão de 8px até a baixa não faz nada, para um toque errado não mudar o pedido.
 */
 .pedido {
   position: relative;
@@ -282,11 +283,17 @@ span.nome {
   margin-inline-start: 2px;
 }
 
+.vao {
+  flex: none;
+  width: var(--espaco-pequeno);
+  height: var(--toque-minimo);
+}
+
 .pedido::before {
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 6px;
+  inset: var(--folga-pilula) 0 var(--folga-pilula) var(--folga-pilula);
   background: var(--cor-pilula);
   border-radius: var(--raio);
 }
@@ -303,7 +310,7 @@ span.nome {
 
 /* Puxa o sinal para o meio da parte desenhada. */
 .pedido button:first-child { padding-inline-start: 4px; }
-.pedido button:last-child { padding-inline-end: 4px; }
+.pedido button:last-child { padding-inline-start: 8px; }
 
 .pedido button[aria-disabled='true'] {
   color: var(--cor-trilho);
@@ -317,7 +324,7 @@ span.nome {
 
 .quantidade {
   min-width: 16px;
-  margin-inline: -2px;
+  margin-inline: -2px -8px; /* os sinais avançam isto sobre o número */
   /* 156px é o que os botões, o anel e as margens ocupam; cada letra mede perto de metade da altura. */
   font-size: min(var(--letra-item), (100vw - 156px - var(--recuo)) / (var(--letras) * 0.54));
   font-weight: var(--peso-forte);
@@ -326,17 +333,16 @@ span.nome {
 }
 
 .soLeitura {
-  margin-inline: var(--espaco-pequeno);
+  margin-inline: var(--espaco-pequeno) 0;
 }
 
-/* O anel fica a 8px da pílula; a área de toque começa onde termina a do [+]. */
+/* A área de toque começa junto com o anel e sobra para a direita, longe do [+]. */
 .baixa {
   flex: none;
   display: grid;
-  place-items: center;
+  align-items: center;
   width: var(--toque-minimo);
   height: var(--toque-minimo);
-  padding-inline-end: 6px;
   color: var(--cor-destaque);
   border-radius: 50%;
 }
@@ -345,9 +351,14 @@ span.nome {
   grid-area: 1 / 1;
 }
 
+/* O ✓ fica no meio do anel, não da área de toque. */
+.baixa .check {
+  margin-inline-start: calc((var(--anel) - var(--icone-medio)) / 2);
+}
+
 .anel {
-  width: 38px;
-  height: 38px;
+  width: var(--anel);
+  height: var(--anel);
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -359,12 +370,12 @@ span.nome {
 }
 
 .check {
-  width: 22px;
-  height: 22px;
+  width: var(--icone-medio);
+  height: var(--icone-medio);
 }
 
 .restaurar {
-  margin-inline: auto var(--espaco-pequeno);
+  margin-inline: auto 10px;
 }
 
 /* ---- Baixa parcial ---- */

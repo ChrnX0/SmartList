@@ -182,6 +182,8 @@ function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; 
             // O leitor de tela já ouve a quantidade no botão do nome.
             <span aria-hidden="true" className={`${estilos.quantidade} ${estilos.soLeitura}`} style={caber(pedida)}>{pedida}</span>
           )}
+          {/* O navegador do celular leva um toque no vazio até o botão mais perto. Este vão recebe o toque e não faz nada. */}
+          <span aria-hidden="true" className={estilos.vao} onClick={() => {}} />
           <button type="button" className={estilos.baixa} aria-label={`Baixa de tudo: ${nome}, ${mostrarQuantidade(restante)} ${i.unidade}`}
             onClick={() => acoes.baixar(i, restante)}>
             <Anel item={i} />

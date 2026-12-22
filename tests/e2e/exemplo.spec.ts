@@ -105,6 +105,32 @@ test('em 360 e 320px, "1.250" fica na mesma linha do nome, como no desenho', asy
   }
 });
 
+for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
+  test(`entre [+] e a baixa há 8px que não fazem nada: ${largura}px, letra de ${fonte}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width: largura, height: 740 });
+    await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
+    await page.goto('/exemplo?numeros=grandes');
+    await expect(numero(page)).toBeVisible();
+    const tela = () => page.locator('main').innerText();
+    const antes = await tela();
+    const linhas = await page.locator('[data-item]').all();
+    expect(linhas.length).toBeGreaterThan(10);
+    for (const linha of linhas) {
+      const nome = (await linha.getAttribute('aria-label'))!;
+      await linha.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const mais = (await linha.getByRole('button', { name: /^Aumentar/ }).boundingBox())!;
+      const baixa = (await linha.getByRole('button', { name: /^Baixa de tudo/ }).boundingBox())!;
+      const fim = mais.x + mais.width;
+      expect(baixa.x - fim, nome).toBeGreaterThanOrEqual(7.99); // 8px, com folga para arredondamento
+      // Nas duas beiras e no meio do vão.
+      for (const x of [fim + 1, (fim + baixa.x) / 2, baixa.x - 1]) await page.touchscreen.tap(x, baixa.y + baixa.height / 2);
+      expect(await tela(), nome).toBe(antes);
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Desfazer' })).toBeHidden();
+    }
+  });
+}
+
 test('os títulos não tapam os cantos arredondados dos blocos', async ({ page }) => {
   await page.goto('/exemplo');
   await page.getByRole('button', { name: /^Concluídos/ }).click();
