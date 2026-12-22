@@ -1,0 +1,65 @@
+// O que o Google roda a cada mudança no banco. Aqui só se liga o aviso à função certa;
+// a conta fica em acessos.ts e conclusao.ts.
+import { logger, setGlobalOptions } from 'firebase-functions';
+import { onDocumentWritten } from 'firebase-functions/firestore';
+import { aplicarConvite, avisoDeLista, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from './acessos.js';
+import { getFirestore, initializeApp, type DocumentData } from './banco.js';
+import { mudaConclusao, recalcularConclusao } from './conclusao.js';
+import { mudouNoEspaco } from './conferir.js';
+
+initializeApp();
+const db = getFirestore();
+
+// Mesma região do banco. O teto de instâncias limita o gasto se algo der errado.
+setGlobalOptions({ region: 'southamerica-east1', maxInstances: 5 });
+
+// `retry`: se falhar, o Google repete o aviso por até 24 horas. Sem isso, uma falha passageira deixaria
+// acesso velho no lugar para sempre. As funções podem repetir sem estragar nada.
+// O tempo maior é para o espaço com muitas listas.
+const opcoes = { retry: true, timeoutSeconds: 540 } as const;
+
+/**
+ * Erro do banco pode trazer o caminho do documento, e o caminho do convite é o e-mail da pessoa.
+ * Vai para o registro só o nome da função e o código.
+ */
+async function semDadosPessoais(funcao: string, tarefa: () => Promise<unknown>): Promise<void> {
+  try {
+    await tarefa();
+  } catch (erro) {
+    const codigo = (erro as { code?: unknown } | null)?.code;
+    logger.error('Falhou e será repetida', { funcao, codigo: typeof codigo === 'number' || typeof codigo === 'string' ? codigo : 'sem código' });
+    throw new Error(`Falha em ${funcao}`);
+  }
+}
+
+type Mudanca = { before: { data(): DocumentData | undefined }; after: { data(): DocumentData | undefined } } | undefined;
+const lados = (m: Mudanca) => [m?.before.data(), m?.after.data()] as const;
+
+export const aoMudarAcessoEspaco = onDocumentWritten({ document: 'empresas/{empresaId}/espacos/{espacoId}', ...opcoes }, async (evento) => {
+  const [antes, depois] = lados(evento.data);
+  const { empresaId, espacoId } = evento.params;
+  if (mudouNoEspaco(antes, depois)) await semDadosPessoais('aoMudarAcessoEspaco', () => recalcularEspaco(db, empresaId, espacoId));
+});
+
+export const aoMudarAcessoLista = onDocumentWritten({ document: 'empresas/{empresaId}/listas/{listaId}', ...opcoes }, async (evento) => {
+  const [antes, depois] = lados(evento.data);
+  const { empresaId, listaId } = evento.params;
+  const fazer = avisoDeLista(antes, depois);
+  if (fazer === 'recalcular') await semDadosPessoais('aoMudarAcessoLista', () => recalcularLista(db, empresaId, listaId, depois));
+  if (fazer === 'assinantes') await semDadosPessoais('aoMudarAcessoLista', () => conferirAssinantes(db, empresaId, listaId));
+});
+
+export const aoMudarAcessoMembro = onDocumentWritten({ document: 'empresas/{empresaId}/membros/{uid}', ...opcoes }, async (evento) => {
+  const [antes, depois] = lados(evento.data);
+  const { empresaId, uid } = evento.params;
+  if (!antes && typeof depois?.email === 'string') {
+    const { email } = depois;
+    await semDadosPessoais('aoMudarAcessoMembro', () => aplicarConvite(db, empresaId, uid, email));
+  }
+  if (antes && !depois) await semDadosPessoais('aoMudarAcessoMembro', () => limparMembro(db, empresaId, uid));
+});
+
+export const aoMudarItem = onDocumentWritten({ document: 'empresas/{empresaId}/listas/{listaId}/itens/{itemId}', retry: true }, async (evento) => {
+  const [antes, depois] = lados(evento.data);
+  if (mudaConclusao(antes, depois)) await semDadosPessoais('aoMudarItem', () => recalcularConclusao(db, evento.params, new Date()));
+});

@@ -19,15 +19,19 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: '**/package-lock.json'
       # Os emuladores do Firebase precisam de Java.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
       - run: npm ci
+      # O código das Cloud Functions tem os próprios pacotes, separados dos do app.
+      - run: npm ci --prefix servidor
       - run: npm run tipos
       - run: npm test
       - run: npm run test:regras
+      - run: npm run test:functions
       - run: npm run build
       - run: npm run peso
       - run: npx playwright install --with-deps chromium
@@ -56,7 +60,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: '**/package-lock.json'
       - run: npm ci
+        if: env.TEM_CHAVE == 'true'
+      - run: npm ci --prefix servidor
         if: env.TEM_CHAVE == 'true'
       # Grava a chave num arquivo temporário, apagado no fim, e lê dela o identificador do projeto.
       # Fixado pelo commit da v3.1.0: uma etiqueta poderia ser trocada por outro código.
@@ -66,6 +73,13 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       - run: npx firebase deploy --only firestore --project "$PROJETO" --non-interactive
+        if: env.TEM_CHAVE == 'true'
+        env:
+          PROJETO: ${{ steps.chave.outputs.project_id }}
+      # Separado das regras por dois motivos: se faltar permissão para as funções, as regras já foram publicadas;
+      # e o --force daqui não pode apagar índices do banco. Ele é exigido para funções que se repetem após falha,
+      # apaga do Google as funções que saíram do código e liga a limpeza das versões antigas guardadas.
+      - run: npx firebase deploy --only functions --project "$PROJETO" --non-interactive --force
         if: env.TEM_CHAVE == 'true'
         env:
           PROJETO: ${{ steps.chave.outputs.project_id }}

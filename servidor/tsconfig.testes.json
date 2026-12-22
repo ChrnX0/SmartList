@@ -1,0 +1,6 @@
+{
+  // Só confere os tipos, do servidor e dos testes dele; não gera arquivos.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "..", "noEmit": true, "module": "ESNext", "moduleResolution": "bundler" },
+  "include": ["src", "../tests/functions"]
+}

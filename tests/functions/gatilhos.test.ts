@@ -1,0 +1,100 @@
+// Os gatilhos de verdade, no emulador: o teste só grava e espera, sem chamar função nenhuma.
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { Timestamp } from '../../servidor/src/banco';
+import { campoRef, comGatilhos as db, convite, item, lista, membro, novaEmpresa, type Empresa } from './apoio';
+
+// O emulador conta tudo o que faz num canal próprio; daí sai quantas vezes cada função foi chamada.
+let canal: WebSocket;
+const chamadas: string[] = [];
+let ultimaChamada = 0;
+const registros: string[] = [];
+
+beforeAll(async () => {
+  const resposta = await fetch(`http://${process.env.FIREBASE_EMULATOR_HUB}/emulators`);
+  const { logging } = await resposta.json() as { logging: { host: string; port: number } };
+  canal = new WebSocket(`ws://${logging.host}:${logging.port}`);
+  canal.onmessage = (m) => {
+    const texto = String(m.data);
+    registros.push(texto);
+    const nome = /Beginning execution of \\"(?:[a-z0-9-]+-)?(ao\w+)\\"/.exec(texto)?.[1];
+    if (nome) { chamadas.push(nome); ultimaChamada = Date.now(); }
+  };
+  await new Promise((r) => { canal.onopen = r; });
+});
+afterAll(() => canal.close());
+
+/** Espera os gatilhos pararem: 4 segundos sem nenhuma chamada nova. Se girassem sem fim, isto estouraria o tempo. */
+async function sossego(limite = 60_000): Promise<void> {
+  const inicio = Date.now();
+  ultimaChamada = inicio;
+  while (Date.now() - ultimaChamada < 4_000) {
+    if (Date.now() - inicio > limite) throw new Error('As funções não param de ser chamadas');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** Roda a ação e devolve quantas chamadas de cada função ela causou, até tudo sossegar. */
+async function contar(acao: () => Promise<unknown>): Promise<Record<string, number>> {
+  await sossego();
+  const inicio = chamadas.length;
+  await acao();
+  await sossego();
+  const conta: Record<string, number> = {};
+  for (const nome of chamadas.slice(inicio)) conta[nome] = (conta[nome] ?? 0) + 1;
+  return conta;
+}
+
+const baixar = (e: Empresa, i: string, baixada: number) =>
+  e.mudar(`listas/l1/itens/${i}`, { baixada, ultimo: { id: `h${baixada}`, tipo: 'baixa', uid: 'ana', em: Timestamp.now() } });
+
+test('baixa parcial chama uma vez; a que conclui, duas no item e uma na lista; e param', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/l1', lista());
+  await e.gravar('listas/l1/itens/i1', item());
+  expect(await contar(() => baixar(e, 'i1', 1000))).toEqual({ aoMudarItem: 1 });
+  expect(await contar(() => baixar(e, 'i1', 6000))).toEqual({ aoMudarItem: 2, aoMudarAcessoLista: 1 });
+  expect((await e.ler('listas/l1/itens/i1')).concluidoEm).toBeInstanceOf(Timestamp);
+  expect((await e.ler('listas/l1')).concluidaEm).toBeInstanceOf(Timestamp);
+}, 120_000);
+
+test('liberar e retirar o espaço chega às listas e ao destino da referência, sem girar', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/produtos', lista({ espacoId: 's2' }));
+  for (const l of ['l1', 'l2', 'l3']) await e.gravar(`listas/${l}`, lista({ campos: [campoRef('produtos')] }));
+  // Espaço uma vez, cada lista uma vez pela gravação do servidor, e Produtos uma vez.
+  const uma = { aoMudarAcessoEspaco: 1, aoMudarAcessoLista: 4 };
+  expect(await contar(() => e.mudar('espacos/s1', { papeis: { bia: 'baixa' } }))).toEqual(uma);
+  expect(await e.ler('listas/l2')).toMatchObject({ papeisEspaco: { bia: 'baixa' }, leitores: ['bia'] });
+  expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['bia']);
+  expect(await contar(() => e.mudar('espacos/s1', { papeis: {} }))).toEqual(uma);
+  expect((await e.ler('listas/l2')).leitores).toEqual([]);
+  expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+  // Renomear não refaz nada.
+  expect(await contar(() => e.mudar('espacos/s1', { nome: 'Outro' }))).toEqual({ aoMudarAcessoEspaco: 1 });
+}, 180_000);
+
+test('referência proibida é apagada pelo gatilho, e a edição da organizadora não a revive', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/secreta', lista());
+  const doCaio = lista({ papeis: { caio: 'editor' }, leitores: ['caio'], criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('secreta')] });
+  // As duas gravações seguidas: a dela pode chegar antes de o servidor olhar a dele.
+  await contar(async () => { await e.gravar('listas/c1', doCaio); await e.mudar('listas/c1', { estruturaPor: 'olga', nome: 'Outro' }); });
+  expect((await e.ler('listas/c1')).campos[0]).toEqual({ id: 'produto', nome: 'Produto', tipo: 'referencia', removido: true });
+  expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+}, 120_000);
+
+test('entrar pelo convite e sair da empresa; nenhum registro traz nome ou e-mail', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/l1', lista());
+  await contar(async () => {
+    await e.gravar('convites/nina@teste.com', convite('nina', { papeisEspaco: { s1: 'editor' }, papeisLista: { l1: 'leitor' } }));
+    await e.gravar('membros/nina', membro('nina', { nome: 'Nina Particular' }));
+  });
+  expect(await e.ler('listas/l1')).toMatchObject({ papeis: { nina: 'leitor' }, papeisEspaco: { nina: 'editor' }, leitores: ['nina'] });
+  expect(await e.existe('convites/nina@teste.com')).toBe(false);
+  await contar(() => db.doc(`${e.caminho}/membros/nina`).delete());
+  expect(await e.ler('listas/l1')).toMatchObject({ papeis: {}, papeisEspaco: {}, leitores: [] });
+  expect((await e.ler('espacos/s1')).papeis).toEqual({});
+  expect(registros.length).toBeGreaterThan(0);
+  expect(registros.filter((r) => /@teste\.com|Particular|Falhou/.test(r))).toEqual([]);
+}, 180_000);

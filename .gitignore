@@ -12,3 +12,6 @@ dist-emulador/
 
 # Chave temporária que o robô de publicação grava durante a execução
 gha-creds-*.json
+
+# JavaScript gerado a partir de servidor/src
+servidor/lib/

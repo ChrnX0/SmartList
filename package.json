@@ -10,11 +10,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "tipos": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
+    "tipos": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json && npm run tipos --prefix servidor",
     "test": "vitest run --dir src --passWithNoTests",
     "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-smartlist \"playwright test\"",
     "peso": "node scripts/peso.mjs",
-    "test:regras": "firebase emulators:exec --only firestore --project demo-smartlist \"vitest run --dir tests/regras\""
+    "test:regras": "firebase emulators:exec --only firestore --project demo-smartlist \"vitest run --dir tests/regras\"",
+    "test:functions": "npm run build --prefix servidor && firebase emulators:exec --only firestore,functions --project demo-smartlist \"vitest run --dir tests/functions\""
   },
   "dependencies": {
     "firebase": "13.5.1",

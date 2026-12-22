@@ -37,6 +37,26 @@
         { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" },
         { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
       ]
+    },
+    {
+      "collectionGroup": "servidor",
+      "fieldPath": "contagem",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "servidor",
+      "fieldPath": "assinantes",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "servidor",
+      "fieldPath": "bloqueados",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "servidor",
+      "fieldPath": "aprovadas",
+      "indexes": []
     }
   ]
 }
