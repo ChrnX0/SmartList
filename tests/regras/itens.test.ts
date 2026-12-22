@@ -3,6 +3,7 @@ import {
   collection, disableNetwork, enableNetwork, getDoc, getDocs, increment, orderBy, query, serverTimestamp, Timestamp, where,
 } from 'firebase/firestore';
 import { beforeEach, describe, expect, test } from 'vitest';
+import { MAXIMO_MILESIMOS as TETO } from '../../src/dominio/quantidade';
 import {
   baixar, como, deleteDoc, doc, estornar, historico, item, montarEmpresa, mover, novoId, porMovimento, restaurar, semRegras,
   setDoc, updateDoc, writeBatch,
@@ -67,15 +68,16 @@ describe('criar item', () => {
 
   test('nasce sem baixa, com pedido maior que zero e números inteiros', async () => {
     const errados = [
-      { baixada: 1000 }, { baixada: -0 /* o Firestore guarda -0 como decimal */ }, { pedida: 0 }, { pedida: -1 }, { pedida: 2.5 }, { pedida: '6' }, { valores: 'Morango' }, { unidade: null },
+      { baixada: 1000 }, { baixada: -0 /* o Firestore guarda -0 como decimal */ }, { pedida: 0 }, { pedida: -1 }, { pedida: TETO + 1 }, { pedida: 2.5 }, { pedida: '6' }, { valores: 'Morango' }, { unidade: null },
       { dataPedido: '22/12/2026' }, { dataPedido: null }, { criadoPor: 'olga' }, { criadoEm: new Date(0) }, { extra: 1 },
     ];
     for (const noItem of errados) await assertFails(criar('ana', { noItem }));
     await assertFails(criar('ana', { quantidade: 1000 }));
     await assertFails(criar('ana', { quantidade: 1000, noItem: { baixada: 1000 } }));
-    const semTipo = { noUltimo: { tipo: 'edicao' }, noHistorico: { tipo: 'edicao' } };
+    const semTipo = { noUltimo: { tipo: 'edicao' }, noHistorico: { tipo: 'edicao', mudancas: { pedida: { de: 1, para: 2 } } } };
     await assertFails(criar('ana', semTipo)); // item novo registrado como se fosse edição
     await assertSucceeds(criar('ana', { noItem: { pedida: 2500 } }));
+    await assertSucceeds(criar('ana', { noItem: { pedida: TETO } }));
   });
 
   test('cliente grava concluidoEm', async () => {
@@ -128,6 +130,33 @@ describe('baixa', () => {
     await assertSucceeds(baixar(como('bia'), l, 'bia', 3000));
     await assertFails(baixar(como('bia'), l, 'bia', -1000));
     await assertSucceeds(baixar(como('bia'), l, 'bia', 9000));
+  });
+
+  test('uma baixa tem teto; o total baixado e a restauração não', async () => {
+    await assertFails(baixar(como('bia'), l, 'bia', TETO + 1));
+    await assertSucceeds(baixar(como('bia'), l, 'bia', TETO));
+    await assertSucceeds(baixar(como('bia'), l, 'bia', TETO));
+    await assertSucceeds(restaurar(como('ana'), l, 'ana', 2 * TETO));
+  });
+
+  test('criar e dar baixa offline, em gravações separadas', async () => {
+    const ana = como('ana');
+    await disableNetwork(ana);
+    const envios = [
+      mover(ana, l, { uid: 'ana', tipo: 'criacao', itemId: 'novo' }),
+      baixar(ana, l, 'ana', 2000, 'b1', { itemId: 'novo' }),
+      estornar(ana, l, 'ana', 'b1', 2000, { itemId: 'novo' }),
+      baixar(ana, l, 'ana', 1000, 'b2', { itemId: 'novo' }),
+    ];
+    await enableNetwork(ana);
+    await assertSucceeds(Promise.all(envios));
+    expect((await lerItem('novo')).baixada).toBe(1000);
+  });
+
+  test('baixa em item excluído é aceita', async () => {
+    // Quem estava offline não sabia da exclusão; recusar faria a pessoa perder a baixa.
+    await assertSucceeds(mover(como('ana'), l, { uid: 'ana', tipo: 'exclusao', noItem: { excluidoEm: serverTimestamp() } }));
+    await assertSucceeds(baixar(como('bia'), l, 'bia', 1000));
   });
 
   test('duas baixas offline somam', async () => {
@@ -212,6 +241,13 @@ describe('baixa', () => {
     await assertSucceeds(baixar(bia, l, 'bia', 1000));
   });
 
+  test('só a criação pode ser silenciosa', async () => {
+    const noHistorico = { silencioso: true };
+    await assertFails(baixar(como('bia'), l, 'bia', 1000, undefined, { noHistorico }));
+    await assertFails(mover(como('ana'), l, { uid: 'ana', tipo: 'exclusao', noItem: { excluidoEm: serverTimestamp() }, noHistorico }));
+    await assertSucceeds(mover(como('ana'), l, { uid: 'ana', tipo: 'criacao', itemId: 'i5', noHistorico }));
+  });
+
   test('lista arquivada ainda aceita a baixa feita offline', async () => {
     await assertSucceeds(updateDoc(doc(como('olga'), l), { arquivada: true }));
     await assertSucceeds(baixar(como('bia'), l, 'bia', 1000));
@@ -285,6 +321,25 @@ describe('restauração', () => {
     expect((await lerItem()).baixada).toBe(0);
   });
 
+  test('restaurar zera: parte do baixado não vale', async () => {
+    await assertSucceeds(baixar(como('bia'), l, 'bia', 6000));
+    await assertFails(restaurar(como('ana'), l, 'ana', 2000));
+    await assertFails(restaurar(como('ana'), l, 'ana', 7000));
+    await assertSucceeds(restaurar(como('ana'), l, 'ana', 6000));
+  });
+
+  test('restauração que cruzou com a baixa de outra pessoa é recusada, e a baixa fica', async () => {
+    const ana = como('ana');
+    await assertSucceeds(baixar(como('bia'), l, 'bia', 6000));
+    await disableNetwork(ana);
+    const envio = restaurar(ana, l, 'ana', 6000); // ana viu 6000
+    await assertSucceeds(baixar(como('davi'), l, 'davi', 1000));
+    await Promise.all([assertFails(envio), enableNetwork(ana)]);
+    const depois = await lerItem();
+    expect(depois.baixada).toBe(7000);
+    expect(depois.restauradoEm).toBeNull();
+  });
+
   test('restauração repetida', async () => {
     await assertSucceeds(baixar(como('bia'), l, 'bia', 6000));
     await assertSucceeds(restaurar(como('ana'), l, 'ana', 6000));
@@ -329,7 +384,8 @@ describe('edição, exclusão e recuperação', () => {
       { criadoEm: serverTimestamp() }, { excluidoEm: serverTimestamp() }, { restauradoEm: serverTimestamp() }, { extra: 1 }]) {
       await assertFails(editar('ana', errado));
     }
-    await assertFails(editar('ana', { pedida: 1000 }, { noHistorico: { mudancas: 'tudo' } }));
+    for (const mudancas of ['tudo', null, {}]) await assertFails(editar('ana', { pedida: 1000 }, { noHistorico: { mudancas } }));
+    await assertFails(editar('ana', { pedida: TETO + 1 }));
     await assertSucceeds(editar('ana', { pedida: 1000 }));
   });
 

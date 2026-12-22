@@ -52,7 +52,7 @@ export const item = (uid: string, histId: string, mais: DocumentData = {}) => ({
 });
 
 export const historico = (uid: string, tipo: TipoHistorico, itemId: string, mais: DocumentData = {}) => ({
-  itemId, tipo, quantidade: 0, alvo: null, mudancas: null, uid, em: Timestamp.now(),
+  itemId, tipo, quantidade: 0, alvo: null, mudancas: tipo === 'edicao' ? { pedida: { de: 6000, para: 7000 } } : null, uid, em: Timestamp.now(),
   registradoEm: serverTimestamp(), silencioso: false, ...mais,
 });
 

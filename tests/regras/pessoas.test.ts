@@ -2,7 +2,7 @@ import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, collectionGroup, getDoc, getDocs, query, serverTimestamp, where, type Firestore } from 'firebase/firestore';
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
-  como, convite, deleteDoc, doc, emailDe, espaco, membro, montarEmpresa, novoId, semConta, semRegras, setDoc, updateDoc, writeBatch,
+  baixar, como, convite, deleteDoc, doc, emailDe, espaco, membro, montarEmpresa, novoId, semConta, semRegras, setDoc, updateDoc, writeBatch,
 } from './apoio';
 
 let e: string;
@@ -151,6 +151,48 @@ describe('membro', () => {
     await assertFails(deleteDoc(doc(como('bia'), `${e}/membros/bia`)));
   });
 
+  test('pessoa removida não volta por um convite que ficou para trás', async () => {
+    // Otto se convida antes de ser removido; Ana já era membro e recebeu convite.
+    const [olga, otto] = [como('olga'), como('otto')];
+    await assertSucceeds(setDoc(doc(otto, `${e}/convites/${emailDe('otto')}`), convite(emailDe('otto'), { organizador: true, criadoPor: 'otto' })));
+    await convidar(emailDe('ana'));
+    for (const uid of ['otto', 'ana']) {
+      await assertFails(deleteDoc(doc(olga, `${e}/membros/${uid}`))); // convite pendente
+      const lote = writeBatch(olga);
+      lote.delete(doc(olga, `${e}/membros/${uid}`));
+      lote.delete(doc(olga, `${e}/convites/${emailDe(uid)}`));
+      await assertSucceeds(lote.commit());
+      await assertFails(entrar(como(uid), uid, { organizador: uid === 'otto' }));
+    }
+    await assertSucceeds(deleteDoc(doc(olga, `${e}/membros/bia`))); // sem convite
+    // O app manda sempre os dois no lote, mesmo sem saber se há convite.
+    const lote = writeBatch(olga);
+    lote.delete(doc(olga, `${e}/membros/leo`));
+    lote.delete(doc(olga, `${e}/convites/${emailDe('leo')}`));
+    await assertSucceeds(lote.commit());
+  });
+
+  test('e-mail com maiúscula no cadastro também acha o convite pendente', async () => {
+    await semRegras((b) => updateDoc(doc(b, `${e}/membros/ana`), { email: 'Ana@Teste.com' }));
+    await convidar(emailDe('ana'));
+    await assertFails(deleteDoc(doc(como('olga'), `${e}/membros/ana`)));
+    await assertSucceeds(deleteDoc(doc(como('olga'), `${e}/convites/${emailDe('ana')}`)));
+    await assertSucceeds(deleteDoc(doc(como('olga'), `${e}/membros/ana`)));
+  });
+
+  test('membro com conta sem e-mail continua funcionando', async () => {
+    const semEmail = { email: undefined, email_verified: undefined };
+    const [bia, olga] = [como('bia', semEmail), como('olga', semEmail)];
+    await assertSucceeds(getDoc(doc(bia, e)));
+    await assertSucceeds(getDocs(collection(bia, `${e}/membros`)));
+    await assertSucceeds(getDocs(query(collectionGroup(bia, 'membros'), where('uid', '==', 'bia'))));
+    await assertSucceeds(updateDoc(doc(bia, `${e}/membros/bia`), { nome: 'Bia' }));
+    await assertSucceeds(baixar(bia, `${e}/listas/l1`, 'bia', 1000));
+    await assertSucceeds(getDocs(collection(olga, `${e}/convites`)));
+    await assertSucceeds(updateDoc(doc(olga, `${e}/membros/bia`), { organizador: true }));
+    await assertFails(entrar(como('zeca', semEmail), 'zeca'));
+  });
+
   test('organizador de uma empresa não manda em outra', async () => {
     const outra = await montarEmpresa();
     await semRegras((b) => setDoc(doc(b, `${outra}/membros/zeca`), membro('zeca', { organizador: true })));
@@ -213,6 +255,16 @@ describe('convite', () => {
     await assertFails(tentar({ criadoPor: 'otto' }));
     await assertFails(tentar({ extra: 1 }));
     await assertSucceeds(tentar({}));
+  });
+
+  test('outro organizador muda o convite, sem assinar por terceiros', async () => {
+    const z = emailDe('zeca');
+    await assertSucceeds(setDoc(doc(como('olga'), caminho(z)), convite(z)));
+    const otto = doc(como('otto'), caminho(z));
+    await assertFails(updateDoc(otto, { criadoPor: 'ana' }));
+    await assertSucceeds(updateDoc(otto, { 'papeisLista.l1': 'leitor' })); // continua sendo da olga
+    await assertSucceeds(updateDoc(otto, { 'papeisLista.l1': 'baixa', criadoPor: 'otto' }));
+    await assertFails(updateDoc(otto, { criadoPor: 'olga' }));
   });
 
   test('convite diz o nome da empresa e o de quem convidou', async () => {

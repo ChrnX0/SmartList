@@ -48,6 +48,13 @@ describe('criar lista', () => {
     await assertFails(criar('olga', { espacoId: 'nao-existe' }));
   });
 
+  test('não se cria lista em espaço arquivado', async () => {
+    await assertSucceeds(criar('caio'));
+    await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s1`), { arquivado: true }));
+    await assertFails(criar('caio'));
+    await assertFails(criar('olga'));
+  });
+
   test('quem está em criadores cria só naquele espaço e só para si', async () => {
     await assertSucceeds(criar('caio'));
     await assertSucceeds(criar('caio', { duplicadaDe: 'l1' }));
@@ -103,6 +110,8 @@ describe('alterar lista', () => {
     await assertFails(updateDoc(l1('otto'), { 'papeis.nina': 'dona' }));
     await assertFails(updateDoc(l1('otto'), { nome: 5 }));
     await assertFails(updateDoc(l1('otto'), { espacoId: 5 }));
+    await assertFails(updateDoc(l1('otto'), { espacoId: 'nao-existe' }));
+    await assertSucceeds(updateDoc(l1('otto'), { espacoId: 's1' }));
     await assertFails(updateDoc(l1('otto'), { extra: 1 }));
   });
 

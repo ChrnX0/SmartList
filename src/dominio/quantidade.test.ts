@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerQuantidade, mostrarQuantidade } from './quantidade';
+import { lerQuantidade, MAXIMO_MILESIMOS, mostrarQuantidade } from './quantidade';
 
 describe('lerQuantidade', () => {
   it('lê vírgula e ponto como decimal', () => {
@@ -25,8 +25,10 @@ describe('lerQuantidade', () => {
     }
   });
 
-  it('recusa número grande demais para guardar com exatidão', () => {
-    expect(lerQuantidade('9007199254740,991')).toBe(Number.MAX_SAFE_INTEGER);
+  it('aceita até 1 bilhão, o mesmo teto das regras do banco', () => {
+    expect(lerQuantidade('1.000.000.000')).toBe(MAXIMO_MILESIMOS);
+    expect(MAXIMO_MILESIMOS).toBe(1_000_000_000_000);
+    expect(lerQuantidade('1.000.000.000,001')).toBeNull();
     expect(lerQuantidade('9007199254740,992')).toBeNull();
   });
 });

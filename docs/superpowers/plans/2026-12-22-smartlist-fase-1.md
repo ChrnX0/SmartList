@@ -68,11 +68,11 @@ Palavras que aparecem muito:
 |---|---|---|
 | Interface | React + CSS Modules, sem biblioteca de componentes | Documentação farta e peso controlado. Usa `<dialog>` e `<details>` do navegador. |
 | Restante | O item guarda `baixada`; cada baixa soma com `increment` no mesmo lote que grava o histórico | O número vem pronto (menos leituras) e duas baixas offline se somam. Testado no emulador, ver "Prova feita". |
-| Quantidade | Inteiro em milésimos (2,5 → `2500`) | Evita erro de arredondamento de decimal. |
+| Quantidade | Inteiro em milésimos (2,5 → `2500`), até 1 bilhão de unidades por pedido e por baixa | Evita erro de arredondamento de decimal; o teto barra número absurdo. |
 | Lista sem quantidade | Mesmo motor, com pedido 1 e baixa 1; a tela não mostra número nem excedente | Um só caminho de código. |
 | `[−] 6 [+]` na linha | Altera o **pedido**; só Editor e Organizador veem os botões | É o que o desenho da tela mostra. A baixa é outro botão. |
 | Dois "concluir tudo" offline no mesmo item | Somam, e o item mostra "+N a mais" | Segue a regra de excedente. O histórico mostra os dois e um deles pode ser desfeito. |
-| Restaurar | Zera o que foi baixado, mantém o histórico; baixas anteriores não podem mais ser desfeitas | Desfazer depois de zerar descontaria duas vezes. |
+| Restaurar | Zera o que foi baixado, mantém o histórico; baixas anteriores não podem mais ser desfeitas. Se outra pessoa deu baixa no meio tempo, a restauração é recusada e a baixa fica | Desfazer depois de zerar descontaria duas vezes, e uma sobra não poderia mais ser desfeita. |
 | Convite | O organizador cadastra o e-mail Google e manda o link do app por onde quiser | Sem serviço de e-mail pago. Entra só quem tem aquele e-mail. |
 | Avisos por padrão | Ligados para quem recebeu ou criou a lista; desligados para organizador que só enxerga por ser organizador | Senão o organizador recebe aviso de tudo. |
 | Nome do espaço | Visível a qualquer membro da empresa | Espaço não define permissão; as listas dentro continuam protegidas. |
@@ -278,11 +278,11 @@ expect(situacao(item({ pedida: 6000, baixada: 8000 }))).toEqual({ restante: 0, e
 | Documento | Ler | Criar / alterar |
 |---|---|---|
 | empresa | membros | criar: qualquer logado, com o próprio membro organizador no mesmo lote; alterar: organizador |
-| membro | membros da empresa; o próprio, por busca em todas as empresas | criar: quem tem convite com seu e-mail verificado e o mesmo `organizador`; alterar: organizador (menos o próprio `organizador`), e a própria pessoa só `nome`, `fotoUrl` e `avisos`; remover: organizador, menos a si mesmo |
+| membro | membros da empresa; o próprio, por busca em todas as empresas | criar: quem tem convite com seu e-mail verificado e o mesmo `organizador`; alterar: organizador (menos o próprio `organizador`), e a própria pessoa só `nome`, `fotoUrl` e `avisos`; remover: organizador, menos a si mesmo, e só se não sobrar convite para o e-mail da pessoa (os dois saem no mesmo lote); senão ela aceitaria e voltaria |
 | aparelho | o próprio | o próprio |
-| convite | organizador; dono do e-mail | organizador |
+| convite | organizador; dono do e-mail | organizador; `criadoPor` é quem cria e, ao alterar, fica como estava ou vira quem altera |
 | espaço | membros | organizador |
-| lista | organizador; `leitores`; `leitoresRef` | criar: organizador ou `criadores` do espaço, com `papeis == {uid: 'editor'}`, `leitores == [uid]` e campos `*` vazios; alterar: organizador, exceto os campos `*` mas incluindo `leitores`; criador só `nome` e `arquivada` |
+| lista | organizador; `leitores`; `leitoresRef` | criar: organizador ou `criadores` do espaço, com `papeis == {uid: 'editor'}`, `leitores == [uid]` e campos `*` vazios, em espaço que existe e não está arquivado; alterar: organizador, exceto os campos `*` mas incluindo `leitores`; um novo `espacoId` precisa existir; criador só `nome` e `arquivada` |
 | item | como a lista | contrato abaixo; apagar: ninguém |
 | histórico | organizador; `leitores` | só criar, junto com o item; alterar e apagar: ninguém |
 
@@ -299,15 +299,16 @@ hist().registradoEm == request.time   // o registro nasceu neste lote: um antigo
 && hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && hist().uid == request.auth.uid && request.resource.data.ultimo.uid == request.auth.uid
 && request.resource.data.baixada == resource.data.baixada + hist().quantidade && request.resource.data.baixada >= 0
 
-// baixa        papel editor|baixa|organizador; quantidade > 0; muda só baixada e ultimo
+// baixa        papel editor|baixa|organizador; 0 < quantidade <= 1_000_000_000_000; muda só baixada e ultimo
 // estorno      id == 'estorno_' + alvo; quantidade == -alvo().quantidade; alvo().tipo == 'baixa'; alvo().itemId == itemId;
 //              autor da baixa, editor ou organizador;
 //              restauradoEm == null || alvo().registradoEm > restauradoEm; muda só baixada e ultimo
-// restauracao  editor|organizador; quantidade < 0; restauradoEm == request.time; muda só baixada, ultimo, restauradoEm
-// edicao       editor|organizador; quantidade == 0; muda só valores, pedida, unidade, dataPedido, ultimo; pedida > 0
+// restauracao  editor|organizador; quantidade < 0; baixada == 0 depois; restauradoEm == request.time; muda só baixada, ultimo, restauradoEm
+// edicao       editor|organizador; quantidade == 0; muda só valores, pedida, unidade, dataPedido, ultimo; 0 < pedida <= 1_000_000_000_000;
+//              no histórico, mudancas é mapa não vazio (nos outros tipos é nulo)
 // exclusao     editor|organizador; quantidade == 0; excluidoEm == request.time; muda só excluidoEm e ultimo
 // recuperacao  editor|organizador; quantidade == 0; excluidoEm == null; muda só excluidoEm e ultimo
-// criacao      editor|organizador; quantidade == 0; baixada == 0; pedida > 0; campos * nulos
+// criacao      editor|organizador; quantidade == 0; baixada == 0; 0 < pedida <= 1_000_000_000_000; campos * nulos; só aqui silencioso pode ser true
 
 // no histórico: registradoEm == request.time, uid == request.auth.uid e o item, depois do lote, tem ultimo.id == histId
 // endereço reservado: estorno mora em 'estorno_' + alvo, e nenhum outro tipo usa id que começa com 'estorno_'
@@ -319,7 +320,7 @@ hist().registradoEm == request.time   // o registro nasceu neste lote: um antigo
 - [ ] **Step 2: testes que falham.** Um `assertSucceeds` e um `assertFails` por célula da tabela. Mais estes, por nome: `baixa com número diferente do histórico`, `item sem histórico`, `histórico sem item`, `duas baixas offline somam`, `estorno repetido`, `estorno de baixa de outro item`, `restauração repetida`, `estorno de baixa anterior à restauração`, `reenvio da mesma baixa`, `papel baixa altera pedida`, `papel baixa desfaz baixa alheia`, `leitor dá baixa`, `membro removido lê lista`, `leitoresRef lê itens mas não histórico`, `convite com e-mail não verificado`, `membro se promove a organizador`, `cliente grava concluidoEm`, `aparelho com em no futuro é aceito`.
 - [ ] **Step 3:** rodar `npm run test:regras` (`firebase emulators:exec --only firestore "vitest run --dir tests/regras"`). Esperado: FAIL.
 - [ ] **Step 4:** completar as regras até PASS. Se uma escrita isolada passar de 10 consultas a outros documentos, reduzir: esse é o limite documentado e o emulador pode não acusar.
-- [ ] **Step 5:** `firestore.indexes.json`: índice de `itens` por `excluidoEm` + `concluidoEm` desc; índices de grupo de coleção para `membros.uid` e `convites.email`.
+- [ ] **Step 5:** `firestore.indexes.json`: índice de `itens` por `excluidoEm` + `concluidoEm` desc; índice de `historico` por `itemId` + `registradoEm` desc; índices de grupo de coleção para `membros.uid` e `convites.email`.
 - [ ] **Step 6:** incluir `test:regras` no CI. Commit `feat: regras de segurança`.
 
 ### Task 6: Gravar offline sem perder nada
@@ -344,8 +345,8 @@ hist().registradoEm == request.time   // o registro nasceu neste lote: um antigo
   - `excluirItem(ref: Ref, item: Item): void`; `recuperarItem(ref: Ref, item: Item): void`
   - `sair(): Promise<'saiu' | 'ha-pendentes'>`; `sairMesmoAssim(): Promise<void>`
 
-- [ ] **Step 1: testes que falham de `pendentes`.** Gravação aberta conta 1; ao resolver, 0; ao falhar, 0 e `aoRecusar` recebe a operação; duas abas somam (uma chave de `localStorage` por operação); `conferirAntigas` espera `waitForPendingWrites` e devolve só as operações cujo `caminho` não existe no servidor.
-- [ ] **Step 2: testes que falham de `gravar`, no emulador com as regras reais.** Cada função da lista é aceita; `criarItem` sem data usa a de hoje no aparelho; `baixarTudo` grava o restante; `editarItem` guarda `{campo: {de, para}}` em `mudancas`; `somarPedido` usa `increment`, então dois `+1` offline somam 2; **permissão retirada durante o offline: a baixa é recusada, `baixada` volta ao valor do servidor e `aoRecusar` dispara**.
+- [ ] **Step 1: testes que falham de `pendentes`.** Gravação aberta conta 1; ao resolver, 0; ao falhar, 0 e `aoRecusar` recebe a operação, **mas só depois de conferir no servidor que o `caminho` (o histórico) não existe: se existe, a gravação chegou, a resposta se perdeu e o reenvio foi recusado por ser repetido, então não há aviso**; se a conferência falhar, por falta de internet ou de acesso, avisa; duas abas somam (uma chave de `localStorage` por operação); `conferirAntigas` espera `waitForPendingWrites` e devolve só as operações cujo `caminho` não existe no servidor.
+- [ ] **Step 2: testes que falham de `gravar`, no emulador com as regras reais.** Cada função da lista é aceita; `criarItem` sem data usa a de hoje no aparelho; `baixarTudo` grava o restante; `editarItem` guarda `{campo: {de, para}}` em `mudancas`; `somarPedido` usa `increment`, então dois `+1` offline somam 2, e guarda `{pedida: {de, para}}` em `mudancas`; **resposta perdida: a mesma baixa enviada duas vezes conta uma vez e não gera aviso de recusa**; **permissão retirada durante o offline: a baixa é recusada, `baixada` volta ao valor do servidor e `aoRecusar` dispara**.
 As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não pareça ausente; "ainda não enviado" vem de `metadata.hasPendingWrites`.
 
 - [ ] **Step 3:** implementar. Um único `gravarComHistorico` interno monta o lote; as funções públicas só escolhem tipo, quantidade e campos. `descricao` é o texto que a pessoa lerá, como "Baixa de 2 em Morango".
@@ -371,9 +372,9 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
   - Gatilhos `aoMudarAcesso` (espaços, listas e membros: três exportações sobre `acessos.ts`) e `aoMudarItem`; Node 24, `southamerica-east1`, `maxInstances: 5`
   - `<Folha aberta titulo aoFechar>`, `<Aviso texto acao?>`, `<Foto membro>`
 
-- [ ] **Step 1: testes que falham de acessos.** Espaço liberado para Bia: todas as listas dele ganham `papeisEspaco.bia` e `leitores` com Bia; lista nova no espaço, também; retirar desfaz, mas preserva acesso direto; Pedido que referencia Produtos: leitores do Pedido entram em `leitoresRef` de Produtos, e saem quando a referência é removida; **referência só vale se `estruturaPor` é organizador ou já lê a lista de destino; a inválida é APAGADA, em `referencias` e no campo (`listaRef` sai e o campo fica `removido: true`)**; **assinatura emprestada: Caio, que só cria listas, cria uma apontando para a Secreta; a referência é apagada; depois a organizadora edita os campos dessa lista e Caio continua fora de `leitoresRef` da Secreta**; `duplicadaDe` copia `papeis` só se `criadoPor` tinha acesso à origem; convite aceito aplica papéis e é apagado, para não servir de novo a quem for removido; membro removido some de tudo.
+- [ ] **Step 1: testes que falham de acessos.** Espaço liberado para Bia: todas as listas dele ganham `papeisEspaco.bia` e `leitores` com Bia; lista nova no espaço, também; retirar desfaz, mas preserva acesso direto; Pedido que referencia Produtos: leitores do Pedido entram em `leitoresRef` de Produtos, e saem quando a referência é removida; **referência só vale se `estruturaPor` é organizador ou já lê a lista de destino; a inválida é APAGADA, em `referencias` e no campo (`listaRef` sai e o campo fica `removido: true`)**; **assinatura emprestada: Caio, que só cria listas, cria uma apontando para a Secreta; a referência é apagada; depois a organizadora edita os campos dessa lista e Caio continua fora de `leitoresRef` da Secreta**; **valem só as referências de `campos[].listaRef`, e a função refaz `referencias` a partir delas: referência proibida só no campo, com `referencias` vazio, também é apagada; cópia antiga de `campos`, regravada pela organizadora depois da limpeza (aparelho que estava offline), não traz a referência de volta**; `duplicadaDe` copia `papeis` só se `criadoPor` tinha acesso à origem; convite aceito aplica papéis e é apagado, para não servir de novo a quem for removido; membro removido some de tudo.
 - [ ] **Step 2: testes que falham de conclusão.** `baixada >= pedida` grava `concluidoEm` = o menor entre `ultimo.em` e `agora`; restaurar ou aumentar `pedida` volta a nulo; último item aberto concluído grava `lista.concluidaEm`; restaurar apaga; lista vazia ou só com excluídos não conclui; rodar duas vezes não grava de novo.
-- [ ] **Step 3:** implementar em transação, sempre relendo o documento atual (eventos podem chegar repetidos e fora de ordem) e gravando só se algo mudou, para o gatilho não se chamar sem fim. Rodar `npm run test:functions`: PASS.
+- [ ] **Step 3:** implementar em transação, sempre relendo o documento atual (eventos podem chegar repetidos e fora de ordem) e gravando só se algo mudou, para o gatilho não se chamar sem fim. Os `id` dos campos com referência apagada ficam em `listas/{listaId}/servidor/referencias`, que o app não lê nem grava (as regras negam o que não conhecem): um campo dessa relação nunca mais recebe `listaRef`. Quem quiser mesmo a referência cria um campo novo. Rodar `npm run test:functions`: PASS.
 - [ ] **Step 4:** montar `Exemplo.tsx` com dados falsos do desenho (Picolé, Tradicionais, Skimos), claro e escuro, em 360×740. Direção: fundo neutro, uma cor de destaque, número grande e alinhado à direita, cabeçalho de grupo fixo ao rolar, animação só ao recolher e com `prefers-reduced-motion` respeitado.
 - [ ] **Step 5: aprovação do dono** sobre as imagens. As telas seguintes usam estes componentes.
 - [ ] **Step 6: conferência no projeto real**, assim que ele existir e antes de qualquer tela, com empresa de teste: um lote de 5 itens novos com histórico (confirma as 20 consultas por lote, que o emulador não cobra) e uma escrita de cada tipo de histórico. O mesmo lote confere o limite de [1.000 expressões por pedido](https://firebase.google.com/docs/firestore/quotas#security_rules): cada item com histórico usa cerca de 600, e a documentação não diz se o lote soma. Se for recusado, reduzir o lote ou as regras antes da Tarefa 8.
@@ -396,8 +397,8 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Consumes: `useSessao`, `enviar`
 - Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
 
-- [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê "Ana convidou você para Sorvetes Teste", aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma.
-- [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. `convidar` grava também `nomeEmpresa` e `convidadoPorNome`, tirados de `useEmpresa`: antes de aceitar, a pessoa só pode ler o convite. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
+- [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê o convite com os nomes informados (Ana, Sorvetes Teste) e o e-mail da própria conta, aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma; Ana remove Bia, que tinha outro convite pendente, e Bia não consegue voltar.
+- [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. `convidar` grava também `nomeEmpresa` e `convidadoPorNome`, tirados de `useEmpresa`: antes de aceitar, a pessoa só pode ler o convite. A tela do convite mostra o e-mail da conta que entrou e trata os dois nomes como informados por quem convidou, não verificados: "Quem convidou informou: Ana, de Sorvetes Teste". `removerMembro` apaga o membro e o convite do mesmo e-mail (em minúsculas) no mesmo lote, exista ou não o convite. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
 - [ ] **Step 3:** PASS. Commit `feat: empresa e convites`.
 
 ### Task 9: Espaços e criação de listas

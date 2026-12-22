@@ -29,6 +29,9 @@ service cloud.firestore {
     // Texto preenchido de verdade; só espaços não vale.
     function textoPreenchido(texto) { return texto is string && texto.trim().size() > 0; }
 
+    // 1 bilhão de unidades, em milésimos. O mesmo número está em src/dominio/quantidade.ts.
+    function maximoMilesimos() { return 1000000000000; }
+
     function logado() { return request.auth != null; }
 
     // O e-mail da conta, em minúsculas porque é assim que o convite é gravado.
@@ -109,7 +112,9 @@ service cloud.firestore {
             ? ehMembro() && mudouSo(['nome', 'fotoUrl', 'avisos'])
             : ehOrganizador() && mudouSo(['nome', 'fotoUrl', 'avisos', 'organizador'])
         );
-        allow delete: if ehOrganizador() && uid != request.auth.uid;
+        // Convite pendente para a mesma pessoa sai na mesma gravação: senão ela aceitaria e voltaria sozinha.
+        allow delete: if ehOrganizador() && uid != request.auth.uid
+          && !existsAfter(/databases/$(banco)/documents/empresas/$(empresaId)/convites/$(antes().email.lower()));
 
         // Endereço do aparelho para receber avisos: assunto só do dono.
         match /aparelhos/{fid} {
@@ -127,14 +132,17 @@ service cloud.firestore {
           return temExatamente(depois(), ['email', 'organizador', 'papeisEspaco', 'papeisLista', 'criadoPor',
               'nomeEmpresa', 'convidadoPorNome'])
             && depois().email == email && email == email.lower()
-            && depois().organizador is bool && depois().criadoPor == request.auth.uid
+            && depois().organizador is bool
             && papeisValidos(depois().papeisEspaco) && papeisValidos(depois().papeisLista)
             && textoPreenchido(depois().nomeEmpresa) && textoPreenchido(depois().convidadoPorNome);
         }
 
         // A pessoa convidada também lê, pela regra "Quem me convidou?" acima.
         allow read, delete: if ehOrganizador();
-        allow create, update: if ehOrganizador() && conviteValido();
+        allow create: if ehOrganizador() && conviteValido() && depois().criadoPor == request.auth.uid;
+        // Outro organizador pode mudar o convite: a assinatura fica como estava ou passa a ser a dele.
+        allow update: if ehOrganizador() && conviteValido()
+          && (depois().criadoPor == antes().criadoPor || depois().criadoPor == request.auth.uid);
       }
 
       // ---------- Espaços ----------
@@ -179,11 +187,15 @@ service cloud.firestore {
             && depois().leitores == [request.auth.uid];
         }
 
+        function caminhoEspaco() {
+          return /databases/$(banco)/documents/empresas/$(empresaId)/espacos/$(depois().espacoId);
+        }
+
         // O espaço é consultado mesmo para organizador: lista em espaço que não existe sumiria da tela.
         function podeCriarNoEspaco() {
           let p = eu();
-          let espaco = get(/databases/$(banco)/documents/empresas/$(empresaId)/espacos/$(depois().espacoId)).data;
-          return p.uid == request.auth.uid && espaco.criadores is list
+          let espaco = get(caminhoEspaco()).data;
+          return p.uid == request.auth.uid && espaco.arquivado == false
             && (p.organizador == true || (request.auth.uid in espaco.criadores && listaSoMinha()));
         }
 
@@ -200,7 +212,9 @@ service cloud.firestore {
           return mudouSo(['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades', 'papeis',
               'leitores', 'referencias', 'estruturaPor', 'arquivada'])
             && (assinouEstrutura()
-              || !depois().diff(antes()).affectedKeys().hasAny(['campos', 'referencias', 'estruturaPor']));
+              || !depois().diff(antes()).affectedKeys().hasAny(['campos', 'referencias', 'estruturaPor']))
+            // Mudar de espaço: o novo precisa existir. A consulta só acontece nesse caso.
+            && (depois().espacoId == antes().espacoId || exists(caminhoEspaco()));
         }
 
         // Quem criou renomeia e arquiva, enquanto ainda enxerga a lista.
@@ -263,6 +277,7 @@ service cloud.firestore {
           // O que o editor preenche.
           function pedidoValido() {
             return depois().valores is map && depois().pedida is int && depois().pedida > 0
+              && depois().pedida <= maximoMilesimos()
               && depois().unidade is string && depois().dataPedido.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
           }
 
@@ -284,7 +299,8 @@ service cloud.firestore {
           }
 
           function baixa(h) {
-            return h.tipo == 'baixa' && h.quantidade > 0 && mudouSo(['baixada', 'ultimo'])
+            return h.tipo == 'baixa' && h.quantidade > 0 && h.quantidade <= maximoMilesimos()
+              && mudouSo(['baixada', 'ultimo'])
               && temPapel(['editor', 'baixa']);
           }
 
@@ -299,8 +315,10 @@ service cloud.firestore {
               && temPapel(alvo.uid == request.auth.uid ? ['editor', 'baixa'] : ['editor']);
           }
 
+          // Zera de uma vez. Se outra pessoa deu baixa no meio tempo, a conta não dá zero e a restauração é
+          // recusada: senão sobraria uma parte que ninguém mais conseguiria desfazer.
           function restauracao(h) {
-            return h.tipo == 'restauracao' && h.quantidade < 0
+            return h.tipo == 'restauracao' && h.quantidade < 0 && depois().baixada == 0
               && mudouSo(['baixada', 'ultimo', 'restauradoEm']) && depois().restauradoEm == request.time
               && temPapel(['editor']);
           }
@@ -351,10 +369,14 @@ service cloud.firestore {
           function registroValido() {
             return temExatamente(depois(), ['itemId', 'tipo', 'quantidade', 'alvo', 'mudancas', 'uid', 'em',
                 'registradoEm', 'silencioso'])
-              && depois().quantidade is int && depois().silencioso is bool
+              && depois().quantidade is int
+              && (depois().silencioso == false || (depois().silencioso == true && depois().tipo == 'criacao'))
               && depois().em is timestamp // o relógio do aparelho pode estar errado; recusar faria perder a baixa
               && depois().registradoEm == request.time && depois().uid == request.auth.uid
-              && (depois().mudancas == null || (depois().tipo == 'edicao' && depois().mudancas is map));
+              // Edição diz o que mudou; nos outros tipos não há o que dizer.
+              && (depois().tipo == 'edicao'
+                ? depois().mudancas is map && depois().mudancas.size() > 0
+                : depois().mudancas == null);
           }
 
           // Estorno mora em 'estorno_<baixa>', e só ele: ninguém ocupa o endereço para impedir o desfazer.

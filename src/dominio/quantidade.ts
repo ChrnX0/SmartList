@@ -1,5 +1,8 @@
 // Quantidades são inteiros em milésimos (2,5 → 2500), para a soma não errar no arredondamento.
 
+/** Teto de uma quantidade: 1 bilhão de unidades. O mesmo número está em firestore.rules. */
+export const MAXIMO_MILESIMOS = 1_000_000_000_000;
+
 // Com vírgula, ela é o decimal e o ponto só pode separar milhar.
 const COM_VIRGULA = /^(\d+|[1-9]\d{0,2}(?:\.\d{3})+),(\d{1,3})$/;
 // Sem vírgula, ponto seguido de 3 dígitos é milhar ("1.500" = 1500).
@@ -24,7 +27,7 @@ export function lerQuantidade(texto: string): number | null {
   }
   // BigInt junta as partes sem passar por número quebrado.
   const milesimos = BigInt(inteiro.replaceAll('.', '')) * 1000n + BigInt(fracao.padEnd(3, '0'));
-  if (milesimos === 0n || milesimos > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  if (milesimos === 0n || milesimos > BigInt(MAXIMO_MILESIMOS)) return null;
   return Number(milesimos);
 }
 
