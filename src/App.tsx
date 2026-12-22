@@ -1,7 +1,7 @@
 import type { User } from 'firebase/auth';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { configFaltando } from './dados/firebase';
-import { aoRecusar, conferirAntigas, dispensarRecusas, usePendentes, type Operacao } from './dados/pendentes';
+import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
 import { useSessao, type Sessao } from './dados/sessao';
 import { Entrar } from './telas/entrar/Entrar';
 import { AvisoRecusa } from './ui/AvisoRecusa';
@@ -11,22 +11,12 @@ import { BotaoSair } from './ui/BotaoSair';
 
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
-  const [recusas, setRecusas] = useState<Operacao[]>([]);
+  const recusas = useRecusas();
 
   useEffect(() => {
-    // A mesma recusa pode chegar por dois caminhos; o `id` evita mostrar em dobro.
-    const mostrar = (novas: Operacao[]) =>
-      setRecusas((atuais) => [...new Map([...atuais, ...novas].map((op) => [op.id, op])).values()]);
-    const parar = aoRecusar(mostrar);
-    let ativo = true;
-    void conferirAntigas().then((ops) => { if (ativo) mostrar(ops); });
     // Pede ao navegador para não apagar os dados quando faltar espaço. Se ele negar, o app funciona igual.
     navigator.storage?.persist?.().catch(() => {});
-    return () => {
-      ativo = false;
-      parar();
-      setRecusas([]);
-    };
+    return vigiarAntigas();
   }, [usuario.uid]);
 
   return (
@@ -35,26 +25,35 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
         recusas={recusas}
         aoDispensar={(vistas) => {
           dispensarRecusas(vistas);
-          setRecusas((atuais) => atuais.filter((op) => !vistas.includes(op)));
+          // O botão tocado some; sem isto, quem usa teclado ou leitor de tela perderia o lugar na página.
+          document.getElementById('titulo')?.focus();
         }}
       />
       <p>{usuario.displayName || usuario.email}</p>
-      <BotaoSair pendentes={pendentes} />
+      <BotaoSair pendentes={pendentes} recusas={recusas} />
     </>
   );
 }
 
-function Conteudo({ sessao: { estado, usuario }, pendentes }: { sessao: Sessao; pendentes: number }) {
-  if (estado === 'sobras') {
-    return (
-      <p role="alert">
-        Ainda há dados da conta anterior neste aparelho. Feche as outras abas do SmartList e abra o app de novo.
-      </p>
-    );
+function Conteudo({ sessao, pendentes }: { sessao: Sessao; pendentes: number }) {
+  switch (sessao.estado) {
+    case 'dentro':
+      return <Dentro usuario={sessao.usuario} pendentes={pendentes} />;
+    case 'fora':
+      return <Entrar />;
+    case 'saindo':
+      return <p role="status">Saindo…</p>;
+    case 'limpando':
+      return <p role="status">Apagando os dados da conta anterior…</p>;
+    case 'sobras':
+      return (
+        <p role="alert">
+          Ainda há dados da conta anterior neste aparelho. Feche as outras abas do SmartList e abra o app de novo.
+        </p>
+      );
+    case 'carregando':
+      return null; // não mostra nada, para a tela de entrar não piscar
   }
-  if (usuario) return <Dentro usuario={usuario} pendentes={pendentes} />;
-  // Enquanto a sessão carrega não mostra nada, para a tela de entrar não piscar.
-  return estado === 'fora' ? <Entrar /> : null;
 }
 
 function Casca({ pendentes, children }: { pendentes: number; children: ReactNode }) {
@@ -62,7 +61,7 @@ function Casca({ pendentes, children }: { pendentes: number; children: ReactNode
     <>
       <BarraConexao pendentes={pendentes} />
       <main>
-        <h1>SmartList</h1>
+        <h1 id="titulo" tabIndex={-1}>SmartList</h1>
         {children}
       </main>
       <AvisoVersao />

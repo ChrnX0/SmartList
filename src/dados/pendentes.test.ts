@@ -103,6 +103,7 @@ test('se não dá para conferir a recusa, avisa', async () => {
   p.aoRecusar(avisar);
   p.enviar(baixa, () => Promise.reject(negada));
   await vi.waitFor(() => expect(avisar).toHaveBeenCalledOnce());
+  expect(avisar.mock.calls[0]![0]).toMatchObject([{ incerta: true }]); // a resposta pode ter só se perdido
 });
 
 test('renomear lista, recusado, avisa mesmo que o documento exista', async () => {
@@ -260,4 +261,61 @@ test('trocar de pessoa no meio da conferência não quebra nem perde o registro'
   expect(await nova.conferirAntigas()).toEqual([]);
   falso.auth.currentUser = { uid: 'ana' };
   expect(nova.contarPendentes()).toBe(1);
+});
+
+// ---------- Várias abas ----------
+
+/** Web Locks de mentira: quem está em `vivas` é aba aberta; `fechar` libera a trava, como o navegador faz. */
+function travas() {
+  const vivas = new Set<string>();
+  const esperando = new Map<string, (() => void)[]>();
+  vi.stubGlobal('navigator', Object.create(navigator, { locks: { value: {
+    query: async () => ({ held: [...vivas].map((name) => ({ name, mode: 'exclusive' })), pending: [] }),
+    request: (name: string, opcoes: { mode?: string }, fazer: () => unknown) => {
+      if (opcoes.mode !== 'shared') { vivas.add(name); return nunca(); }
+      return new Promise((r) => {
+        const seguir = () => r(fazer());
+        if (vivas.has(name)) esperando.set(name, [...(esperando.get(name) ?? []), seguir]);
+        else seguir();
+      });
+    },
+  } } }));
+  return {
+    fechar(name: string) { vivas.delete(name); esperando.get(name)?.forEach((f) => f()); },
+    nomes: () => [...vivas],
+  };
+}
+afterEach(() => vi.unstubAllGlobals());
+
+test('não julga o que é de outra aba aberta; quando ela fecha, confere sozinha', async () => {
+  const t = travas();
+  const dona = await abrirAba();
+  const [travaDona] = t.nomes();
+  const fica = await abrirAba();
+  dona.enviar(renomear, nunca);
+  falso.lerDoServidor.mockResolvedValue(documento({ nome: 'Outro' })); // diferente: seria aviso falso
+  const parar = fica.vigiarAntigas();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(falso.lerDoServidor).not.toHaveBeenCalled();
+  expect(fica.contarPendentes()).toBe(1);
+
+  t.fechar(travaDona!);
+  await vi.waitFor(() => expect(fica.contarPendentes()).toBe(0));
+  const { result } = renderHook(() => fica.useRecusas());
+  expect(result.current).toMatchObject([{ descricao: renomear.descricao, incerta: true }]);
+  parar();
+});
+
+test('recusa de uma aba aparece na outra e some das duas', async () => {
+  const outra = await abrirAba();
+  const naPrimeira = renderHook(() => p.useRecusas());
+  const naOutra = renderHook(() => outra.useRecusas());
+  await act(async () => p.enviar(renomear, () => Promise.reject(negada)));
+  const [chave] = Object.keys(localStorage);
+  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: chave!, newValue: localStorage.getItem(chave!) })));
+  expect(naOutra.result.current).toHaveLength(1);
+  act(() => outra.dispensarRecusas(naOutra.result.current));
+  expect(naOutra.result.current).toEqual([]);
+  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: chave!, newValue: null })));
+  expect(naPrimeira.result.current).toEqual([]);
 });

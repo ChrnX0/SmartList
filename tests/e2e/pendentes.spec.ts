@@ -15,6 +15,20 @@ const baixar = (page: Page, ref: Lista, q: number) => page.evaluate(([r, n]) => 
 const baixadaNoServidor = (ref: Lista) =>
   semRegras(async (b) => (await getDoc(doc(b, `empresas/${ref.empresaId}/listas/l1/itens/i1`))).get('baixada'));
 
+const recusa = '1 alteração não foi aceita: Baixa de 2 em Morango';
+/** A pessoa passa a só ler a lista: a baixa que ela tiver na fila será recusada. */
+const retirarPermissao = (ref: Lista, uid: string) =>
+  semRegras((b) => updateDoc(doc(b, `empresas/${ref.empresaId}/listas/l1`), { [`papeis.${uid}`]: 'leitor' }));
+/** Outra aba do app, já com a Ana dentro e o item na tela. */
+async function outraAba(context: BrowserContext, ref: Lista): Promise<Page> {
+  const aba = await context.newPage();
+  await aba.goto('/');
+  await expect(aba.getByText('Ana')).toBeVisible();
+  await uidDe(aba);
+  await abrirItem(aba, ref);
+  return aba;
+}
+
 /** Abre o app pronto para funcionar sem internet, com a Ana dentro e o item guardado no aparelho. */
 async function comAna(page: Page): Promise<Lista> {
   await page.goto('/');
@@ -48,6 +62,9 @@ function guardadoNoAparelho(page: Page): Promise<string> {
     return JSON.stringify(achados);
   });
 }
+
+/** Espera a baixa entrar na fila do Firestore: fechar a aba um instante antes disso a perde de verdade (e o app avisa). */
+const naFila = (page: Page) => expect.poll(() => guardadoNoAparelho(page), { intervals: [20] }).toMatch(/"mutations",\[\{/);
 
 async function semInternet(context: BrowserContext, page: Page, sem: boolean) {
   await context.setOffline(sem);
@@ -112,6 +129,7 @@ test('app fechado sem internet e permissão retirada: ao reabrir, a recusa apare
   const ref = await comAna(page);
   await semInternet(context, page, true);
   await baixar(page, ref, 2000);
+  await naFila(page);
   await page.close();
   const uid = await semRegras(async (b) => (await getDoc(doc(b, `empresas/${ref.empresaId}`))).get('criadoPor') as string);
   await semRegras((b) => updateDoc(doc(b, `empresas/${ref.empresaId}/listas/l1`), { [`papeis.${uid}`]: 'leitor' }));
@@ -131,6 +149,7 @@ test('app fechado sem internet e permissão retirada: ao reabrir, a recusa apare
   expect((await entendi.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await entendi.click();
   await expect(aviso).toBeHidden();
+  await expect(nova.getByRole('heading', { name: 'SmartList' })).toBeFocused(); // o botão sumiu; o foco não pode se perder
   await nova.reload();
   await expect(nova.getByText('Ana')).toBeVisible();
   await expect(aviso).toBeHidden();
@@ -177,6 +196,7 @@ test('uma aba travada impede apagar o banco, mas o conteúdo some mesmo assim', 
   expect(await conteudo()).toContain('Morango');
 
   await botaoSair(page).click();
+  await expect(page.getByText('Saindo…', { exact: true })).toBeVisible();
   await expect(botaoEntrar(page)).toBeVisible({ timeout: 20_000 });
   expect(await conteudo()).not.toContain('Morango');
   await travada.close();
@@ -198,4 +218,153 @@ test('app fechado no meio da saída: ao abrir de novo, termina de limpar antes d
   const guardado = await guardadoNoAparelho(nova);
   expect(guardado).not.toContain('Morango');
   expect(guardado).not.toContain(uid);
+});
+
+test('recusa com o aviso de sair aberto aparece nele, e não some sem a pessoa ver', async ({ page, context }) => {
+  const ref = await comAna(page);
+  const uid = await uidDe(page);
+  await semInternet(context, page, true);
+  await baixar(page, ref, 2000);
+  await botaoSair(page).click();
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo).toContainText('1 alteração ainda não foi enviada');
+  await retirarPermissao(ref, uid);
+  await semInternet(context, page, false);
+  await expect(dialogo).toContainText(recusa, { timeout: 20_000 });
+  await expect(dialogo).not.toContainText('Tudo foi enviado');
+
+  await dialogo.getByRole('button', { name: 'Continuar aqui' }).click();
+  await expect(page.getByText(recusa)).toBeVisible();
+  // Sair com a recusa ainda na tela mostra de novo antes de apagar.
+  await botaoSair(page).click();
+  await expect(dialogo).toContainText(recusa);
+  await dialogo.getByRole('button', { name: 'Sair', exact: true }).click();
+  await expect(botaoEntrar(page)).toBeVisible();
+});
+
+test('a sessão da Ana cai sem o botão Sair: Bia entra e não encontra a cópia dela, em nenhuma aba', async ({ page, context }) => {
+  const ref = await comAna(page);
+  const uid = await uidDe(page);
+  const outra = await outraAba(context, ref);
+  await semInternet(context, page, true);
+  await baixar(page, ref, 2000);
+  await naFila(page);
+  await page.evaluate(() => window.bancada!.derrubarSessao());
+  await expect(botaoEntrar(page)).toBeVisible();
+  await expect(botaoEntrar(outra)).toBeVisible();
+  await semInternet(context, page, false);
+
+  await entrarComo(page, bia).catch(() => {}); // a página pode recarregar antes de responder
+  for (const aba of [page, outra]) {
+    await expect(aba.getByText('Bia')).toBeVisible();
+    await expect(aba.getByText(/pendente|Enviando|não foi aceita/)).toBeHidden();
+  }
+  const daBia = await montarLista([await uidDe(page)]);
+  for (const aba of [page, outra]) {
+    await uidDe(aba);
+    expect((await abrirItem(aba, daBia)).valores.produto).toBe('Morango'); // o banco funciona nas duas
+  }
+  await semInternet(context, page, true);
+  for (const aba of [page, outra]) await expect(abrirItem(aba, ref)).rejects.toThrow(/offline/);
+  expect(await guardadoNoAparelho(page)).toContain(uid); // só o registro da baixa, para avisar a Ana
+  await semInternet(context, page, false);
+
+  await botaoSair(page).click();
+  await expect(botaoEntrar(page)).toBeVisible();
+  await entrarComo(page, ana);
+  await expect(page.getByText(recusa)).toBeVisible({ timeout: 20_000 });
+});
+
+test('a sessão cai e a mesma pessoa volta: nada é apagado e a baixa chega', async ({ page, context }) => {
+  const ref = await comAna(page);
+  await semInternet(context, page, true);
+  await baixar(page, ref, 2000);
+  await naFila(page);
+  await page.evaluate(() => window.bancada!.derrubarSessao());
+  await expect(botaoEntrar(page)).toBeVisible();
+  await semInternet(context, page, false);
+  await entrarComo(page, ana);
+  await expect(page.getByText('Ana')).toBeVisible();
+  await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
+  await expect(page.getByText(/pendente|Enviando|aceita/)).toBeHidden({ timeout: 20_000 });
+});
+
+test('registro perdido numa queda: sair pergunta ao Firestore e avisa que pode haver algo a enviar', async ({ page, context }) => {
+  const ref = await comAna(page);
+  await semInternet(context, page, true);
+  await baixar(page, ref, 2000);
+  await naFila(page);
+  // O navegador morreu antes de gravar o localStorage no disco; a fila do Firestore ficou.
+  await page.evaluate(() => Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')).forEach((c) => localStorage.removeItem(c)));
+  await page.reload();
+  await uidDe(page);
+  await expect(barra(page, 'Sem conexão')).toBeVisible();
+  await botaoSair(page).click();
+  const dialogo = page.getByRole('dialog');
+  await expect(dialogo).toContainText('Pode haver alterações que ainda não foram enviadas');
+  await expect(dialogo.getByRole('button', { name: 'Sair e perder' })).toBeVisible();
+
+  await semInternet(context, page, false);
+  await expect(dialogo).toContainText('Não há mais nada para enviar', { timeout: 20_000 });
+  expect(await baixadaNoServidor(ref)).toBe(2000);
+});
+
+for (const recusar of [false, true]) {
+  test(`a aba que gravou fecha antes do envio: a outra resolve sozinha (${recusar ? 'recusada' : 'aceita'})`, async ({ page, context }) => {
+    const ref = await comAna(page);
+    const uid = await uidDe(page);
+    const outra = await outraAba(context, ref);
+    await semInternet(context, page, true);
+    await baixar(page, ref, 2000);
+    await expect(barra(outra, 'Sem conexão · 1 alteração pendente')).toBeVisible();
+    await naFila(page);
+    await page.close();
+    if (recusar) await retirarPermissao(ref, uid);
+    await context.setOffline(false);
+    await expect(outra.getByText(/pendente|Enviando/)).toBeHidden({ timeout: 25_000 });
+    if (recusar) await expect(outra.getByText(recusa)).toBeVisible();
+    else await expect(outra.getByText(/aceita/)).toBeHidden();
+    expect(await baixadaNoServidor(ref)).toBe(recusar ? 0 : 2000);
+  });
+}
+
+test('recusa aparece em todas as abas, some das duas com um toque, e sair pela outra aba a mostra antes', async ({ page, context }) => {
+  const ref = await comAna(page);
+  const uid = await uidDe(page);
+  const outra = await outraAba(context, ref);
+  await retirarPermissao(ref, uid);
+  await baixar(page, ref, 2000);
+  await expect(page.getByText(recusa)).toBeVisible();
+  await expect(outra.getByText(recusa)).toBeVisible();
+  await botaoSair(outra).click();
+  await expect(outra.getByRole('dialog')).toContainText(recusa);
+  await outra.getByRole('button', { name: 'Continuar aqui' }).click();
+  await outra.getByRole('button', { name: 'Entendi' }).click();
+  await expect(outra.getByText(recusa)).toBeHidden();
+  await expect(page.getByText(recusa)).toBeHidden();
+});
+
+test('se não der para apagar os dados, ninguém entra até conseguir', async ({ page }) => {
+  // Simula um navegador que não deixa abrir nem apagar o banco das listas.
+  await page.addInitScript(() => {
+    for (const acao of ['open', 'deleteDatabase'] as const) {
+      const original = IDBFactory.prototype[acao] as (...a: unknown[]) => unknown;
+      Object.assign(IDBFactory.prototype, {
+        [acao](this: IDBFactory, nome: string, ...resto: unknown[]) {
+          if (sessionStorage.getItem('travar') && nome.startsWith('firestore/')) throw new DOMException('travado');
+          return original.call(this, nome, ...resto);
+        },
+      });
+    }
+  });
+  await comAna(page);
+  await page.evaluate(() => sessionStorage.setItem('travar', 'sim'));
+  await botaoSair(page).click();
+  await expect(page.getByText('Ainda há dados da conta anterior neste aparelho.')).toBeVisible({ timeout: 25_000 });
+  await expect(botaoEntrar(page)).toBeHidden();
+
+  await page.evaluate(() => sessionStorage.removeItem('travar'));
+  await page.reload();
+  await expect(botaoEntrar(page)).toBeVisible();
+  expect(await guardadoNoAparelho(page)).not.toContain('Morango');
 });

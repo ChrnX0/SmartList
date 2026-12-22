@@ -2,30 +2,43 @@
 import { clearIndexedDbPersistence } from 'firebase/firestore';
 import { app, db } from './firebase';
 
-// Fica marcada enquanto a limpeza não termina. Se o app fechar no meio, a próxima abertura continua.
-const CHAVE = 'smartlist:limpar';
-const PRAZO_MS = 5000;
-
-/** O uid de quem saiu e ainda não teve os dados apagados; null se não há limpeza a fazer. */
-export function limpezaPendente(): string | null {
+// O localStorage pode falhar; sem ele só se perde a memória entre aberturas, e a limpeza de agora acontece igual.
+function lerChave(chave: string): string | null {
   try {
-    return localStorage.getItem(CHAVE);
+    return localStorage.getItem(chave);
   } catch {
     return null;
   }
 }
-
-export function marcarLimpeza(uid: string | null): void {
+function gravarChave(chave: string, valor: string | null): void {
   try {
-    if (uid === null) localStorage.removeItem(CHAVE);
-    else localStorage.setItem(CHAVE, uid);
-  } catch { /* sem localStorage só se perde a retomada; a limpeza de agora acontece igual */ }
+    if (valor === null) localStorage.removeItem(chave);
+    else localStorage.setItem(chave, valor);
+  } catch { /* ver acima */ }
+}
+
+/** O uid de quem saiu e ainda não teve os dados apagados. Se o app fechar no meio da limpeza, a próxima abertura continua. */
+export const limpezaPendente = () => lerChave('smartlist:limpar');
+export const marcarLimpeza = (uid: string | null) => gravarChave('smartlist:limpar', uid);
+
+/** De quem é a cópia das listas guardada no aparelho. Serve para quando a sessão acaba sem o botão Sair. */
+export const donoDaCopia = () => lerChave('smartlist:dono');
+export const registrarDono = (uid: string | null) => gravarChave('smartlist:dono', uid);
+
+// Mudar esta chave avisa as outras abas: elas também mostram os dados antigos e precisam recarregar.
+export const CHAVE_RECOMECAR = 'smartlist:recomecar';
+export const avisarOutrasAbas = () => gravarChave(CHAVE_RECOMECAR, String(Date.now()));
+
+/** Uma limpeza por vez entre as abas: uma atrasada não pode apagar o que a próxima pessoa já gravou. */
+export function umaPorVez<T>(fazer: () => Promise<T>): Promise<T> {
+  const travas = navigator.locks as LockManager | undefined; // navegador antigo não tem
+  return travas ? (travas.request('smartlist:limpeza', fazer) as Promise<T>) : fazer();
 }
 
 /** Resultado da promessa, ou false se ela falhar ou demorar demais: uma aba travada não pode prender quem está saindo. */
-export function comPrazo(promessa: Promise<unknown>): Promise<boolean> {
+export function comPrazo(promessa: Promise<unknown>, prazoMs = 5000): Promise<boolean> {
   return new Promise((pronto) => {
-    const relogio = setTimeout(() => pronto(false), PRAZO_MS);
+    const relogio = setTimeout(() => pronto(false), prazoMs);
     promessa.then((valor) => pronto(valor !== false), (erro) => { console.error(erro); pronto(false); })
       .finally(() => clearTimeout(relogio));
   });

@@ -24,6 +24,7 @@ export type Operacao = NovaOperacao & {
   id: string;
   uid: string; // de quem é: num celular dividido, cada pessoa só vê o que é dela
   em: number;
+  aba?: string; // a aba que gravou: enquanto estiver aberta, só ela dá o resultado
   recusada?: boolean; // já saiu da contagem; fica guardada até a pessoa tocar no aviso
   incerta?: boolean; // não deu para ter certeza de que foi recusada
 };
@@ -33,6 +34,13 @@ const PREFIXO = 'smartlist:pendente:';
 
 // As operações feitas nesta aba. É também a reserva para quando o localStorage falha.
 const daAba = new Map<string, Operacao>();
+
+// Cada aba segura uma trava enquanto existe; o navegador a solta quando a aba fecha ou trava de vez.
+// É assim que as outras sabem se quem gravou ainda está lá para dar o resultado.
+const travas = globalThis.navigator?.locks as LockManager | undefined; // navegador antigo não tem
+const nomeTrava = (aba: string) => `smartlist:aba:${aba}`;
+const ABA = globalThis.crypto.randomUUID?.() ?? String(Math.random()); // sem https o navegador não oferece randomUUID
+void travas?.request(nomeTrava(ABA), { mode: 'exclusive' }, () => new Promise(() => {})).catch(() => {});
 
 const meuUid = () => auth.currentUser?.uid ?? '';
 
@@ -87,11 +95,17 @@ const observadores = new Set<() => void>();
 function avisarMudanca() { observadores.forEach((avisar) => avisar()); }
 
 function observar(avisar: () => void) {
+  const deOutraAba = (evento: StorageEvent) => {
+    // A pessoa tocou em "Entendi" na outra aba: a recusa some daqui também.
+    const id = evento.key?.startsWith(PREFIXO) && evento.newValue === null ? evento.key.slice(PREFIXO.length) : '';
+    if (daAba.get(id)?.recusada) daAba.delete(id);
+    avisar();
+  };
   observadores.add(avisar);
-  window.addEventListener('storage', avisar); // mudança feita em outra aba
+  window.addEventListener('storage', deOutraAba);
   return () => {
     observadores.delete(avisar);
-    window.removeEventListener('storage', avisar);
+    window.removeEventListener('storage', deOutraAba);
   };
 }
 
@@ -105,6 +119,21 @@ export function usePendentes(): number {
 }
 
 // ---------- Avisar da recusa ----------
+
+let ultimasRecusas: Operacao[] = [];
+function lerRecusas(): Operacao[] {
+  const novas = minhas().filter((op) => op.recusada);
+  // O React compara por identidade: sem mudança de verdade, precisa receber a mesma lista.
+  if (!igual(novas, ultimasRecusas)) ultimasRecusas = novas;
+  return ultimasRecusas;
+}
+
+export const haRecusas = () => lerRecusas().length > 0;
+
+/** O que o servidor recusou e a pessoa ainda não dispensou, de todas as abas. */
+export function useRecusas(): Operacao[] {
+  return useSyncExternalStore(observar, lerRecusas);
+}
 
 const ouvintes = new Set<(ops: Operacao[]) => void>();
 
@@ -132,7 +161,7 @@ const agora = () => (ultimoInstante = Math.max(Date.now(), ultimoInstante + 1));
  * sem internet ela ficaria aberta, e nenhuma tela pode esperar por isso.
  */
 export function enviar(nova: NovaOperacao, gravar: () => Promise<void>): void {
-  const op: Operacao = { ...nova, id: crypto.randomUUID(), uid: meuUid(), em: agora() };
+  const op: Operacao = { ...nova, id: crypto.randomUUID(), uid: meuUid(), em: agora(), aba: ABA };
   daAba.set(op.id, op);
   guardar(op); // antes de gravar: se o app fechar no meio, sobra um aviso, nunca um sumiço
   void acompanhar(op, gravar);
@@ -143,10 +172,11 @@ async function acompanhar(op: Operacao, gravar: () => Promise<void>) {
     await gravar();
   } catch (erro) {
     // A resposta pode ter se perdido no caminho: o reenvio é recusado por ser repetido, mas a gravação valeu.
-    const chegou = op.historicoNovo && (await noServidor(op).then((d) => confere(op, d, []), () => false));
+    // Se nem dá para conferir, o aviso diz "pode não ter sido aceita".
+    const chegou = op.historicoNovo ? await noServidor(op).then((d) => confere(op, d, []), () => null) : false;
     if (!chegou) {
       console.error(erro); // a tela mostra um texto simples; o motivo exato fica para quem for investigar
-      const recusada = { ...op, recusada: true };
+      const recusada = { ...op, recusada: true, incerta: chegou === null };
       guardar(recusada);
       if (op.uid === meuUid()) ouvintes.forEach((avisar) => avisar([recusada]));
       return;
@@ -228,13 +258,65 @@ async function julgar(op: Operacao, outras: Operacao[]): Promise<'aceita' | 'rec
   return 'depois';
 }
 
+/** As operações sem resultado que não são desta aba. */
+const deFora = () => minhas().filter((op) => !daAba.has(op.id) && !op.recusada);
+
+async function abasAbertas(): Promise<Set<string | undefined>> {
+  const { held = [], pending = [] } = (await travas?.query().catch(() => undefined)) ?? {};
+  // 'shared' é de quem só espera a aba fechar; a própria aba usa 'exclusive'.
+  return new Set([...held, ...pending].filter((t) => t.mode === 'exclusive').map((t) => t.name));
+}
+
+let conferindo = false;
+let conferirOutraVez = false;
+async function conferirDeNovo() {
+  conferirOutraVez = true;
+  if (conferindo) return;
+  conferindo = true;
+  while (conferirOutraVez) {
+    conferirOutraVez = false;
+    await conferirAntigas().catch(console.error);
+  }
+  conferindo = false;
+}
+
+const vigiadas = new Set<string>();
+/** Para cada aba que deixou algo sem resultado, espera ela fechar e então confere. */
+function vigiarAbas() {
+  for (const { aba } of deFora()) {
+    if (!travas || !aba || vigiadas.has(aba)) continue;
+    vigiadas.add(aba);
+    // O navegador só entrega esta trava depois que a aba dona fecha.
+    void travas.request(nomeTrava(aba), { mode: 'shared' }, () => {}).catch(() => {}).then(() => {
+      vigiadas.delete(aba);
+      return conferirDeNovo();
+    });
+  }
+}
+
+/** Confere agora e sempre que outra aba fechar deixando algo sem resultado. O que não valeu aparece em `useRecusas`. */
+export function vigiarAntigas(): () => void {
+  const aoVoltar = () => { if (deFora().length > 0) void conferirDeNovo(); };
+  const parar = observar(vigiarAbas);
+  window.addEventListener('online', aoVoltar);
+  document.addEventListener('visibilitychange', aoVoltar);
+  void conferirDeNovo();
+  vigiarAbas();
+  return () => {
+    parar();
+    window.removeEventListener('online', aoVoltar);
+    document.removeEventListener('visibilitychange', aoVoltar);
+  };
+}
+
 /**
- * Confere o que ficou sem resposta quando o app foi fechado. Espera o envio terminar e devolve o que não valeu.
+ * Confere o que ficou sem resposta de abas que não existem mais. Espera o envio terminar e devolve o que não valeu.
  * Pode demorar (sem internet, não termina): nenhuma tela deve esperar por ela.
  */
 export async function conferirAntigas(): Promise<Operacao[]> {
   const uid = meuUid();
-  const antigas = minhas(uid).filter((op) => !daAba.has(op.id) && !op.recusada);
+  const abertas = await abasAbertas();
+  const antigas = deFora().filter((op) => !op.aba || !abertas.has(nomeTrava(op.aba)));
   if (antigas.length === 0 || !(await esperarEnvio(uid))) return [];
   // As mais novas entram na comparação, inclusive as feitas enquanto esperava.
   const outras = [...antigas, ...minhas(uid)];
