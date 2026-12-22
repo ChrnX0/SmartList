@@ -44,6 +44,12 @@
   "overrides": {
     "workbox-build": {
       "glob": "14.0.9"
+    },
+    "archiver-utils": {
+      "glob": "14.0.9"
+    },
+    "exegesis": {
+      "glob": "14.0.9"
     }
   }
 }
