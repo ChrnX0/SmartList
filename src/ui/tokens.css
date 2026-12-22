@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light dark;
+  --cor-fundo: #ffffff;
+  --cor-texto: #1a1d1b;
+  --cor-destaque: #146c43;
+  --cor-sobre-destaque: #ffffff;
+  --cor-borda: #767f78;
+  --toque-minimo: 48px;
+  --espaco: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cor-fundo: #121513;
+    --cor-texto: #e8ece9;
+    --cor-destaque: #6fd3a0;
+    --cor-sobre-destaque: #06210f;
+    --cor-borda: #7d877f;
+  }
+}
+
+body {
+  margin: 0;
+  padding: var(--espaco);
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
