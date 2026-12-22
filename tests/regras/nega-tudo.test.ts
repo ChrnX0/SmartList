@@ -8,7 +8,7 @@ test('caminho fora do modelo continua fechado, até para organizador', async () 
   const olga = como('olga');
   const fora = [
     'segredos/s1', `${e}/financeiro/f1`, `${e}/espacos/s1/notas/n1`, `${e}/listas/l1/anexos/a1`,
-    `${e}/listas/l1/itens/i1/anexos/a1`, `${e}/listas/l1/historico/h0/notas/n1`, `${e}/membros/olga/segredos/s1`,
+    `${e}/listas/l1/itens/i1/anexos/a1`, `${e}/listas/l1/historico/h0/notas/n1`, `${e}/listas/l1/servidor/referencias`, `${e}/listas/l1/servidor/leitoresRef`, `${e}/membros/olga/segredos/s1`,
   ];
   await semRegras(async (b) => { for (const c of fora) await setDoc(doc(b, c), { nome: 'Teste' }); });
   for (const c of fora) {

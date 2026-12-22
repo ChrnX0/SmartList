@@ -1,0 +1,10 @@
+:where(.bloco) {
+  padding: var(--espaco-minimo) 0;
+  background: var(--cor-superficie);
+  border-radius: var(--raio);
+}
+
+/* Sem conteúdo, não sobra uma caixa vazia na tela. */
+.bloco:empty {
+  display: none;
+}

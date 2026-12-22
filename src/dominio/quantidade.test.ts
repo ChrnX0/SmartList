@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerQuantidade, MAXIMO_MILESIMOS, mostrarQuantidade } from './quantidade';
+import { lerQuantidade, MAXIMO_MILESIMOS, mostrarFalta, mostrarQuantidade } from './quantidade';
 
 describe('lerQuantidade', () => {
   it('lê vírgula e ponto como decimal', () => {
@@ -47,4 +47,19 @@ describe('mostrarQuantidade', () => {
     expect(mostrarQuantidade(999.9999)).toBe('1');
     expect(mostrarQuantidade(-0.2)).toBe('0');
   });
+});
+
+// Em português, o plural começa no 2: 1,5 ainda é singular.
+it.each([
+  [1, 'falta 0,001'],
+  [500, 'falta 0,5'],
+  [1000, 'falta 1'],
+  [1500, 'falta 1,5'],
+  [1999, 'falta 1,999'],
+  [2000, 'faltam 2'],
+  [2500, 'faltam 2,5'],
+  [4000, 'faltam 4'],
+  [1_250_000, 'faltam 1.250'],
+])('%i milésimos: "%s"', (milesimos, texto) => {
+  expect(mostrarFalta(milesimos)).toBe(texto);
 });

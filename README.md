@@ -4,7 +4,7 @@ App de listas compartilhadas, instalável no celular. O desenho e o plano estão
 
 ## Comandos
 
-Precisa do Node 24. Na primeira vez, rode `npm ci` (instala as dependências).
+Precisa do Node 24. Na primeira vez, rode `npm ci` (instala as dependências do app) e `npm ci --prefix servidor` (as do servidor, que têm pasta própria).
 
 | Comando | O que faz |
 |---|---|
@@ -14,6 +14,7 @@ Precisa do Node 24. Na primeira vez, rode `npm ci` (instala as dependências).
 | `npm run tipos` | Procura erros de tipo no código |
 | `npm test` | Roda os testes rápidos (pasta `src/`) |
 | `npm run test:regras` | Confere quem pode ler e gravar no banco, com um Firebase de mentira (precisa do Java 25) |
+| `npm run test:functions` | Testa o código do servidor (pasta `servidor/`), com um Firebase de mentira (precisa do Java 25) |
 | `npm run test:e2e` | Testa o app inteiro num navegador, com um Firebase de mentira (precisa do Java 25) |
 | `npm run peso` | Confere se o JavaScript passou de 350 KB (rode depois do `build`) |
 

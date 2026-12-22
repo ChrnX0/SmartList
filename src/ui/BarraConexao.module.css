@@ -1,7 +1,7 @@
 .barra {
-  margin: 0 0 var(--espaco);
-  padding: calc(var(--espaco) / 2) var(--espaco);
-  border: 1px solid var(--cor-borda);
-  border-radius: 8px;
+  margin: 0 0 var(--espaco-medio);
+  padding: var(--espaco-medio) var(--espaco);
+  background: var(--cor-superficie);
+  border-radius: var(--raio);
   text-align: center;
 }

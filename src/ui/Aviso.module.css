@@ -1,0 +1,52 @@
+/*
+  Preso no pé da tela enquanto a página rola. No fim da página ocupa o próprio espaço,
+  então nunca tampa o último item, por mais avisos que haja. A Folha abre por cima dele.
+*/
+.lugar {
+  position: sticky;
+  z-index: 3;
+  bottom: calc(var(--espaco-medio) + env(safe-area-inset-bottom));
+  align-self: center;
+  width: min(100%, 36rem);
+  margin-top: auto;
+}
+
+/* Cores trocadas (letra clara no escuro, e o contrário no tema escuro): destaca sem gastar a cor de destaque. */
+.aviso {
+  margin-top: var(--espaco-pequeno);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--espaco);
+  padding: var(--espaco-minimo) var(--espaco-minimo) var(--espaco-minimo) var(--espaco);
+  color: var(--cor-fundo);
+  background: var(--cor-texto);
+  border-radius: var(--raio);
+}
+
+.texto {
+  flex: 1 1 8rem;
+  min-width: 0;
+  padding: var(--espaco-pequeno) 0;
+  overflow-wrap: anywhere;
+}
+
+.acao {
+  min-height: var(--toque-minimo);
+  padding: 0 var(--espaco);
+  font: inherit;
+  font-weight: var(--peso-forte);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background: none;
+  border: 0;
+  border-radius: var(--raio);
+  cursor: pointer;
+}
+
+.acao:focus-visible {
+  outline-color: var(--cor-fundo);
+  outline-offset: -4px;
+}

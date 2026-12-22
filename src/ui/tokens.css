@@ -1,29 +1,104 @@
+/*
+  As cores e medidas do app, num lugar só. As telas usam estes nomes, nunca um valor solto.
+  A cor de destaque (framboesa) é uma só e quer dizer "fazer": numa lista, é só a baixa.
+  O contraste das cores é conferido em tokens.test.ts.
+*/
 :root {
   color-scheme: light dark;
-  --cor-fundo: #ffffff;
-  --cor-texto: #1a1d1b;
-  --cor-destaque: #146c43;
+  /* O fundo também está no index.html e no vite.config.ts, que não leem este arquivo. */
+  --cor-fundo: #f3f3f7;
+  --cor-superficie: #ffffff; /* os blocos e a folha */
+  --cor-pilula: #f4f3f8; /* fundo de [−] 6 [+] e do campo de digitar */
+  --cor-texto: #22202a;
+  --cor-texto-suave: #696575; /* apoio e ícones: lê bem, mas não chama */
+  --cor-destaque: #b02a5e;
   --cor-sobre-destaque: #ffffff;
-  --cor-borda: #767f78;
+  --cor-borda: #8a8696; /* contorno de botão e de campo */
+  --cor-linha: #efeef3; /* só separa; nada depende dela para ser entendido */
+  --cor-trilho: #dcd9e4; /* a parte do anel que ainda falta */
+
+  --cor-cortina: rgb(0 0 0 / 0.6); /* escurece a tela atrás de uma janela aberta */
+
+  /* Iniciais das pessoas. A cor só ajuda a achar; quem diz o nome são as letras. */
+  --cor-pessoa-1: #dfe9f5;
+  --cor-pessoa-1-letra: #2f4f74;
+  --cor-pessoa-2: #f3e3ea;
+  --cor-pessoa-2-letra: #7a3552;
+  --cor-pessoa-3: #e6ebdb;
+  --cor-pessoa-3-letra: #4b5a2a;
+
+  /* Roboto já vem no Android. Nos outros aparelhos, vale a letra do sistema. */
+  --fonte: Roboto, system-ui, sans-serif;
+  /* Em rem, para crescer junto com o tamanho de letra escolhido no aparelho. */
+  --letra-iniciais: 0.625rem;
+  --letra-pequena: 0.8125rem;
+  --letra-apoio: 0.875rem;
+  --letra-item: 1rem;
+  --letra-titulo: 1.25rem;
+  --letra-grupo: 1.375rem;
+  --peso-forte: 500;
+
   --toque-minimo: 48px;
-  --espaco: 16px;
+  --toque-estreito: 40px; /* exceção combinada: só a largura de [−] e [+] na linha */
+  --icone: 24px;
+  --icone-medio: 22px;
+  --icone-pequeno: 18px;
+  --anel: 38px; /* o círculo em volta do ✓ da baixa */
+  --folga-pilula: 6px; /* a pílula tem 36px de altura dentro dos 48px de toque */
+  --altura-linha: 62px;
+  --altura-topo: 56px;
+
+  --espaco-minimo: 4px;
+  --espaco-pequeno: 8px;
+  --espaco-medio: 12px; /* também é a margem da página */
+  --espaco: 20px; /* distância do texto até a beira da tela ou do bloco */
+  --raio: 18px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --cor-fundo: #121513;
-    --cor-texto: #e8ece9;
-    --cor-destaque: #6fd3a0;
-    --cor-sobre-destaque: #06210f;
-    --cor-borda: #7d877f;
+    --cor-fundo: #141318;
+    --cor-superficie: #1f1d25;
+    --cor-pilula: #2a2732;
+    --cor-texto: #ece9f2;
+    --cor-texto-suave: #a7a2b3;
+    --cor-destaque: #f08db2;
+    --cor-sobre-destaque: #141318;
+    --cor-borda: #7d788a;
+    --cor-linha: #2b2833;
+    --cor-trilho: #48434f;
+
+    --cor-pessoa-1: #2b3a4c;
+    --cor-pessoa-1-letra: #bcd3ee;
+    --cor-pessoa-2: #46303a;
+    --cor-pessoa-2-letra: #efc1d3;
+    --cor-pessoa-3: #363e29;
+    --cor-pessoa-3-letra: #d0deaf;
   }
 }
 
+/* Em coluna e com a altura da tela, para os avisos ficarem no pé mesmo quando há pouco conteúdo. */
 body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
   margin: 0;
-  padding: var(--espaco);
+  padding: var(--espaco-medio);
   background: var(--cor-fundo);
   color: var(--cor-texto);
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  font-family: var(--fonte);
+  font-size: var(--letra-item);
+  line-height: 1.3;
+}
+
+/* Quem usa teclado sempre vê onde está. */
+:focus-visible {
+  outline: 3px solid var(--cor-texto);
+  outline-offset: 2px;
+}
+
+/* Com uma janela aberta, a página de trás não rola junto. */
+html:has(dialog[open]) {
+  overflow: hidden;
 }

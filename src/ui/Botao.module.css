@@ -1,0 +1,25 @@
+/* `:where` tira a força destas regras: a classe de quem usa o botão vence sempre,
+   seja qual for a ordem em que os arquivos de estilo carregam. */
+:where(.botao) {
+  min-height: var(--toque-minimo);
+  padding: var(--espaco-minimo) var(--espaco);
+  font: inherit;
+  font-weight: var(--peso-forte);
+  color: var(--cor-texto);
+  background: none;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  cursor: pointer;
+  /* Sem isto, dois toques rápidos dão zoom na página. */
+  touch-action: manipulation;
+}
+
+:where(.principal) {
+  color: var(--cor-sobre-destaque);
+  background: var(--cor-destaque);
+  border-color: var(--cor-destaque);
+}
+
+.botao[aria-disabled='true'] {
+  cursor: progress;
+}

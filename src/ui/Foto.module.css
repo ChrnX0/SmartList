@@ -1,0 +1,34 @@
+.foto {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  overflow: hidden;
+  font-size: var(--letra-iniciais);
+  font-weight: var(--peso-forte);
+  line-height: 1;
+  letter-spacing: 0.01em;
+  border-radius: 50%;
+}
+
+.foto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cor1 {
+  color: var(--cor-pessoa-1-letra);
+  background: var(--cor-pessoa-1);
+}
+
+.cor2 {
+  color: var(--cor-pessoa-2-letra);
+  background: var(--cor-pessoa-2);
+}
+
+.cor3 {
+  color: var(--cor-pessoa-3-letra);
+  background: var(--cor-pessoa-3);
+}

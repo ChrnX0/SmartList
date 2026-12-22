@@ -115,9 +115,9 @@ Páginas oficiais: [Get started with Firestore](https://firebase.google.com/docs
 
 Página oficial: [Firebase pricing plans](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 
-> **Este passo pede cartão.** O Blaze mantém uma cota grátis e cobra pelo que passar dela. Exceção: a partir da Tarefa 7, os arquivos das Cloud Functions guardados acima de 500 MB custam cerca de US$ 0,10 por GB por mês.
+> **Este passo pede cartão.** O Blaze mantém uma cota grátis e cobra pelo que passar dela. Exceção: os arquivos das Cloud Functions guardados acima de 500 MB custam cerca de US$ 0,10 por GB por mês.
 
-**Por quê:** as Cloud Functions, que vão enviar os avisos, só funcionam nesse plano. Elas entram na Tarefa 7.
+**Por quê:** as Cloud Functions, que vão enviar os avisos, só funcionam nesse plano. Elas são publicadas no fim do passo 12.
 
 1. Abra a [página de mudança de plano](https://console.firebase.google.com/project/_/overview?purchaseBillingPlan=metered) e escolha o SmartList, se pedir. → A oferta do plano Blaze.
 2. Siga para escolher ou criar uma conta de cobrança (o nome pode variar). → Um formulário de país e pagamento.
@@ -151,9 +151,9 @@ Página oficial: [Spend caps](https://firebase.google.com/docs/projects/billing/
 3. Em **Cloud Functions for Firebase**, digite um valor mensal um pouco abaixo do seu máximo, por exemplo R$ 20. → O valor no campo. Por quê: a folga cobre o atraso.
 4. Clique em **Configure**. → O serviço aparece como **Configured**.
 
-Se o serviço ainda não aparecer na lista, anote e volte aqui na Tarefa 7, antes de publicar as funções.
+Se o serviço ainda não aparecer na lista, anote e volte aqui depois de publicar as funções (fim do passo 12).
 
-**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar.
+**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora. Depois de uma pausa, para cada acesso de espaço mudado nesse período, tire o acesso e dê de novo; se era para tirar, dê e tire outra vez. Salvar sem mudar nada não adianta.
 
 ## 9. Criar a chave dos avisos (Web Push)
 
@@ -260,7 +260,7 @@ Páginas oficiais: [Create service accounts](https://docs.cloud.google.com/iam/d
 
 **Por que não "Owner" ou "Editor":** se a chave vazar, quem a pegar só pode fazer o que esses papéis permitem. Eles não dão acesso direto aos dados, mas permitem trocar as regras que os protegem. Por isso a chave continua sendo segredo.
 
-Na Tarefa 7 esta conta ganha mais papéis, para publicar as Cloud Functions. Não os adicione agora.
+Estes três papéis publicam só as regras. Para publicar também as Cloud Functions, faça depois a parte **Liberar as Cloud Functions**, no fim deste passo.
 
 ### Baixar a chave
 
@@ -289,9 +289,63 @@ Se aparecer que a criação de chaves está bloqueada pela organização, pare e
 2. Abra a execução mais recente da `main`. → Os trabalhos `testes` e `publicar`.
 3. Clique em **Re-run all jobs** e depois em **Re-run jobs**. → Os trabalhos recomeçam.
 4. Espere terminar. → `publicar` fica verde, e o aviso "Nada foi publicado no Firebase" não aparece.
-5. No Firebase, abra o Firestore e a aba **Rules**. → O texto traz a frase "Por enquanto ninguém lê nem grava nada".
+5. No Firebase, abra o Firestore e a aba **Rules**. → O texto começa com "O porteiro do banco".
 
-Por enquanto as regras negam tudo, de propósito. As permissões entram junto com as listas.
+Se `publicar` ficar vermelho em `firebase deploy --only functions`, as regras já foram publicadas. Falta só a parte abaixo.
+
+### Liberar as Cloud Functions
+
+Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/projects/iam/permissions), [Eventarc roles](https://docs.cloud.google.com/eventarc/docs/roles-permissions) e [Troubleshoot Cloud Run functions](https://docs.cloud.google.com/functions/docs/troubleshooting)
+
+**Por quê:** as Cloud Functions são o código que espalha os acessos e marca as datas de conclusão. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`. Não convide ninguém antes de as funções estarem publicadas.
+
+> **Não testei esta parte num projeto de verdade.** Se aparecer `ERROR`, pare, copie a mensagem e mande no chat.
+
+1. Abra o [Google Cloud](https://console.cloud.google.com/) com a conta dona do projeto e escolha o SmartList no alto. → O nome do projeto aparece no topo.
+2. Clique em **Activate Cloud Shell**, o ícone `>_` no alto à direita. → Uma janela preta abre embaixo. Se pedir autorização, aceite.
+3. Digite `gcloud config set project ` seguido do ID do projeto (passo 2) e aperte Enter. → `Updated property [core/project]`.
+4. Copie o bloco abaixo inteiro, cole na janela preta e aperte Enter. → Várias linhas; leva alguns minutos.
+5. Espere a última linha. → `PRONTO`.
+6. Espere mais 5 minutos. → Nada muda na tela. Por quê: as permissões demoram um pouco a valer.
+7. No GitHub, repita **Publicar as regras**, acima. → `publicar` fica verde por inteiro.
+8. No Firebase, abra **Functions** (o lugar no menu pode variar). → Quatro funções, todas com nome começado por `aoMudar`, em `southamerica-east1`.
+
+```bash
+P=$(gcloud config get-value project)
+N=$(gcloud projects describe $P --format='value(projectNumber)')
+gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com storage.googleapis.com compute.googleapis.com
+gcloud beta services identity create --service=pubsub.googleapis.com --project=$P --quiet
+gcloud beta services identity create --service=eventarc.googleapis.com --project=$P --quiet
+dar() { gcloud projects add-iam-policy-binding $P --member="serviceAccount:$1" --role="$2" --condition=None --quiet > /dev/null || echo "ERROR em $2"; }
+ROBO=publicador-github@$P.iam.gserviceaccount.com
+dar $ROBO roles/cloudfunctions.admin
+dar $ROBO roles/iam.serviceAccountUser
+dar $ROBO roles/serviceusage.serviceUsageAdmin
+dar $ROBO roles/artifactregistry.admin
+dar $ROBO roles/firebasecloudmessaging.viewer
+CONTA=$N-compute@developer.gserviceaccount.com
+dar $CONTA roles/cloudbuild.builds.builder
+dar $CONTA roles/run.invoker
+dar $CONTA roles/eventarc.eventReceiver
+dar $CONTA roles/datastore.user
+dar service-$N@gcp-sa-pubsub.iam.gserviceaccount.com roles/iam.serviceAccountTokenCreator
+echo PRONTO
+```
+
+| Quem recebe | Papel | Para quê | Conferido? |
+|---|---|---|---|
+| Robô do GitHub | Cloud Functions Admin e Service Account User | Publicar as funções | Sim, na documentação do Firebase |
+| Robô | Service Usage Admin | Ligar serviços que o Firebase conferir a cada publicação | Documentado para ligar serviços; exigido a cada publicação é conclusão minha, lendo o programa do Firebase |
+| Robô | Artifact Registry Administrator | Ligar a limpeza das versões antigas, que ocupam espaço pago | O programa do Firebase pede este papel na mensagem de erro |
+| Robô | Firebase Cloud Messaging API Viewer | Ler a identificação do projeto (`firebase.projects.get`), sem ler os dados | A permissão está nele, na documentação; que ela seja suficiente, não confirmei |
+| Conta que roda as funções | Cloud Build Service Account | Montar as funções | Sim |
+| Conta que roda as funções | Cloud Run Invoker e Eventarc Event Receiver | Receber o aviso de cada mudança no banco | Sim |
+| Conta que roda as funções | Cloud Datastore User | Ler e gravar no banco | Não confirmei se já viria pronta; dar de novo não faz mal |
+| Serviço Pub/Sub do Google | Service Account Token Creator | Entregar os avisos | Pela documentação já viria pronto, mas o programa do Firebase procura por ele e para se não achar |
+
+**Atenção:** com estes papéis, a chave do GitHub passa a poder publicar código que lê e altera todos os dados. Ela já era segredo; agora vale mais ainda.
+
+**Se a primeira publicação falhar falando em "Eventarc Service Agent":** espere alguns minutos e rode de novo. É a permissão que ainda não chegou.
 
 ## 13. Conferir no seu Android
 

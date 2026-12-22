@@ -3,26 +3,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--espaco);
+  gap: var(--espaco-medio);
   margin: 0 0 var(--espaco);
-  padding: calc(var(--espaco) / 2) var(--espaco);
-  border: 2px solid var(--cor-texto);
-  border-radius: 8px;
+  padding: var(--espaco-medio);
+  background: var(--cor-pilula);
+  border-radius: var(--raio);
 }
 
 .aviso p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.botao {
-  min-height: var(--toque-minimo);
-  padding: 0 var(--espaco);
-  font: inherit;
-  font-weight: 600;
-  color: var(--cor-sobre-destaque);
-  background: var(--cor-destaque);
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
 }
