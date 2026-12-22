@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
+!.env.example
+!.env.emulador
+dist-emulador/
+.firebase/
+
+# Chave temporária que o robô de publicação grava durante a execução
+gha-creds-*.json

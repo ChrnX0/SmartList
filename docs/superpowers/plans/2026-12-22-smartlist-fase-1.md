@@ -1,0 +1,507 @@
+# SmartList fase 1: plano de construção
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** colocar no ar o app de listas compartilhadas da fase 1: login Google, listas com campos, agrupamento, quantidade com baixa parcial, permissões, offline e avisos.
+
+**Architecture:** um app web instalável (PWA) em React fala direto com o Firestore, que guarda uma cópia no aparelho e sincroniza sozinho. As regras do Firestore, no servidor, decidem quem pode o quê. Quatro Cloud Functions fazem só o que o aparelho não pode fazer com segurança: propagar acessos, datar conclusões e enviar avisos.
+
+**Tech Stack:** React 19, TypeScript 7, Vite 8, vite-plugin-pwa 2, React Router 8, Firebase JS 13, firebase-functions 7, firebase-admin 14, Vitest 5, Playwright 1.66, Cloudflare Pages.
+
+**Spec:** [`docs/superpowers/specs/2026-12-22-app-de-listas-design.md`](../specs/2026-12-22-app-de-listas-design.md)
+
+## Como ler este plano
+
+São 13 tarefas em 4 blocos. Cada tarefa vira um pull request (uma proposta de mudança que você aprova) e termina com algo que dá para testar. O parágrafo **"O que é"** de cada tarefa é para o dono; o resto é para quem constrói.
+
+| Bloco | Tarefas | O que você consegue fazer no fim |
+|---|---|---|
+| A. Fundação | 1 a 3 | Instalar o app no celular e entrar com Google |
+| B. Motor | 4 a 7 | Nada visível: contas, segurança e sincronização testadas |
+| C. Telas | 8 a 11 | Usar o app de verdade com a equipe |
+| D. Avisos e estreia | 12 e 13 | Receber notificações e usar no domínio próprio |
+
+Palavras que aparecem muito:
+
+- **Repositório**: a pasta do projeto no GitHub, com todo o histórico.
+- **Emulador**: um Firebase de mentira que roda no computador, para testar sem tocar em dados reais.
+- **Regras (rules)**: o porteiro do banco. Roda no servidor, então vale mesmo se alguém burlar a tela.
+- **Cloud Function**: um pedaço de código que roda no servidor quando algo muda no banco.
+- **Service worker**: o pedaço do app que fica no celular mesmo fechado. Abre o app sem internet e mostra avisos.
+- **Commit / CI**: salvar uma versão / o robô que roda os testes a cada versão.
+
+## O que só o dono pode fazer
+
+| Quando | O quê | Atenção |
+|---|---|---|
+| Tarefa 3 | Criar o projeto no Firebase e ativar o plano Blaze com cartão | Banco em `southamerica-east1` (São Paulo). **A localização não pode ser trocada depois.** |
+| Tarefa 3 | Criar alerta de orçamento e o limite de gasto de Functions | O limite existe para Functions, está em Preview e pode atrasar alguns minutos. Para o Firestore só há alerta. |
+| Tarefa 3 | Criar o projeto no Cloudflare Pages ligado ao repositório | O app fica em `*.pages.dev` até haver domínio. |
+| Tarefa 7 | Aprovar a direção visual | Antes de as telas serem construídas. |
+| Tarefa 13 | Comprar o domínio | Verificar antes se o nome está livre e a marca no INPI. |
+
+## Global Constraints
+
+- PWA + Firebase (Auth Google, Firestore com offline, FCM, Functions no Blaze) + Cloudflare (domínio, DNS, Pages). Decisão fechada.
+- Interface, nomes de coleções e nomes de funções de domínio em português do Brasil.
+- Node 24 e Java 25. `@firebase/rules-unit-testing` 6 pede Node ≥ 24.12; `firebase-tools` 16 recusa Java abaixo de 25.
+- Firestore e Functions em `southamerica-east1`; banco `(default)`.
+- Baixa é documento próprio e imutável. Permissão é verificada nas regras, nunca só na tela.
+- Nenhuma tela espera a resposta do servidor para seguir: offline, a promessa de escrita do Firestore fica aberta até reconectar.
+- Nada é apagado de verdade por usuário: item vai para "Excluídos", lista e espaço são arquivados, campo é marcado como removido.
+- JavaScript total ≤ 350 KB gzip. Base medida em 2026-12-22 (React, Router e Firebase, sem código nosso): 297 KB, dos quais 84 KB são React e Router.
+- Código das Cloud Functions em `servidor/`, com `functions.source` apontando para lá no `firebase.json`. O nome `functions/` na raiz é reservado pelo Cloudflare Pages.
+- Área de toque ≥ 48 px. Contraste AA. Fonte do sistema (nenhum download).
+- Fora da fase 1: dashboard, soma entre lojas, kanban, Play Store, integração com Google Tarefas ou Notas.
+
+## Review Focus
+
+1. Acesso retirado enquanto a pessoa estava offline: ao reconectar, a baixa é recusada e **a pessoa é avisada**, em vez de o número sumir em silêncio (Tarefa 6).
+2. Quantidade digitada como "2,5", "2.5" ou "1.500": vira 2,5, 2,5 e 1500; texto inválido não vira zero (Tarefa 4).
+3. Celular com relógio adiantado: o histórico não mostra horário no futuro e a baixa não é recusada (Tarefas 4 e 5).
+4. Celular compartilhado: ao sair, a próxima pessoa não encontra listas da anterior; se houver alteração não enviada, o app avisa antes de sair (Tarefa 6).
+5. Produto excluído ou campo removido que ainda é usado em pedido ou agrupamento: o item continua visível, no grupo "Sem <campo>" (Tarefa 4).
+
+## Decisões deixadas em aberto pelo desenho
+
+| Tema | Decisão | Motivo |
+|---|---|---|
+| Interface | React + CSS Modules, sem biblioteca de componentes | Documentação farta e peso controlado. Usa `<dialog>` e `<details>` do navegador. |
+| Restante | O item guarda `baixada`; cada baixa soma com `increment` no mesmo lote que grava o histórico | O número vem pronto (menos leituras) e duas baixas offline se somam. Testado no emulador, ver "Prova feita". |
+| Quantidade | Inteiro em milésimos (2,5 → `2500`) | Evita erro de arredondamento de decimal. |
+| Lista sem quantidade | Mesmo motor, com pedido 1 e baixa 1; a tela não mostra número nem excedente | Um só caminho de código. |
+| `[−] 6 [+]` na linha | Altera o **pedido**; só Editor e Organizador veem os botões | É o que o desenho da tela mostra. A baixa é outro botão. |
+| Dois "concluir tudo" offline no mesmo item | Somam, e o item mostra "+N a mais" | Segue a regra de excedente. O histórico mostra os dois e um deles pode ser desfeito. |
+| Restaurar | Zera o que foi baixado, mantém o histórico; baixas anteriores não podem mais ser desfeitas | Desfazer depois de zerar descontaria duas vezes. |
+| Convite | O organizador cadastra o e-mail Google e manda o link do app por onde quiser | Sem serviço de e-mail pago. Entra só quem tem aquele e-mail. |
+| Avisos por padrão | Ligados para quem recebeu ou criou a lista; desligados para organizador que só enxerga por ser organizador | Senão o organizador recebe aviso de tudo. |
+| Nome do espaço | Visível a qualquer membro da empresa | Espaço não define permissão; as listas dentro continuam protegidas. |
+
+**Alternativa que não segui:** a documentação da Cloudflare hoje recomenda [Workers em vez de Pages para projetos novos](https://developers.cloudflare.com/pages/). O plano mantém Pages, como decidido. O app é só arquivo estático, então mudar depois mexe apenas na publicação.
+
+## Prova feita antes de escrever
+
+Rodei no emulador do Firestore, em 2026-12-22, um protótipo das regras com 19 verificações, todas aprovadas. As que sustentam o plano:
+
+- baixa cujo número não bate com o histórico é recusada; item alterado sem histórico, também;
+- duas pessoas offline baixando 1 e 3, sobre 2 já baixados, resultam em 6;
+- desfazer duas vezes, restaurar duas vezes e reenviar a mesma baixa são recusados;
+- quem não está em `leitores` não lê; organizador lê tudo.
+
+**Limite da prova:** o emulador aceitou lote de 15 itens, que faz mais consultas do que as [20 por lote](https://firebase.google.com/docs/firestore/security/rules-conditions#access_call_limits) documentadas para produção. Ele não serve para testar esse limite. Por isso o plano fixa 8 itens por lote e testa no projeto real (Tarefa 13).
+
+## Modelo de dados
+
+```text
+empresas/{empresaId}            nome, criadoPor, criadoEm
+  membros/{uid}                 uid, nome, email, fotoUrl, organizador, avisos{listaId: bool}
+    aparelhos/{fid}             atualizadoEm                    (fid = endereço do aparelho para avisos)
+  convites/{email minúsculo}    email, organizador, papeisEspaco{espacoId: Papel}, papeisLista{listaId: Papel}, criadoPor
+  espacos/{espacoId}            nome, ordem, papeis{uid: Papel}, criadores[uid], arquivado
+  listas/{listaId}              nome, espacoId, campos[], agrupamento[], temQuantidade, unidades[],
+                                papeis{uid: Papel}, papeisEspaco{uid: Papel}*, leitores[uid]*, leitoresRef[uid]*,
+                                referencias[listaId], estruturaPor, duplicadaDe, arquivada, concluidaEm*, criadoPor, criadoEm
+    itens/{itemId}              valores{campoId: Valor}, pedida, baixada, unidade, dataPedido "AAAA-MM-DD",
+                                restauradoEm, concluidoEm*, excluidoEm, criadoPor, criadoEm,
+                                ultimo{id, tipo, uid, em}
+    historico/{histId}          itemId, tipo, quantidade, alvo, mudancas, uid, em, registradoEm, silencioso
+```
+
+`*` = mantido por Cloud Function. `em` = relógio do aparelho; `registradoEm` = relógio do servidor.
+
+Regra central: **todo item criado ou alterado vai no mesmo lote que um registro em `historico`**, e `ultimo.id` aponta para ele. É isso que permite ao servidor conferir a conta.
+
+```ts
+// src/dominio/tipos.ts
+export type Papel = 'editor' | 'baixa' | 'leitor';           // organizador fica em membros
+export type TipoCampo = 'texto'|'numero'|'escolha'|'data'|'pessoa'|'marcacao'|'quantidade'|'referencia';
+export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; removido?: boolean }
+export interface NivelGrupo { campoId: string; campoRefId?: string }   // campoRefId: agrupar por campo da lista referenciada
+export type Valor = string | number | boolean | null;                  // referencia = itemId; pessoa = uid; data = "AAAA-MM-DD"
+export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'exclusao'|'recuperacao';
+```
+
+`Empresa`, `Membro`, `Convite`, `Espaco`, `Lista`, `Item` e `Historico` seguem os campos acima, com `id: string`. `Lista.campos: Campo[]`, `Lista.agrupamento: NivelGrupo[]`. Datas de servidor são `Timestamp | null`.
+
+## Arquivos
+
+```text
+src/dominio/      contas puras, sem tela e sem banco: tipos, quantidade, item, agrupamento, permissao, modelos
+src/dados/        conversa com o Firebase: firebase, pendentes, sessao, empresa, listas, itens, avisos
+src/telas/        uma pasta por tela: entrar, inicio, lista, editor-lista, pessoas
+src/ui/           peças reaproveitadas e estilo: tokens.css, Botao, Folha, Aviso, Foto, BarraConexao
+src/sw.ts         service worker
+servidor/src/     acessos.ts, conclusao.ts, avisos.ts, index.ts
+firestore.rules · firestore.indexes.json · firebase.json
+tests/regras/     regras no emulador        tests/functions/  functions no emulador
+tests/e2e/        app inteiro no navegador
+```
+
+---
+
+## Bloco A. Fundação
+
+### Task 1: App vazio que instala e abre sem internet
+
+**O que é:** a casca do app e o robô que testa cada mudança. Vem primeiro porque tudo depende dela.
+
+**Files:**
+- Create: `package.json`, `.nvmrc`, `.gitignore`, `tsconfig.json`, `vite.config.ts`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/sw.ts`, `src/ui/tokens.css`, `public/_headers`, `public/icones/`, `scripts/peso.mjs`, `.github/workflows/ci.yml`, `README.md`
+- Test: `tests/e2e/casca.spec.ts`
+
+**Interfaces:**
+- Produces: `npm run dev`, `npm run build`, `npm run tipos` (`tsc --noEmit`), `npm test` (Vitest em `src/`), `npm run test:e2e`, `npm run peso`
+
+- [ ] **Step 1:** criar `package.json` com as versões do Tech Stack e `engines.node` `>=24.12`; `.nvmrc` com `24`.
+- [ ] **Step 2: teste que falha.** Em `casca.spec.ts`, contra `vite preview`:
+
+```ts
+test('abre sem internet depois da primeira visita', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await context.setOffline(true);
+  await page.goto('/qualquer/rota');
+  await expect(page.getByRole('heading', { name: 'SmartList' })).toBeVisible();
+});
+```
+
+- [ ] **Step 3:** rodar `npm run test:e2e`. Esperado: FAIL.
+- [ ] **Step 4:** implementar. `VitePWA` com `strategies: 'injectManifest'`, `srcDir: 'src'`, `filename: 'sw.ts'`, `registerType: 'prompt'`; manifesto `name` "SmartList", `lang` "pt-BR", `display` "standalone", ícones 192, 512 e maskable. `sw.ts` usa `cleanupOutdatedCaches`, `precacheAndRoute` e uma rota de navegação para `index.html`. `_headers`: `/sw.js` com `Cache-Control: no-cache`. **Não criar `404.html`**: ele desliga o retorno ao `index.html` no Pages.
+- [ ] **Step 5:** `scripts/peso.mjs` soma o gzip de `dist/**/*.js` e sai com erro acima de 350 KB.
+- [ ] **Step 6:** `ci.yml` em `pull_request` e `push` na `main`: Node 24, Java 25 (Temurin), `npm ci`, `tipos`, `test`, `build`, `peso`, `test:e2e`.
+- [ ] **Step 7:** rodar tudo de novo. Esperado: PASS. Commit `feat: casca do app instalável`.
+
+### Task 2: Entrar com Google
+
+**O que é:** o botão "Entrar com Google" e o banco com cópia no aparelho. Aqui ainda usamos o emulador, sem conta real.
+
+**Files:**
+- Create: `firebase.json`, `.env.example`, `src/dados/firebase.ts`, `src/dados/sessao.ts`, `src/telas/entrar/Entrar.tsx`, `tests/e2e/apoio.ts`
+- Modify: `src/App.tsx`, `package.json`, `.github/workflows/ci.yml`
+- Test: `tests/e2e/entrar.spec.ts`
+
+**Interfaces:**
+- Produces: `app`, `auth`, `db` (de `firebase.ts`); `useSessao(): { estado: 'carregando'|'fora'|'dentro'; usuario: User | null }`; `entrar(): Promise<void>`; `entrarComo(page, { sub, email, nome }): Promise<void>` (só testes)
+
+- [ ] **Step 1: teste que falha.** `entrar.spec.ts`: visitante vê "Entrar com Google"; após `entrarComo(page, {sub:'ana', email:'ana@teste.com', nome:'Ana'})` vê "Ana"; recarrega offline e continua vendo "Ana".
+- [ ] **Step 2:** rodar `firebase emulators:exec --only auth,firestore "npm run test:e2e"`. Esperado: FAIL.
+- [ ] **Step 3:** implementar `firebase.ts` com `initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: CACHE_SIZE_UNLIMITED }) })`. Sem isso o Firestore web não guarda nada no aparelho; com o limite padrão, ele pode descartar listas antigas que a pessoa já abriu.
+- [ ] **Step 4:** `entrar()` usa `signInWithPopup`. O outro método, `signInWithRedirect`, exige um intermediário no nosso domínio porque o app não está no Firebase Hosting ([fonte](https://firebase.google.com/docs/auth/web/redirect-best-practices)).
+- [ ] **Step 5:** `entrarComo` usa `signInWithCredential` com um token falso do emulador, exposto só quando `VITE_EMULADOR=1`. Acrescentar ao teste: o build de produção não contém a palavra `entrarComo`.
+- [ ] **Step 6:** testes PASS. Commit `feat: login com Google`.
+
+### Task 3: No ar e no seu celular
+
+**O que é:** ligar o app às contas reais e testar no seu Android. É cedo de propósito: se o login falhar dentro do app instalado, descobrimos antes de construir em cima.
+
+**Files:**
+- Create: `docs/guias/criar-contas.md`, `firestore.rules`, `firestore.indexes.json`, `src/ui/BarraConexao.tsx`
+- Modify: `.github/workflows/ci.yml`, `src/App.tsx`
+- Test: `src/ui/BarraConexao.test.tsx`
+
+**Interfaces:**
+- Produces: URL `*.pages.dev`; segredo `FIREBASE_SERVICE_ACCOUNT` no GitHub; variáveis `VITE_FIREBASE_*` e `VITE_VAPID_KEY` no Pages; `<BarraConexao pendentes={number} />`
+
+- [ ] **Step 1:** escrever `criar-contas.md` com um passo por linha e o que deve aparecer na tela: projeto Firebase; Blaze; Firestore em `southamerica-east1`; provedor Google; app web; chave Web Push; alerta de orçamento; limite de Functions; Pages com build `npm run build`, saída `dist`, `NODE_VERSION=24`, branches de preview **desligadas** (senão rascunhos usariam os dados reais); domínio `pages.dev` nos domínios autorizados do Auth.
+- [ ] **Step 2:** `firestore.rules` inicial nega tudo. O banco nunca fica aberto, nem por um dia.
+- [ ] **Step 3:** trabalho `publicar` no `ci.yml`: em `push` na `main`, com `needs` nos testes, roda `firebase deploy --only firestore`. A Tarefa 7 acrescenta `,functions`.
+- [ ] **Step 4:** `BarraConexao` mostra "Sem conexão · N alterações pendentes", "Enviando N alterações" ou nada. Teste com `navigator.onLine` simulado e `pendentes` 0 e 3.
+- [ ] **Step 5: conferência no Android, feita pelo dono.** Instalar; entrar com Google **pelo ícone instalado**; fechar; modo avião; abrir. Esperado: continua logado e vê "Sem conexão".
+- [ ] **Step 6:** se o login falhar no app instalado: trocar para `signInWithRedirect` com `authDomain` no nosso domínio e uma Pages Function em `functions/__/auth/[[path]].ts` repassando para `https://<projeto>.firebaseapp.com/__/auth/`.
+- [ ] **Step 7:** commit `chore: publicação e guia de contas`.
+
+---
+
+## Bloco B. Motor
+
+### Task 4: As contas do app
+
+**O que é:** as regras de negócio em funções puras, sem tela nem banco. São fáceis de testar e é onde um erro daria número errado.
+
+**Files:**
+- Create: `src/dominio/tipos.ts`, `quantidade.ts`, `item.ts`, `agrupamento.ts`, `permissao.ts`, `modelos.ts`
+- Test: `src/dominio/*.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `lerQuantidade(texto: string): number | null` e `mostrarQuantidade(milesimos: number): string`
+  - `situacao(item: Item): { restante: number; excedente: number; concluido: boolean }`
+  - `horaExibida(h: Pick<Historico,'em'|'registradoEm'>): Date`
+  - `podeDesfazer(h: Historico, item: Item, eu: string, papel: Papel | 'organizador', jaEstornadas: Set<string>): boolean`
+  - `agrupar(itens: Item[], lista: Lista, refs: Map<string, Map<string, Item>>): Grupo[]` com `Grupo = { chave: string; titulo: string; total: number; grupos: Grupo[]; itens: Item[] }`
+  - `papelNaLista(lista: Lista, membro: Membro): Papel | 'organizador' | null` (o maior entre `papeis` e `papeisEspaco`)
+  - `tituloItem(item: Item, lista: Lista, refs: Map<string, Map<string, Item>>): string` (primeiro campo `texto` ou `referencia` não removido; vazio vira "Sem nome")
+  - `MODELOS: Record<'pedidoLoja'|'compras'|'manutencao'|'pedidoCliente', Pick<Lista,'campos'|'agrupamento'|'temQuantidade'|'unidades'>>`
+
+- [ ] **Step 1: testes que falham.**
+
+```ts
+expect(lerQuantidade('2,5')).toBe(2500);
+expect(lerQuantidade('2.5')).toBe(2500);
+expect(lerQuantidade('1.500')).toBe(1_500_000);   // ponto + 3 dígitos = milhar
+expect(lerQuantidade('1.500,25')).toBe(1_500_250);
+for (const t of ['', 'abc', '0', '-3', '1,2345']) expect(lerQuantidade(t)).toBeNull();
+expect(mostrarQuantidade(1_500_250)).toBe('1.500,25');
+
+expect(situacao(item({ pedida: 6000, baixada: 2000 }))).toEqual({ restante: 4000, excedente: 0, concluido: false });
+expect(situacao(item({ pedida: 6000, baixada: 8000 }))).toEqual({ restante: 0, excedente: 2000, concluido: true });
+```
+
+- [ ] **Step 2:** testes de tempo e desfazer: relógio adiantado usa `registradoEm`; `registradoEm` nulo (ainda offline) usa `em`; `baixa` desfaz só a própria; `editor` e `organizador` desfazem qualquer uma; `leitor`, nenhuma; baixa anterior a `restauradoEm` ou já estornada, ninguém.
+- [ ] **Step 3:** testes de agrupamento: dois níveis com contagem somada; nível por campo da lista referenciada; valor vazio, produto inexistente e campo removido caem em "Sem <nome do campo>", sempre por último; ordem alfabética `pt-BR`, exceto campo `escolha`, que segue `opcoes`; sem agrupamento devolve um grupo com `titulo: ''`.
+- [ ] **Step 4:** modelos com este conteúdo:
+
+| Modelo | Campos | Agrupa por | Unidades |
+|---|---|---|---|
+| Pedido de loja | Produto (texto), Tipo (escolha), Subtipo (escolha), Quantidade | Tipo → Subtipo | unidade, caixa A, caixa B |
+| Compras | Insumo (texto), Categoria (escolha), Fornecedor (texto), Quantidade | Categoria | unidade, kg, caixa, pacote |
+| Manutenção | Serviço (texto), Local (escolha), Prioridade (Alta, Média, Baixa), Responsável (pessoa) | Local | sem quantidade |
+| Pedido de cliente | Produto (texto), Cliente (texto), Entrega (data), Quantidade | Cliente | unidade, caixa A, caixa B |
+
+  Testes: cada modelo tem no máximo um campo `quantidade`; "Manutenção" tem `temQuantidade: false`; todo `agrupamento` aponta para campo existente.
+- [ ] **Step 5:** rodar `npm test` (FAIL), implementar, rodar (PASS). Commit `feat: regras de negócio`.
+
+### Task 5: O porteiro do banco
+
+**O que é:** as regras que decidem, no servidor, quem lê e quem escreve. Se só a tela bloqueasse, alguém com conhecimento técnico passaria por ela.
+
+**Files:**
+- Modify: `firestore.rules`, `firestore.indexes.json`, `package.json`, `.github/workflows/ci.yml`
+- Test: `tests/regras/pessoas.test.ts`, `listas.test.ts`, `itens.test.ts`
+
+**Interfaces:**
+- Consumes: modelo de dados acima
+- Produces: `npm run test:regras`; contrato de escrita de item usado pela Tarefa 6
+
+| Documento | Ler | Criar / alterar |
+|---|---|---|
+| empresa | membros | criar: qualquer logado, com o próprio membro organizador no mesmo lote; alterar: organizador |
+| membro | membros da empresa; o próprio, por busca em todas as empresas | criar: quem tem convite com seu e-mail verificado e o mesmo `organizador`; alterar: organizador (menos o próprio `organizador`), e a própria pessoa só `nome`, `fotoUrl` e `avisos`; remover: organizador, menos a si mesmo |
+| aparelho | o próprio | o próprio |
+| convite | organizador; dono do e-mail | organizador |
+| espaço | membros | organizador |
+| lista | organizador; `leitores`; `leitoresRef` | criar: organizador ou `criadores` do espaço, com `papeis == {uid: 'editor'}`, `leitores == [uid]` e campos `*` vazios; alterar: organizador, exceto os campos `*` mas incluindo `leitores`; criador só `nome` e `arquivada` |
+| item | como a lista | contrato abaixo; apagar: ninguém |
+| histórico | organizador; `leitores` | só criar, junto com o item; alterar e apagar: ninguém |
+
+Organizador criando lista também pode definir `papeis` e `leitores` livremente. Quem grava `campos` ou `referencias` grava `estruturaPor` com o próprio uid: a Tarefa 7 usa isso para impedir que alguém crie uma lista apontando para outra que não pode ver e ganhe leitura dela. Toda leitura exige `exists(membros/uid)`, para que remover alguém valha na hora.
+
+- [ ] **Step 1:** escrever o contrato do item. O núcleo, já provado no emulador, é:
+
+```text
+function hist() { return getAfter(caminhoHistorico(request.resource.data.ultimo.id)).data; }
+function alvo() { return get(caminhoHistorico(hist().alvo)).data; }
+
+// comum a toda alteração
+hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && hist().uid == request.auth.uid && request.resource.data.ultimo.uid == request.auth.uid
+&& request.resource.data.baixada == resource.data.baixada + hist().quantidade && request.resource.data.baixada >= 0
+
+// baixa        papel editor|baixa|organizador; quantidade > 0; muda só baixada e ultimo
+// estorno      id == 'estorno_' + alvo; quantidade == -alvo().quantidade; alvo().tipo == 'baixa'; alvo().itemId == itemId;
+//              autor da baixa, editor ou organizador;
+//              restauradoEm == null || alvo().registradoEm > restauradoEm; muda só baixada e ultimo
+// restauracao  editor|organizador; quantidade < 0; restauradoEm == request.time; muda só baixada, ultimo, restauradoEm
+// edicao       editor|organizador; quantidade == 0; muda só valores, pedida, unidade, dataPedido, ultimo; pedida > 0
+// exclusao     editor|organizador; quantidade == 0; excluidoEm == request.time; muda só excluidoEm e ultimo
+// recuperacao  editor|organizador; quantidade == 0; excluidoEm == null; muda só excluidoEm e ultimo
+// criacao      editor|organizador; quantidade == 0; baixada == 0; pedida > 0; campos * nulos
+
+// no histórico: registradoEm == request.time, uid == request.auth.uid e o item, depois do lote, tem ultimo.id == histId
+```
+
+`em` não é conferido: recusar por relógio errado faria a pessoa perder a baixa.
+
+- [ ] **Step 2: testes que falham.** Um `assertSucceeds` e um `assertFails` por célula da tabela. Mais estes, por nome: `baixa com número diferente do histórico`, `item sem histórico`, `histórico sem item`, `duas baixas offline somam`, `estorno repetido`, `estorno de baixa de outro item`, `restauração repetida`, `estorno de baixa anterior à restauração`, `reenvio da mesma baixa`, `papel baixa altera pedida`, `papel baixa desfaz baixa alheia`, `leitor dá baixa`, `membro removido lê lista`, `leitoresRef lê itens mas não histórico`, `convite com e-mail não verificado`, `membro se promove a organizador`, `cliente grava concluidoEm`, `aparelho com em no futuro é aceito`.
+- [ ] **Step 3:** rodar `npm run test:regras` (`firebase emulators:exec --only firestore "vitest run --dir tests/regras"`). Esperado: FAIL.
+- [ ] **Step 4:** completar as regras até PASS. Se uma escrita isolada passar de 10 consultas a outros documentos, reduzir: esse é o limite documentado e o emulador pode não acusar.
+- [ ] **Step 5:** `firestore.indexes.json`: índice de `itens` por `excluidoEm` + `concluidoEm` desc; índices de grupo de coleção para `membros.uid` e `convites.email`.
+- [ ] **Step 6:** incluir `test:regras` no CI. Commit `feat: regras de segurança`.
+
+### Task 6: Gravar offline sem perder nada
+
+**O que é:** as funções que gravam item e baixa, e a lista de "alterações pendentes". O Firestore não informa quantas alterações faltam enviar nem avisa de uma recusa depois que o app foi fechado; por isso guardamos esse controle.
+
+**Files:**
+- Create: `src/dados/pendentes.ts`, `src/dados/itens.ts`
+- Modify: `src/dados/sessao.ts`, `src/App.tsx`
+- Test: `src/dados/pendentes.test.ts`, `tests/regras/gravar.test.ts`
+
+**Interfaces:**
+- Consumes: `db`; `tipos.ts`; `situacao`
+- Produces:
+  - `enviar(op: { caminho: string; descricao: string }, gravar: () => Promise<void>): void`
+  - `usePendentes(): number`; `aoRecusar(fn: (ops: Operacao[]) => void): () => void`; `conferirAntigas(): Promise<Operacao[]>`
+  - `type Ref = { empresaId: string; listaId: string }`
+  - `criarItem(ref: Ref, dados: Pick<Item,'valores'|'pedida'|'unidade'|'dataPedido'>): string`
+  - `darBaixa(ref: Ref, item: Item, milesimos: number): void`; `baixarTudo(ref: Ref, item: Item): void`
+  - `desfazerBaixa(ref: Ref, item: Item, baixa: Historico): void`; `restaurar(ref: Ref, item: Item): void`
+  - `editarItem(ref: Ref, item: Item, mudancas: Partial<Pick<Item,'valores'|'pedida'|'unidade'|'dataPedido'>>): void`; `somarPedido(ref: Ref, item: Item, delta: number): void`
+  - `excluirItem(ref: Ref, item: Item): void`; `recuperarItem(ref: Ref, item: Item): void`
+  - `sair(): Promise<'saiu' | 'ha-pendentes'>`; `sairMesmoAssim(): Promise<void>`
+
+- [ ] **Step 1: testes que falham de `pendentes`.** Gravação aberta conta 1; ao resolver, 0; ao falhar, 0 e `aoRecusar` recebe a operação; duas abas somam (uma chave de `localStorage` por operação); `conferirAntigas` espera `waitForPendingWrites` e devolve só as operações cujo `caminho` não existe no servidor.
+- [ ] **Step 2: testes que falham de `gravar`, no emulador com as regras reais.** Cada função da lista é aceita; `criarItem` sem data usa a de hoje no aparelho; `baixarTudo` grava o restante; `editarItem` guarda `{campo: {de, para}}` em `mudancas`; `somarPedido` usa `increment`, então dois `+1` offline somam 2; **permissão retirada durante o offline: a baixa é recusada, `baixada` volta ao valor do servidor e `aoRecusar` dispara**.
+- [ ] **Step 3:** implementar. Um único `gravarComHistorico` interno monta o lote; as funções públicas só escolhem tipo, quantidade e campos. `descricao` é o texto que a pessoa lerá, como "Baixa de 2 em Morango".
+- [ ] **Step 4:** no início do app, chamar `conferirAntigas()` e `navigator.storage.persist()` (pede ao navegador para não apagar os dados quando faltar espaço). Recusas aparecem em aviso que só some com toque: "1 alteração não foi aceita: Baixa de 2 em Morango".
+- [ ] **Step 5:** `sair()` devolve `'ha-pendentes'` sem sair quando o contador é maior que 0. Sair de fato executa `signOut`, `terminate(db)`, `clearIndexedDbPersistence(db)` e recarrega. Teste e2e: Ana sai, Bia entra no mesmo aparelho, fica offline e não vê dados de Ana.
+- [ ] **Step 6:** PASS. Commit `feat: gravação offline com pendências`.
+
+### Task 7: Servidor e direção visual
+
+**O que é:** duas partes que destravam as telas. No servidor, o código que espalha acessos e marca datas de conclusão. No visual, uma tela de exemplo para você aprovar.
+
+**Files:**
+- Create: `servidor/package.json`, `servidor/src/acessos.ts`, `servidor/src/conclusao.ts`, `servidor/src/index.ts`, `src/ui/{Botao,Folha,Aviso,Foto}.tsx`, `src/telas/lista/Exemplo.tsx`
+- Modify: `src/ui/tokens.css`, `package.json`, `.github/workflows/ci.yml`
+- Test: `tests/functions/acessos.test.ts`, `tests/functions/conclusao.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `recalcularLista(db: Firestore, empresaId: string, listaId: string): Promise<void>`
+  - `aplicarConvite(db: Firestore, empresaId: string, uid: string, email: string): Promise<void>`
+  - `limparMembro(db: Firestore, empresaId: string, uid: string): Promise<void>`
+  - `recalcularConclusao(db: Firestore, ref: { empresaId: string; listaId: string; itemId: string }, agora: Date): Promise<void>`
+  - Gatilhos `aoMudarAcesso` (espaços, listas e membros: três exportações sobre `acessos.ts`) e `aoMudarItem`; Node 24, `southamerica-east1`, `maxInstances: 5`
+  - `<Folha aberta titulo aoFechar>`, `<Aviso texto acao?>`, `<Foto membro>`
+
+- [ ] **Step 1: testes que falham de acessos.** Espaço liberado para Bia: todas as listas dele ganham `papeisEspaco.bia` e `leitores` com Bia; lista nova no espaço, também; retirar desfaz, mas preserva acesso direto; Pedido que referencia Produtos: leitores do Pedido entram em `leitoresRef` de Produtos, e saem quando a referência é removida; **referência só vale se `estruturaPor` é organizador ou já lê a lista de destino**; `duplicadaDe` copia `papeis` só se `criadoPor` tinha acesso à origem; convite aceito aplica papéis e é apagado; membro removido some de tudo.
+- [ ] **Step 2: testes que falham de conclusão.** `baixada >= pedida` grava `concluidoEm` = o menor entre `ultimo.em` e `agora`; restaurar ou aumentar `pedida` volta a nulo; último item aberto concluído grava `lista.concluidaEm`; restaurar apaga; lista vazia ou só com excluídos não conclui; rodar duas vezes não grava de novo.
+- [ ] **Step 3:** implementar em transação, sempre relendo o documento atual (eventos podem chegar repetidos e fora de ordem) e gravando só se algo mudou, para o gatilho não se chamar sem fim. Rodar `npm run test:functions`: PASS.
+- [ ] **Step 4:** montar `Exemplo.tsx` com dados falsos do desenho (Picolé, Tradicionais, Skimos), claro e escuro, em 360×740. Direção: fundo neutro, uma cor de destaque, número grande e alinhado à direita, cabeçalho de grupo fixo ao rolar, animação só ao recolher e com `prefers-reduced-motion` respeitado.
+- [ ] **Step 5: aprovação do dono** sobre as imagens. As telas seguintes usam estes componentes.
+- [ ] **Step 6:** incluir `test:functions` no CI e `,functions` no trabalho `publicar`; commit `feat: functions de acesso e conclusão, base visual`.
+
+---
+
+## Bloco C. Telas
+
+### Task 8: Empresa e pessoas
+
+**O que é:** criar a empresa, convidar por e-mail Google e ver quem faz parte.
+
+**Files:**
+- Create: `src/dados/empresa.ts`, `src/telas/inicio/CriarEmpresa.tsx`, `src/telas/inicio/AceitarConvite.tsx`, `src/telas/pessoas/Pessoas.tsx`
+- Modify: `src/App.tsx`
+- Test: `tests/e2e/empresa.spec.ts`
+
+**Interfaces:**
+- Consumes: `useSessao`, `enviar`
+- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
+
+- [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê "Ana convidou você para Sorvetes Teste", aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma.
+- [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
+- [ ] **Step 3:** PASS. Commit `feat: empresa e convites`.
+
+### Task 9: Espaços e criação de listas
+
+**O que é:** a tela inicial, com espaços e listas, e o editor de campos. Criar uma lista pronta leva um toque no modelo e a confirmação do nome.
+
+**Files:**
+- Create: `src/dados/listas.ts`, `src/telas/inicio/Inicio.tsx`, `src/telas/editor-lista/EditorLista.tsx`, `src/telas/editor-lista/NovaLista.tsx`
+- Test: `src/dados/listas.test.ts`, `tests/e2e/listas.spec.ts`
+
+**Interfaces:**
+- Consumes: `MODELOS`, `useEmpresa`, `enviar`
+- Produces: `useListas(): Lista[]`; `useEspacos(): Espaco[]`; `criarEspaco(nome: string): string`; `criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string`; `salvarEstrutura(lista: Lista, e: Pick<Lista,'campos'|'agrupamento'|'unidades'|'temQuantidade'>): void`; `arquivarLista(lista: Lista, valor: boolean): void`; `arquivarEspaco(espaco: Espaco, valor: boolean): void`
+
+- [ ] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
+- [ ] **Step 2:** implementar. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
+- [ ] **Step 3:** PASS. Commit `feat: espaços, listas e campos`.
+
+### Task 10: A tela da lista
+
+**O que é:** o coração do app: grupos que abrem e fecham, baixa com um toque, histórico e desfazer.
+
+**Files:**
+- Create: `src/telas/lista/{Lista,Grupo,LinhaItem,FolhaBaixa,FolhaHistorico,EditorItem,Concluidos,Excluidos}.tsx`, `src/dados/useItens.ts`
+- Test: `src/telas/lista/LinhaItem.test.tsx`, `tests/e2e/lista.spec.ts`
+
+**Interfaces:**
+- Consumes: funções de `itens.ts`, `agrupar`, `situacao`, `podeDesfazer`, `papelNaLista`
+- Produces: `useItens(ref: Ref): { abertos: Item[]; concluidos: Item[]; haMais: boolean; excluidos: Item[]; refs: Map<string, Map<string, Item>> }`
+
+- [ ] **Step 1: testes que falham de `LinhaItem`.** Pedido 6 e baixado 2 mostra "4" e "de 6"; excedente mostra "+2 a mais"; a foto é a de `ultimo.uid` e o toque nela abre o histórico; papel `baixa` não vê `[−] [+]`; `leitor` não vê botão de baixa; lista sem quantidade mostra só a caixa de marcar; `[−]` desligado quando o pedido é 1 ou menos.
+- [ ] **Step 2: teste que falha no navegador.** Pedido de 6 Morango; baixa parcial de 2; "Concluir" leva a Concluídos com o aviso "Morango concluído · Desfazer"; desfazer traz de volta com 4; restaurar pela seção Concluídos zera e mantém o histórico; excluir mostra "Desfazer" e o item fica em Excluídos; Ana e Bia offline dão baixa de 1 e 3, reconectam e as duas veem 4 baixados.
+- [ ] **Step 3:** implementar `useItens` com duas escutas: abertos (`excluidoEm == null`, `concluidoEm == null`) e concluídos (`concluidoEm > Timestamp(0)`, decrescente, 50 por vez). Juntar por `id` e separar por `situacao(item).concluido`: offline, o servidor ainda não gravou `concluidoEm`. O cabeçalho mostra "Concluídos (50+)" quando `haMais`. Excluídos só são buscados ao abrir a seção.
+- [ ] **Step 4:** `[−] [+]` acumulam toques por 800 ms e gravam uma vez, com gravação imediata em `visibilitychange`; sem isso, cinco toques criariam cinco registros. Grupos abertos ficam lembrados por lista no aparelho.
+- [ ] **Step 5:** histórico por item, do mais novo ao mais antigo, com foto, nome, quantidade e hora. Texto por tipo: "Ana deu baixa de 2", "Bia desfez a baixa de 2", "Ana mudou Entrega de 10/01 para 12/01".
+- [ ] **Step 6:** medir com 500 itens e CPU 4× mais lenta no Playwright: abrir a lista já em cache em menos de 1,5 s. Se passar, montar só os grupos abertos.
+- [ ] **Step 7:** PASS. Commit `feat: tela da lista`.
+
+### Task 11: Compartilhar, duplicar e arquivar
+
+**O que é:** escolher quem acessa cada lista ou espaço e abrir o pedido da semana a partir do anterior.
+
+**Files:**
+- Create: `src/telas/lista/Compartilhar.tsx`, `src/telas/inicio/CompartilharEspaco.tsx`, `src/telas/inicio/Arquivadas.tsx`
+- Modify: `src/dados/listas.ts`, `src/dados/itens.ts`
+- Test: `tests/regras/duplicar.test.ts`, `tests/e2e/compartilhar.spec.ts`
+
+**Interfaces:**
+- Produces: `definirPapel(lista: Lista, uid: string, papel: Papel | null): void`; `definirPapelEspaco(espaco: Espaco, uid: string, papel: Papel | null): void`; `definirCriador(espaco: Espaco, uid: string, pode: boolean): void`; `duplicarLista(lista: Lista, nome: string, itens: Item[] | null): string`
+
+- [ ] **Step 1: testes que falham.** `definirPapel(…, null)` tira a pessoa de `papeis` **e** de `leitores` na mesma gravação, para valer na hora; Bia com a lista aberta perde o acesso e vê "Você não tem mais acesso a esta lista", sem os itens; Loja A, em `criadores`, cria lista no espaço liberado e não em outro.
+- [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; 20 itens viram 3 lotes de no máximo 8.
+- [ ] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
+- [ ] **Step 4:** PASS. Commit `feat: compartilhamento, duplicar e arquivar`.
+
+---
+
+## Bloco D. Avisos e estreia
+
+### Task 12: Avisos no celular
+
+**O que é:** a notificação que chega com o app fechado quando alguém adiciona item ou dá baixa.
+
+**Files:**
+- Create: `servidor/src/avisos.ts`, `src/dados/avisos.ts`, `src/telas/lista/BotaoAvisos.tsx`
+- Modify: `src/sw.ts`, `servidor/src/index.ts`
+- Test: `tests/functions/avisos.test.ts`, `src/dados/avisos.test.ts`
+
+**Interfaces:**
+- Produces: `destinatarios(lista: Lista, membros: Membro[], autor: string): string[]`; `montarAviso(h: Historico, item: Item, lista: Lista, autor: Membro, nomeItem: string): { titulo: string; corpo: string }`; gatilho `aoCriarHistorico`; `ligarAvisos(): Promise<'ligado'|'negado'|'sem-suporte'>`; `definirAviso(listaId: string, valor: boolean): void`
+
+- [ ] **Step 1: testes que falham.** `destinatarios`: exclui o autor; inclui `leitores` sem preferência; respeita `avisos[listaId] === false`; inclui organizador fora de `leitores` só com `true`. Só `criacao` e `baixa` geram aviso; `silencioso` não gera. Texto: título "Pedido · Loja A", corpo "Ana deu baixa de 2 em Morango".
+- [ ] **Step 2:** implementar o envio com `sendEachForMulticast({ fids, data })`, até 500 por chamada, apagando o aparelho em `messaging/installation-id-not-registered`. No cliente, `register(messaging, { vapidKey, serviceWorkerRegistration })` e `onRegistered`, que grava em `aparelhos/{fid}`. **Não usar `getToken`: está obsoleto** ([fonte](https://firebase.google.com/docs/cloud-messaging/web/get-started)). O módulo de mensagens carrega só ao ligar avisos.
+- [ ] **Step 3:** no `sw.ts`, registrar `notificationclick` **antes** de importar o Firebase (senão ele toma o clique) e, em `onBackgroundMessage`, mostrar com `tag: listaId`. Já havendo aviso da mesma lista, trocar por "3 novidades em Pedido · Loja A": um pedido de 30 itens não vira 30 notificações.
+- [ ] **Step 4:** pedir permissão só ao tocar em "Receber avisos", nunca ao abrir o app: se a pessoa nega uma vez, só reverte nas configurações do Android. Ao sair da conta, apagar o `aparelho`.
+- [ ] **Step 5: conferência no Android, feita pelo dono:** app fechado, outra conta dá baixa, o aviso chega e o toque abre a lista.
+- [ ] **Step 6:** PASS. Commit `feat: avisos`.
+
+### Task 13: Ensaio geral e domínio
+
+**O que é:** o roteiro de um dia real, do pedido à conclusão, e a troca para o endereço definitivo.
+
+**Files:**
+- Create: `tests/e2e/dia-real.spec.ts`, `docs/guias/ensaio.md`, `docs/guias/dominio.md`, `docs/guias/primeiros-passos.md`
+
+- [ ] **Step 1: teste `dia-real`.** Organizador cria Produtos e "Pedido · Loja A" que o referencia; libera Loja A como Editor e Fábrica como "Só dá baixa"; Loja A pede 3 sabores offline e reconecta; Fábrica baixa um parcial e um com excedente; renomear o sabor em Produtos aparece no pedido; concluir tudo data a lista; duplicar abre o pedido seguinte. Um quarto membro não vê nada disso.
+- [ ] **Step 2:** acessibilidade: `@axe-core/playwright` sem falhas sérias em início, lista e compartilhar; lista utilizável só com teclado.
+- [ ] **Step 3: no projeto real**, com empresa de teste: duplicar lista com 20 itens (confirma o limite de consultas por lote que o emulador não cobra) e uma escrita de cada tipo de histórico.
+- [ ] **Step 4:** depois de um dia de uso, comparar leituras e gravações no console com as cotas gratuitas: 50 mil leituras e 20 mil gravações por dia. Anotar no `ensaio.md`.
+- [ ] **Step 5:** domínio: comprar, ligar ao Pages, incluir nos domínios autorizados do Auth. Quem instalou pelo `pages.dev` precisa instalar de novo e entrar outra vez: fazer isto **antes** de distribuir à equipe. Conferir antes que ninguém tem alterações pendentes no endereço antigo.
+- [ ] **Step 6: ensaio do dono** com 3 celulares, seguindo `ensaio.md`, incluindo modo avião. Commit `docs: guias de estreia`.
+
+---
+
+## Cobertura do desenho
+
+| Seção do desenho | Tarefas |
+|---|---|
+| 4.1 Listas, agrupamento, referência, modelos | 4, 9, 10 |
+| 4.2 Quantidade, baixa, estorno, excedente, histórico | 4, 5, 6, 10 |
+| 4.3 Datas | 6, 7 |
+| 4.4 Pessoas e permissões | 5, 7, 8, 11 |
+| 4.5 Duplicar, arquivar, criar no espaço | 9, 11 |
+| 4.6 Avisos | 12 |
+| 4.7 Offline | 1, 2, 3, 6, 10 |
+| Anti-objetivos | Tela vazia: 9. Apagar sem volta: 5, 10. Número errado: 5, 6. Ver lista indevida: 5, 11. |
+
+## O que ainda não foi verificado
+
+- Login por janela dentro do PWA instalado no Android (Tarefa 3).
+- Aviso com o app fechado no aparelho do dono (Tarefa 12).
+- Preço do Firestore em São Paulo acima da cota: a [página de preços](https://cloud.google.com/firestore/pricing) que consegui ler mostra a tabela de Iowa. Conferir no console ao criar o projeto.
+- O que o Android faz com os dados locais quando falta espaço. `storage.persist()` reduz o risco, sem garantia.
+- Domínio e marca "SmartList".
