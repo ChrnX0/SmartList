@@ -79,6 +79,7 @@ test('a versão de produção não leva o atalho de teste e, sem configuração,
       },
     });
     expect(temJs(pasta, 'entrarComo')).toBe(false);
+    expect(temJs(pasta, 'bancada')).toBe(false);
     expect(temJs(pasta, 'demo-smartlist')).toBe(false);
     expect(temJs(pasta, '127.0.0.1:9099')).toBe(false);
 
