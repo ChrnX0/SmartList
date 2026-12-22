@@ -397,7 +397,8 @@ describe('cópia de lista com referência que não vale', () => {
     await semAcesso(e, 'x', 'neta');
   });
 
-  test('bloqueio descoberto depois chega às cópias, mesmo com falha no meio', async () => {
+  // A segunda transação é a da cópia; a terceira, a da cópia da cópia.
+  for (const n of [2, 3]) test(`bloqueio descoberto depois chega às cópias, mesmo com falha na transação ${n}`, async () => {
     const e = await novaEmpresa(db);
     await e.gravar('listas/secreta', lista());
     const versao = doCaio([campoRef('secreta')]);
@@ -405,9 +406,10 @@ describe('cópia de lista com referência que não vale', () => {
     await e.gravar('listas/copia', copiaDe('x'));
     await e.gravar('listas/neta', copiaDe('copia'));
     await recalcular(e, 'x', 'copia', 'neta');
-    await expect(recalcularLista(comFalha(db, 2), e.id, 'x', versao)).rejects.toThrow();
+    await expect(recalcularLista(comFalha(db, n), e.id, 'x', versao)).rejects.toThrow();
     await recalcularLista(db, e.id, 'x', versao);
     await semAcesso(e, 'x', 'copia', 'neta');
+    for (const l of ['x', 'copia']) expect((await e.ler(`listas/${l}/servidor/referencias`)).repassar).toBeNull();
   });
 
   test('referência suspensa na original nasce suspensa na cópia, e depende da mesma pessoa', async () => {
@@ -442,6 +444,82 @@ describe('cópia de lista com referência que não vale', () => {
     expect((await e.ler('listas/secreta')).leitoresRef).toEqual(['ana']);
     for (const l of ['f1', 'f2', 'f3', 'f4', 'f5']) expect(await e.ler(`listas/${l}`)).toMatchObject({ papeis: { caio: 'editor' }, leitores: ['caio'], referencias: [], campos: [{ removido: true }] });
   }, 30_000);
+});
+
+describe('cópias: teto, corrente e dono da referência', () => {
+  const de = (uid: string, mais = {}) => lista({ papeis: { [uid]: 'editor' }, leitores: [uid], criadoPor: uid, estruturaPor: uid, campos: [campoRef('produtos')], ...mais });
+
+  test('cópia com referências demais não apaga a conta de quem lê o destino', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' } }));
+    await e.gravar('listas/pedido', lista({ papeis: { ana: 'editor', bia: 'editor' }, campos: [campoRef('produtos')] }));
+    await e.gravar('listas/x', de('caio'));
+    await recalcular(e, 'produtos', 'pedido', 'x');
+    const conta = await e.ler('listas/produtos/servidor/leitoresRef');
+    expect(conta.contagem).toEqual({ ana: 1, bia: 1, caio: 1 });
+    const lixo = Array.from({ length: 20 }, (_, i) => campoRef(`nada${i}`, `lixo${i}`));
+    await e.gravar('listas/c', de('caio', { duplicadaDe: 'x', campos: [...lixo, campoRef('produtos')] }));
+    await recalcular(e, 'c');
+    expect(await e.ler('listas/produtos/servidor/leitoresRef')).toEqual(conta);
+    await e.mudar('listas/pedido', { papeis: { ana: 'editor' } });
+    await recalcular(e, 'pedido');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana', 'caio']);
+  });
+
+  test('mudar o espaço de uma corrente de cópias custa em proporção ao tamanho dela', async () => {
+    const custo = async (tamanho: number) => {
+      const e = await novaEmpresa(db);
+      await e.gravar('listas/produtos', lista({ espacoId: 's2', papeis: { caio: 'leitor' } }));
+      for (let i = 0; i < tamanho; i++) {
+        await e.gravar(`listas/p${i}`, de('caio', { duplicadaDe: i > 0 ? `p${i - 1}` : null }));
+        await recalcular(e, `p${i}`);
+      }
+      await e.mudar('espacos/s1', { papeis: { bia: 'leitor' } });
+      let idas = 0;
+      const contado = new Proxy(db, { get(alvo, nome) {
+        if (['runTransaction', 'getAll', 'collection', 'doc'].includes(String(nome))) idas++;
+        const v = Reflect.get(alvo, nome, alvo) as unknown;
+        return typeof v === 'function' ? v.bind(alvo) : v;
+      } });
+      await recalcularEspaco(contado, e.id, 's1');
+      expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['bia', 'caio']);
+      return idas;
+    };
+    const [c5, c10, c20] = [await custo(5), await custo(10), await custo(20)];
+    expect(c20 - c10).toBeLessThanOrEqual((c10 - c5) * 2);
+  }, 60_000);
+
+  // Bia assinou em X; Caio, que também lê Produtos, duplicou; Olga editou a cópia antes de o servidor olhar.
+  for (const ordem of ['a edição da Olga primeiro', 'a criação do Caio primeiro']) {
+    test(`a referência da cópia é de quem criou a cópia: ${ordem}`, async () => {
+      const e = await novaEmpresa(db);
+      await e.gravar('listas/produtos', lista({ papeis: { bia: 'leitor', caio: 'leitor' } }));
+      await e.gravar('listas/x', de('bia'));
+      await recalcular(e, 'x');
+      const criacao = de('caio', { duplicadaDe: 'x' });
+      const editada = { ...criacao, estruturaPor: 'olga' };
+      await e.gravar('listas/c', editada);
+      // Cópia da cópia, feita pela Olga: depende da mesma pessoa que a cópia.
+      await e.gravar('listas/neta', lista({ papeis: { ana: 'leitor' }, duplicadaDe: 'c', campos: [campoRef('produtos')] }));
+      await recalcularLista(db, e.id, 'neta');
+      for (const versao of ordem.startsWith('a edição') ? [editada, criacao] : [criacao, editada]) await recalcularLista(db, e.id, 'c', versao);
+      expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana', 'bia', 'caio']);
+      await e.mudar('listas/produtos', { papeis: { bia: 'leitor' } });
+      await recalcular(e, 'produtos');
+      expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['bia']);
+      expect(await e.ler('listas/c')).toMatchObject({ referencias: [], campos: [campoRef('produtos')] });
+    });
+  }
+
+  test('organizadora que deixa de ser organizadora não passa a ser dona do que só editou', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ papeis: { bia: 'leitor' } }));
+    await e.gravar('listas/x', { ...de('bia'), estruturaPor: 'olga' });
+    await recalcularLista(db, e.id, 'x', de('bia'));
+    await e.mudar('membros/olga', { organizador: false });
+    await recalcular(e, 'x');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['bia']);
+  });
 });
 
 describe('sair, voltar e convite pendente', () => {

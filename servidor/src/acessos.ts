@@ -9,9 +9,11 @@
 //                 assinadoPor: as pessoas de quem esta lista depende, para achá-la a partir da pessoa
 //                 alvos e leitores: o que esta lista já somou na conta das listas de destino
 //                 papeisCopiados: a lista original já foi conferida, e a cópia de acesso já foi decidida
+//                 repassar: há novidade que as cópias desta lista ainda não herdaram; vazio quando já herdaram
 //   leitoresRef   contagem: por pessoa, quantas listas dela apontam para esta
 //                 assinantes e suspensos: por lista que aponta para esta, de quem a referência depende;
 //                 em `assinantes` ela vale, em `suspensos` espera a pessoa voltar a ler
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { FieldPath, type DocumentData, type DocumentSnapshot, type Firestore } from './banco.js';
 import { aponta, camposDe, idValido, leitoresDe, PAPEIS, papeisDe, textos, type Papel } from './conferir.js';
@@ -28,8 +30,8 @@ const MAXIMO_REFERENCIAS = 20;
  */
 interface Aprovada { campo: string; lista: string; por: string; organizador: boolean; assinaram: string[]; estado: 'vale' | 'suspensa' | 'indecisa' }
 
-/** O que uma lista passa para as cópias dela. */
-interface Heranca { bloqueados: string[]; aprovadas: Aprovada[] }
+/** `espera`: a lista original, que precisa ser conferida antes. `repassar`: marca de novidade a levar às cópias. */
+interface Resposta { espera?: string; repassar?: string | null }
 
 /** Entrada de alguém pelo convite: o acesso antigo dessa pessoa sai, e entra `papel`, se houver. */
 interface Entrada { uid: string; convite: string; papel?: Papel }
@@ -43,6 +45,7 @@ function leitor(db: Firestore, tx: FirebaseFirestore.Transaction) {
       if (faltam.length === 0) return;
       for (const d of await tx.getAll(...faltam.map((c) => db.doc(c)))) lidos.set(d.ref.path, d);
     },
+    lido: (caminho: string) => lidos.has(caminho),
     existe: (caminho: string) => lidos.get(caminho)?.exists === true,
     dados: (caminho: string): DocumentData => lidos.get(caminho)?.data() ?? {},
   };
@@ -61,7 +64,7 @@ function caminhoConvite(empresaId: string, membro: DocumentData): string[] {
  * Se a lista é cópia de outra que ainda não está em `vistas`, não grava nada e devolve o nome da original,
  * que precisa ser conferida antes.
  */
-async function recalcular(db: Firestore, empresaId: string, listaId: string, vistas: Set<string>, versao?: DocumentData): Promise<string | Heranca> {
+async function recalcular(db: Firestore, empresaId: string, listaId: string, vistas: Set<string>, versao?: DocumentData): Promise<Resposta> {
   const empresa = `empresas/${empresaId}`;
   const cLista = (l: string) => `${empresa}/listas/${l}`;
   const cRefs = (l: string) => `${cLista(l)}/servidor/referencias`;
@@ -69,18 +72,18 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
   const cEspaco = (v: unknown) => (idValido(v) ? [`${empresa}/espacos/${v}`] : []);
   const cMembro = (uid: string) => `${empresa}/membros/${uid}`;
 
-  return db.runTransaction<string | Heranca>(async (tx) => {
-    const { buscar, existe, dados } = leitor(db, tx);
+  return db.runTransaction<Resposta>(async (tx) => {
+    const { buscar, lido, existe, dados } = leitor(db, tx);
 
     // 1. A lista e o que o servidor guardou dela.
     await buscar([cLista(listaId), cRefs(listaId), cContagem(listaId)]);
     const existeLista = existe(cLista(listaId));
-    if (!existeLista && !existe(cRefs(listaId))) return { bloqueados: [], aprovadas: [] };
+    if (!existeLista && !existe(cRefs(listaId))) return {};
     const lista = dados(cLista(listaId));
     const guardado = dados(cRefs(listaId));
     // `duplicadaDe` vem do aparelho e pode ser mentira: dela só se herda restrição, nunca leitura.
     const original = idValido(lista.duplicadaDe) && lista.duplicadaDe !== listaId ? lista.duplicadaDe : null;
-    if (original && guardado.papeisCopiados !== true && !vistas.has(original)) return original;
+    if (original && guardado.papeisCopiados !== true && !vistas.has(original)) return { espera: original };
 
     // A versão do aviso também é conferida: se outra pessoa assinou por cima antes de o servidor olhar,
     // é nela que está o nome de quem pôs a referência.
@@ -149,20 +152,22 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
       const { id, listaRef } = campo;
       if (!idValido(assinante) || typeof id !== 'string' || id === '' || bloqueados.has(id) || !idValido(listaRef)) return null;
       let a = busca(aprovadas, id, listaRef);
+      const existeDestino = destinos.includes(listaRef) && existe(cLista(listaRef));
+      if (!a && !existeDestino) return null; // vale também para o que passa do teto
       const organizador = ehMembro(assinante) && ehOrganizador(assinante);
+      const semBase = !le(assinante, listaRef);
 
       // Na cópia feita pela organizadora, ou pela mesma pessoa, a referência depende de quem a pôs na original.
+      // Se quem criou a cópia não é organizador, a referência é dele e a original não muda isso.
       const herdada = busca(aprovadasDaOriginal, id, listaRef);
-      const semBase = !le(assinante, listaRef);
-      if (herdada && !herdada.organizador && (a ? a.organizador : organizador || (assinante === herdada.por && semBase))) {
-        const nova = { ...herdada, assinaram: [...new Set([herdada.por, ...(a?.assinaram ?? []), ...(organizador ? [assinante] : [])])] };
+      const ehDoCriador = a && !a.organizador && a.por === lista.criadoPor;
+      if (herdada && !herdada.organizador && (a ? !ehDoCriador && a.por !== herdada.por : organizador || (assinante === herdada.por && semBase))) {
+        const nova = { ...herdada, assinaram: [...(a?.assinaram ?? []), ...(organizador ? [assinante] : [])] };
         if (a) Object.assign(a, nova); else aprovadas.push(a = nova);
       }
 
-      if (!a?.assinaram.includes(assinante)) {
-        const existeDestino = destinos.includes(listaRef) && existe(cLista(listaRef));
+      if (a?.por !== assinante && !a?.assinaram.includes(assinante)) {
         const espera = semBase && ehMembro(assinante) && temConvite(assinante);
-        if (!a && !existeDestino) return null;
         if (existeDestino && semBase && !espera) return null;
         const nova: Aprovada = {
           campo: id, lista: listaRef, por: assinante, organizador, assinaram: [...(a?.assinaram ?? []), assinante], estado: espera ? 'indecisa' : 'vale',
@@ -170,7 +175,7 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
         if (!a) aprovadas.push(a = nova);
         // Só organizador muda os campos depois. Assinatura de outra pessoa é a da criação: a referência é dela,
         // mesmo que o aviso tenha chegado depois da edição da organizadora.
-        else if (existeDestino && !organizador && (a.organizador || espera)) Object.assign(a, nova);
+        else if (existeDestino && !organizador) Object.assign(a, nova);
         else if (!semBase) a.assinaram.push(assinante);
       }
       const estado = a && situacao(a);
@@ -205,10 +210,19 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
       return c; // suspensa ou indecisa: o campo fica como está, mas não entra em `referencias`
     }) : lista.campos;
 
+    // Bloqueio novo, ou referência que passou a depender de uma pessoa: as cópias, se houver, precisam saber.
+    const ficam = aprovadas.filter((a) => !bloqueados.has(a.campo));
+    const antigas = aprovadasDe(guardado.aprovadas);
+    const novidade = bloqueados.size > textos(guardado.bloqueados).length
+      || ficam.some((a) => !a.organizador && busca(antigas, a.campo, a.lista)?.por !== a.por);
+    const temCopia = async () => !(await tx.get(db.collection(`${empresa}/listas`).where('duplicadaDe', '==', listaId).limit(1))).empty;
+    const repassar: string | null = novidade && await temCopia() ? randomUUID() : guardado.repassar ?? null;
+
     // ---------- Gravar só o que mudou ----------
     const alvos = [...referencias].filter((l) => l !== listaId).sort();
     const dependeDe = [...dependencias.assinantes, ...dependencias.suspensos];
     for (const alvo of new Set([...destinosAntes, ...alvos, ...dependeDe.map(([l]) => l)])) {
+      if (!lido(cContagem(alvo))) throw new Error('Conta de leitores não lida'); // gravar por cima apagaria a dos outros
       const conta = dados(cContagem(alvo));
       const contagem: Record<string, number> = { ...conta.contagem };
       const somar = (uids: string[], n: number) => { for (const uid of uids) contagem[uid] = (contagem[uid] ?? 0) + n; };
@@ -228,22 +242,21 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
     }
 
     const guardar = {
-      bloqueados: [...bloqueados].sort(), aprovadas: aprovadas.filter((a) => !bloqueados.has(a.campo)), alvos,
+      bloqueados: [...bloqueados].sort(), aprovadas: ficam, alvos,
       assinadoPor: [...new Set(dependeDe.flatMap(([, uids]) => [...uids]))].sort().map((uid) => chaveAssinante(empresaId, uid)), leitores: alvos.length > 0 ? leitores : [],
-      papeisCopiados: guardado.papeisCopiados === true || origem !== null,
+      papeisCopiados: guardado.papeisCopiados === true || origem !== null, repassar,
     };
-    const vazio = { bloqueados: [], aprovadas: [], alvos: [], assinadoPor: [], leitores: [], papeisCopiados: false };
+    const vazio = { bloqueados: [], aprovadas: [], alvos: [], assinadoPor: [], leitores: [], papeisCopiados: false, repassar: null };
     if (!isDeepStrictEqual(guardar, { ...vazio, ...guardado })) tx.set(db.doc(cRefs(listaId)), guardar);
 
-    const heranca: Heranca = { bloqueados: guardar.bloqueados, aprovadas: guardar.aprovadas };
-    if (!existeLista) return heranca;
+    if (!existeLista) return { repassar };
     const novo: DocumentData = {
       papeis: Object.fromEntries(papeis), papeisEspaco: Object.fromEntries(papeisEspaco), leitores,
       leitoresRef: Object.keys(dados(cContagem(listaId)).contagem ?? {}).sort(), referencias: [...referencias], campos,
     };
     const mudou = Object.fromEntries(Object.entries(novo).filter(([campo, valor]) => !isDeepStrictEqual(valor, lista[campo])));
     if (Object.keys(mudou).length > 0) tx.update(db.doc(cLista(listaId)), mudou);
-    return heranca;
+    return { repassar };
   });
 }
 
@@ -251,33 +264,32 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
  * Recalcula a lista, conferindo antes a original, se ela for cópia, e a original da original.
  * `vistas` guarda por onde já passou: com listas em círculo, para em vez de girar sem fim.
  */
-async function comOriginal(db: Firestore, empresaId: string, listaId: string, versao?: DocumentData, vistas = new Set<string>()): Promise<Heranca> {
+async function comOriginal(db: Firestore, empresaId: string, listaId: string, versao?: DocumentData, vistas = new Set<string>()): Promise<Resposta> {
   vistas.add(listaId);
   let resposta = await recalcular(db, empresaId, listaId, vistas, versao);
-  while (typeof resposta === 'string') {
-    await comOriginal(db, empresaId, resposta, undefined, vistas);
+  while (resposta.espera) {
+    await comOriginal(db, empresaId, resposta.espera, undefined, vistas);
     resposta = await recalcular(db, empresaId, listaId, vistas, versao);
   }
   return resposta;
 }
 
-/** Leva às cópias já conferidas o que se descobriu depois na original. Só recalcula as que ainda não herdaram. */
-async function repassarAsCopias(db: Firestore, empresaId: string, listaId: string, { bloqueados, aprovadas }: Heranca, vistas = new Set<string>()): Promise<void> {
-  vistas.add(listaId);
-  const dePessoas = aprovadas.filter((a) => !a.organizador);
-  if (bloqueados.length === 0 && dePessoas.length === 0) return;
+/**
+ * Recalcula a lista e, só se houver novidade, as cópias dela; cada cópia faz o mesmo com as suas.
+ * A marca sai no fim: se algo falhar antes, repetir recomeça daqui. `feitas` impede giro com listas em círculo.
+ */
+async function refazer(db: Firestore, empresaId: string, listaId: string, versao?: DocumentData, feitas = new Set<string>()): Promise<void> {
+  const { repassar } = await comOriginal(db, empresaId, listaId, versao);
+  if (!repassar || feitas.has(repassar)) return;
+  feitas.add(repassar);
   const listas = db.collection(`empresas/${empresaId}/listas`);
-  const copias = (await listas.where('duplicadaDe', '==', listaId).select().get()).docs.map((d) => d.id).filter((c) => !vistas.has(c));
-  if (copias.length === 0) return;
-  const guardados = await db.getAll(...copias.map((c) => listas.doc(`${c}/servidor/referencias`)));
-  await todos(copias.map((copia, i) => async () => {
-    const g = guardados[i]?.data();
-    if (!g) return; // ainda não conferida: o aviso dela mesma cuida
-    const falta = bloqueados.some((b) => !textos(g.bloqueados).includes(b))
-      || aprovadasDe(g.aprovadas).some((a) => a.organizador && dePessoas.some((o) => o.campo === a.campo && o.lista === a.lista));
-    const heranca = falta ? await comOriginal(db, empresaId, copia) : { bloqueados: textos(g.bloqueados), aprovadas: aprovadasDe(g.aprovadas) };
-    await repassarAsCopias(db, empresaId, copia, heranca, vistas);
-  }));
+  const copias = await listas.where('duplicadaDe', '==', listaId).select().get();
+  await todos(copias.docs.map((c) => () => refazer(db, empresaId, c.id, undefined, feitas)));
+  const guardado = listas.doc(`${listaId}/servidor/referencias`);
+  await db.runTransaction(async (tx) => {
+    // Marca diferente é novidade que chegou no meio: fica para quem a pôs.
+    if ((await tx.get(guardado)).get('repassar') === repassar) tx.update(guardado, { repassar: null });
+  });
 }
 
 /** Diz se cada pessoa lê cada lista por papel ou por ser organizadora. Nulo: não é mais membro. */
@@ -309,7 +321,7 @@ export async function conferirAssinantes(db: Firestore, empresaId: string, lista
     ...valem.filter(([, u]) => u.some((uid) => le(uid, listaId) === false)),
     ...esperam.filter(([, u]) => u.some((uid) => le(uid, listaId) === true)),
   ].map(([l]) => l);
-  await todos([...new Set(mudaram)].map((l) => () => comOriginal(db, empresaId, l)));
+  await todos([...new Set(mudaram)].map((l) => () => refazer(db, empresaId, l)));
 }
 
 /** Uma busca por este texto acha as listas que dependem da pessoa, sem misturar empresas. */
@@ -334,11 +346,8 @@ export async function conferirAssinadasPor(db: Firestore, empresaId: string, uid
  * mesmo que outra pessoa já tenha gravado por cima.
  */
 export async function recalcularLista(db: Firestore, empresaId: string, listaId: string, versao?: DocumentData): Promise<void> {
-  const heranca = await comOriginal(db, empresaId, listaId, versao);
-  await todos([
-    () => repassarAsCopias(db, empresaId, listaId, heranca),
-    () => conferirAssinantes(db, empresaId, listaId),
-  ]);
+  // Uma cópia com falha não pode atrasar a retirada de leitura nas listas que dependem desta.
+  await todos([() => refazer(db, empresaId, listaId, versao), () => conferirAssinantes(db, empresaId, listaId)]);
 }
 
 /** Troca o papel direto de quem entrou pelo convite, sem conferir referências: isso vem depois de todos os papéis. */

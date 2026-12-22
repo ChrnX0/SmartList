@@ -153,7 +153,7 @@ Página oficial: [Spend caps](https://firebase.google.com/docs/projects/billing/
 
 Se o serviço ainda não aparecer na lista, anote e volte aqui depois de publicar as funções (fim do passo 12).
 
-**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora. Depois de uma pausa, talvez seja preciso salvar de novo os acessos dos espaços.
+**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora. Depois de uma pausa, para cada acesso de espaço mudado nesse período, tire o acesso e dê de novo; se era para tirar, dê e tire outra vez. Salvar sem mudar nada não adianta.
 
 ## 9. Criar a chave dos avisos (Web Push)
 
