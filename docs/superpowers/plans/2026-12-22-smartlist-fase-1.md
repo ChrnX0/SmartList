@@ -417,6 +417,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 
 - [ ] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
 - [ ] **Step 2:** implementar. `MODELOS` é somente leitura: `criarLista` copia o modelo (`structuredClone`) para um tipo que pode ser alterado. Em espaço arquivado, a tela esconde "criar lista"; as regras aceitam, para não perder o que foi feito offline. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
+- [ ] **Step 2b, vindo da Tarefa 7:** uma referência fica suspensa quando quem a criou perde o acesso ao destino, e volta sozinha quando o acesso volta. Nesse caso a tela explica ("Sem acesso à lista Produtos"), em vez de mostrar "Sem nome". Referência apagada pelo servidor só volta como campo novo, com `id` novo.
 - [ ] **Step 3:** PASS. Commit `feat: espaços, listas e campos`.
 
 ### Task 10: A tela da lista
@@ -435,6 +436,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [ ] **Step 2: teste que falha no navegador.** Pedido de 6 Morango; baixa parcial de 2; "Concluir" leva a Concluídos com o aviso "Morango concluído · Desfazer"; desfazer traz de volta com 4; restaurar pela seção Concluídos zera e mantém o histórico; excluir mostra "Desfazer" e o item fica em Excluídos; mudar o pedido depois de uma baixa e tocar em Desfazer reverte só a baixa, e o pedido novo fica; dois toques rápidos no mesmo ponto concluem um item só, não o que subiu para debaixo do dedo; lista sem agrupamento não mostra cabeçalho de grupo vazio; lista sem itens explica como adicionar o primeiro; Ana e Bia offline dão baixa de 1 e 3, reconectam e as duas veem 4 baixados.
 - [ ] **Step 3:** implementar `useItens` com duas escutas: abertos (`excluidoEm == null`, `concluidoEm == null`) e concluídos (`concluidoEm > Timestamp(0)`, decrescente, 50 por vez). Juntar por `id` e separar por `situacao(item).concluido`: offline, o servidor ainda não gravou `concluidoEm`. O cabeçalho mostra "Concluídos (50+)" quando `haMais`. Excluídos só são buscados ao abrir a seção.
 - [ ] **Step 4:** o botão de baixar tudo desliga assim que é tocado, até a tela mostrar a baixa: dois toques rápidos gravariam o restante duas vezes. Isso não protege o item seguinte, que sobe para o mesmo lugar: por um instante depois de concluir, a lista ignora toques em outra baixa. Desfazer é um estorno da baixa (`desfazerBaixa`), nunca a volta do item inteiro ao que era. `[+]` desliga em `MAXIMO_MILESIMOS`. `[−] [+]` acumulam toques por 800 ms e gravam uma vez, com gravação imediata em `visibilitychange`; sem isso, cinco toques criariam cinco registros. Grupos abertos ficam lembrados por lista no aparelho.
+- [ ] **Step 4b, vindo da Tarefa 7:** montar a tela com as peças de `Exemplo.tsx` e `tokens.css` (visual em blocos, aprovado por enquanto). Passar `nomes` a `agrupar`. Manter o vão de 8 px entre `[+]` e a baixa, que ignora o toque pela posição do dedo, e os testes com letra larga: iPhone e Windows não têm a fonte Roboto. Conferir no aparelho o `[+]`, que avança 8 px sobre o número.
 - [ ] **Step 5:** histórico por item, do mais novo ao mais antigo, com foto, nome, quantidade e hora. Texto por tipo: "Ana deu baixa de 2", "Bia desfez a baixa de 2", "Ana mudou Entrega de 10/01 para 12/01".
 - [ ] **Step 6:** medir com 500 itens e CPU 4× mais lenta no Playwright: abrir a lista já em cache em menos de 1,5 s. Se passar, montar só os grupos abertos.
 - [ ] **Step 7:** PASS. Commit `feat: tela da lista`.
@@ -454,6 +456,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [ ] **Step 1: testes que falham.** `definirPapel(…, null)` tira a pessoa de `papeis` **e** de `leitores` na mesma gravação, para valer na hora; Bia com a lista aberta perde o acesso e vê "Você não tem mais acesso a esta lista", sem os itens; Loja A, em `criadores`, cria lista no espaço liberado e não em outro.
 - [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; a lista nova vai numa gravação própria, antes dos itens (no mesmo lote, as regras ainda não a enxergam); 20 itens viram 4 lotes de no máximo 5, porque cada item faz 4 consultas e o limite é 20 por lote.
 - [ ] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
+- [ ] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
 - [ ] **Step 4:** PASS. Commit `feat: compartilhamento, duplicar e arquivar`.
 
 ---
@@ -507,6 +510,22 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 | 4.6 Avisos | 12 |
 | 4.7 Offline | 1, 2, 3, 6, 10 |
 | Anti-objetivos | Tela vazia: 9. Apagar sem volta: 5, 10. Número errado: 5, 6. Ver lista indevida: 5, 11. |
+
+## Pendências das revisões
+
+Nenhuma impede as telas. As marcadas com **antes do uso real** entram na Tarefa 13; as outras, na revisão final.
+
+- **Antes do uso real:** rotina "refazer tudo" (espaços, listas, convites aceitos, membros sem dono). O Google repete um aviso perdido só por 24 horas; depois disso nada conserta o acesso.
+- **Antes do uso real:** no projeto de verdade, conferir os limites das regras (20 consultas e 1.000 expressões por lote) e o tempo de criação dos índices.
+- `servidor/src/acessos.ts`: a posse de uma referência só passa a quem assinou se `assinante === lista.criadoPor`; ao remover um membro, apagar os aparelhos primeiro.
+- `firestore.rules`: limite de 100 campos por lista.
+- `servidor/src/conclusao.ts`: data de conclusão depois de restaurar com relógio atrasado, e depois de desfazer e baixar em seguida.
+- Registro de erros do servidor: incluir `empresaId` e `listaId`, nunca nomes ou e-mails.
+- Guia das contas: o bloco do Cloud Shell termina em `PRONTO` ou `FALTOU`, conforme o resultado.
+- `src/dados/sessao.ts`: sem dono registrado e sem ninguém logado, limpar a cópia antes de aceitar pessoa nova; terminar a marca `saindo` antes de `'pronto'`.
+- `src/dados/pendentes.ts`: guardar os envios pendentes em IndexedDB. Hoje, se o navegador morrer logo depois da baixa e a permissão for retirada, a recusa não é avisada.
+- `BotaoSair`: conferir se um Enter rápido depois de fechar se perde, como acontecia na `Folha`.
+- Testes no Windows: `tests/e2e/entrar.spec.ts` e `tests/e2e/pendentes.spec.ts` usam comandos que só existem no Linux.
 
 ## O que ainda não foi verificado
 
