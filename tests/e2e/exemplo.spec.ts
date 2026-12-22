@@ -7,6 +7,29 @@ test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: falta/ });
 const folha = (page: Page) => page.getByRole('dialog', { name: 'Baixa de Chocolate' });
 
+/**
+ * Letras de largura conhecida, para o teste não depender das que a máquina tem. A Roboto só existe no Android:
+ * iPhone, Windows e o robô do GitHub usam outras. As duas partem de Liberation Sans ou Arial, que têm a mesma largura
+ * e estão em toda máquina de teste. A estreita mede como a Roboto; a larga, como a DejaVu ou a Verdana em negrito.
+ */
+const LETRAS = { estreita: 100, larga: 126 };
+type Letra = keyof typeof LETRAS | 'do aparelho';
+
+async function usarLetra(page: Page, letra: Letra) {
+  if (letra === 'do aparelho') return;
+  await page.addStyleTag({ content: `
+    @font-face { font-family: DeTeste; src: local('Liberation Sans'), local('Arial'); size-adjust: ${LETRAS[letra]}%; }
+    :root { --fonte: DeTeste; }` });
+  // Largura de um algarismo, em relação à altura da letra. Se a letra não carregar, o teste para aqui e diz por quê.
+  const largura = await page.evaluate(async () => {
+    await document.fonts.load('100px DeTeste');
+    const tela = document.createElement('canvas').getContext('2d')!;
+    tela.font = '100px DeTeste, monospace';
+    return tela.measureText('0').width / 100;
+  });
+  expect(largura, 'largura da letra de teste').toBeCloseTo((0.556 * LETRAS[letra]) / 100, 2);
+}
+
 /** O que está errado nas medidas: rolagem de lado, texto cortado ou alvo de toque pequeno. */
 const defeitos = (page: Page) => page.evaluate(() => {
   const lista: string[] = [];
@@ -54,6 +77,24 @@ test('a folha recebe o foco, fecha com Esc e devolve o foco', async ({ page }) =
   await expect(folha(page)).toBeHidden();
 });
 
+for (const jeito of ['Escape', 'Fechar']) {
+  test(`abrir de novo no instante em que o foco volta funciona: ${jeito}`, async ({ page }) => {
+    await page.goto('/exemplo');
+    await numero(page).click();
+    await expect(folha(page).getByRole('textbox')).toBeFocused();
+    // Quem aperta Enter muito rápido: o toque chega assim que o foco volta, antes de qualquer outra coisa.
+    await numero(page).evaluate((botao: HTMLElement) => botao.addEventListener('focus', () => botao.click(), { once: true }));
+    if (jeito === 'Escape') await page.keyboard.press('Escape');
+    else await folha(page).getByRole('button', { name: 'Fechar' }).click();
+    await expect(folha(page).getByRole('textbox')).toBeFocused();
+    // E continua aberta depois que o aviso de fechamento da primeira vez, que chega atrasado, já passou.
+    await page.evaluate(() => new Promise((pronto) => requestAnimationFrame(() => setTimeout(pronto))));
+    await expect(folha(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(folha(page)).toBeHidden();
+  });
+}
+
 test('tocar fora fecha a folha; tocar dentro ou arrastar para fora, não', async ({ page }) => {
   await page.goto('/exemplo');
   await numero(page).click();
@@ -92,10 +133,11 @@ test('a baixa parcial mostra o resultado antes de confirmar e recusa texto invá
   await expect(folha(page)).toContainText('Falta 1 de 6, caixa A');
 });
 
-test('em 360 e 320px, "1.250" fica na mesma linha do nome, como no desenho', async ({ page }) => {
+test('com letra da largura da Roboto, "1.250" fica na mesma linha do nome em 360 e 320px, como no desenho', async ({ page }) => {
   for (const largura of [360, 320]) {
     await page.setViewportSize({ width: largura, height: 740 });
     await page.goto('/exemplo');
+    await usarLetra(page, 'estreita');
     const linha = page.getByRole('listitem', { name: 'Coco queimado com castanha' });
     const nome = (await linha.getByRole('button', { name: /falta/ }).boundingBox())!;
     const pedido = (await linha.getByRole('group').boundingBox())!;
@@ -105,12 +147,26 @@ test('em 360 e 320px, "1.250" fica na mesma linha do nome, como no desenho', asy
   }
 });
 
-for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
-  test(`entre [+] e a baixa há 8px que não fazem nada: ${largura}px, letra de ${fonte}px`, async ({ page, context }) => {
+test('com letra larga em 320px, "1.250" desce inteiro para baixo do nome', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/exemplo');
+  await usarLetra(page, 'larga');
+  const linha = page.getByRole('listitem', { name: 'Coco queimado com castanha' });
+  const nome = (await linha.getByRole('button', { name: /falta/ }).boundingBox())!;
+  const pedido = (await linha.getByRole('group').boundingBox())!;
+  expect(pedido.y).toBeGreaterThanOrEqual(nome.y + nome.height - 0.5);
+  // Desceu para não encolher: o número continua com a letra de 16px.
+  expect(await linha.getByText('1.250', { exact: true }).evaluate((e) => getComputedStyle(e).fontSize)).toBe('16px');
+  expect(await defeitos(page)).toEqual([]);
+});
+
+for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
+  test(`entre [+] e a baixa há 8px que não fazem nada: letra ${letra}, ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
     await page.setViewportSize({ width: largura, height: 740 });
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
     await page.goto('/exemplo?numeros=grandes');
     await expect(numero(page)).toBeVisible();
+    await usarLetra(page, letra);
     const tela = () => page.locator('main').innerText();
     const antes = await tela();
     const linhas = await page.locator('[data-item]').all();
@@ -154,14 +210,15 @@ test('os cabeçalhos do grupo ficam no alto ao rolar', async ({ page }) => {
   expect(Math.abs(subtipo.y - (tipo.y + tipo.height))).toBeLessThanOrEqual(1);
 });
 
-for (const papel of ['editor', 'baixa']) for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
-  test(`nada cortado nem sobreposto: ${papel}, ${largura}px, letra de ${fonte}px`, async ({ page, context }) => {
+for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['editor', 'baixa']) for (const [largura, fonte] of [[360, 16], [320, 16], [360, 32], [320, 32]] as const) {
+  test(`nada cortado nem sobreposto: letra ${letra}, ${papel}, ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
     await page.setViewportSize({ width: largura, height: 740 });
     // Igual a mudar o tamanho da letra nas configurações do navegador.
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
     await page.goto(`/exemplo?papel=${papel}&numeros=grandes`);
     await expect(numero(page)).toBeVisible();
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${fonte}px`);
+    await usarLetra(page, letra);
     await page.getByRole('button', { name: /^Concluídos/ }).click();
     await expect(page.getByRole('listitem', { name: 'Maracujá' })).toBeVisible();
     expect(await defeitos(page)).toEqual([]);

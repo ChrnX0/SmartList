@@ -1,6 +1,6 @@
 // Tela de exemplo, com dados de mentira, para aprovar o visual. Só entra na versão do emulador (ver src/main.tsx).
 // As contas são as de verdade, de src/dominio. A Tarefa 10 parte destas peças para montar a tela real.
-import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type TouchEvent } from 'react';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { item, lista as listaFalsa, membro } from '../../dominio/exemplos';
 import { situacao, tituloItem } from '../../dominio/item';
@@ -150,6 +150,17 @@ function Anel({ item: i }: { item: Item }) {
   );
 }
 
+/**
+ * Entre o [+] e a baixa há um vão que não faz nada. Só deixar vazio não basta: o navegador do celular leva o toque
+ * até o botão mais perto. A posição do dedo continua a verdadeira, então é ela que diz se o toque foi no vão.
+ */
+function ignorarToqueNoVao(e: TouchEvent<HTMLElement>) {
+  const vao = e.currentTarget.querySelector('[data-vao]')!.getBoundingClientRect();
+  const x = e.changedTouches[0]!.clientX;
+  // Cancelar o fim do toque impede o clique que viria depois. No fim de uma rolagem não há o que cancelar.
+  if (x > vao.left && x < vao.right && e.cancelable) e.preventDefault();
+}
+
 /** Item em aberto. Tocar no nome abre a baixa de uma parte; o ✓ dá baixa de tudo. */
 function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; acoes: Acoes }) {
   const nome = titulo(i);
@@ -159,37 +170,34 @@ function LinhaAberta({ item: i, editor, acoes }: { item: Item; editor: boolean; 
   return (
     <li className={estilos.item} data-item={i.id} aria-label={nome}>
       <Quem item={i} />
-      <div className={estilos.corpo}>
-        <button type="button" data-foco className={`${estilos.nome} ${nome.length > 32 ? estilos.nomeLongo : ''}`} aria-label={`${nome}: ${faltaDe(i)}, ${i.unidade}. Dar baixa em parte`}
-          onClick={() => acoes.abrirBaixa(i)}>
-          {nome}
-          <small>{apoio(i)}</small>
+      <button type="button" data-foco className={`${estilos.nome} ${nome.length > 32 ? estilos.nomeLongo : ''}`} aria-label={`${nome}: ${faltaDe(i)}, ${i.unidade}. Dar baixa em parte`}
+        onClick={() => acoes.abrirBaixa(i)}>
+        {nome}
+        <small>{apoio(i)}</small>
+      </button>
+      <div className={estilos.controles} onTouchEnd={ignorarToqueNoVao}>
+        {editor ? (
+          <div role="group" aria-label={`Pedido de ${nome}`} className={estilos.pedido}>
+            {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco do teclado. */}
+            <button type="button" aria-label={`Diminuir o pedido de ${nome}`} aria-disabled={minimo}
+              onClick={() => { if (!minimo) acoes.pedir(i, i.pedida - 1000); }}>
+              <Icone nome="menos" className={estilos.sinal} />
+            </button>
+            <span className={estilos.quantidade} style={caber(pedida)}>{pedida}</span>
+            <button type="button" aria-label={`Aumentar o pedido de ${nome}`} onClick={() => acoes.pedir(i, i.pedida + 1000)}>
+              <Icone nome="mais" className={estilos.sinal} />
+            </button>
+          </div>
+        ) : (
+          // O leitor de tela já ouve a quantidade no botão do nome.
+          <span aria-hidden="true" className={`${estilos.quantidade} ${estilos.soLeitura}`} style={caber(pedida)}>{pedida}</span>
+        )}
+        <span data-vao className={estilos.vao} />
+        <button type="button" className={estilos.baixa} aria-label={`Baixa de tudo: ${nome}, ${mostrarQuantidade(restante)} ${i.unidade}`}
+          onClick={() => acoes.baixar(i, restante)}>
+          <Anel item={i} />
+          <Icone nome="check" className={estilos.check} />
         </button>
-        <div className={estilos.controles}>
-          {editor ? (
-            <div role="group" aria-label={`Pedido de ${nome}`} className={estilos.pedido}>
-              {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco do teclado. */}
-              <button type="button" aria-label={`Diminuir o pedido de ${nome}`} aria-disabled={minimo}
-                onClick={() => { if (!minimo) acoes.pedir(i, i.pedida - 1000); }}>
-                <Icone nome="menos" className={estilos.sinal} />
-              </button>
-              <span className={estilos.quantidade} style={caber(pedida)}>{pedida}</span>
-              <button type="button" aria-label={`Aumentar o pedido de ${nome}`} onClick={() => acoes.pedir(i, i.pedida + 1000)}>
-                <Icone nome="mais" className={estilos.sinal} />
-              </button>
-            </div>
-          ) : (
-            // O leitor de tela já ouve a quantidade no botão do nome.
-            <span aria-hidden="true" className={`${estilos.quantidade} ${estilos.soLeitura}`} style={caber(pedida)}>{pedida}</span>
-          )}
-          {/* O navegador do celular leva um toque no vazio até o botão mais perto. Este vão recebe o toque e não faz nada. */}
-          <span aria-hidden="true" className={estilos.vao} onClick={() => {}} />
-          <button type="button" className={estilos.baixa} aria-label={`Baixa de tudo: ${nome}, ${mostrarQuantidade(restante)} ${i.unidade}`}
-            onClick={() => acoes.baixar(i, restante)}>
-            <Anel item={i} />
-            <Icone nome="check" className={estilos.check} />
-          </button>
-        </div>
       </div>
     </li>
   );
@@ -201,14 +209,12 @@ function LinhaConcluida({ item: i, acoes }: { item: Item; acoes: Acoes }) {
   return (
     <li className={estilos.item} aria-label={nome}>
       <Quem item={i} />
-      <div className={estilos.corpo}>
-        <span className={estilos.nome}>
-          {nome}
-          <small>{mostrarQuantidade(i.baixada)} de {mostrarQuantidade(i.pedida)}, {i.unidade}</small>
-          {excedente > 0 && <small><strong>+{mostrarQuantidade(excedente)} a mais</strong></small>}
-        </span>
-        <Botao className={estilos.restaurar} aria-label={`Restaurar ${nome}`} onClick={() => acoes.restaurar(i)}>Restaurar</Botao>
-      </div>
+      <span className={estilos.nome}>
+        {nome}
+        <small>{mostrarQuantidade(i.baixada)} de {mostrarQuantidade(i.pedida)}, {i.unidade}</small>
+        {excedente > 0 && <small><strong>+{mostrarQuantidade(excedente)} a mais</strong></small>}
+      </span>
+      <Botao className={estilos.restaurar} aria-label={`Restaurar ${nome}`} onClick={() => acoes.restaurar(i)}>Restaurar</Botao>
     </li>
   );
 }

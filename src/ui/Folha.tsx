@@ -28,18 +28,21 @@ export function Folha({ aberta, titulo, aoFechar, children }: Props) {
       ref={janela}
       className={estilos.folha}
       aria-labelledby={idTitulo}
-      // Se quem usa já fechou, o evento chega atrasado e não há o que avisar.
-      onClose={() => { if (aberta) aoFechar(); }}
+      // Esc e "voltar": avisa antes de o navegador fechar. O foco volta ao botão no fechamento, e o `close` só chega
+      // depois; quem apertasse Enter nesse meio tempo pediria para abrir uma folha que o app julgava ainda aberta.
+      onCancel={aoFechar}
+      // Rede de segurança, se algo fechar a janela por outro caminho. Se ela já reabriu, o evento é da vez anterior.
+      onClose={() => { if (aberta && !janela.current!.open) aoFechar(); }}
       // O miolo cobre a janela toda, então um toque na própria `dialog` foi no fundo escuro.
       // O toque precisa começar lá: arrastar para fora ao selecionar o texto não fecha.
       onPointerDown={(e) => { comecouFora.current = e.target === e.currentTarget; }}
-      onClick={(e) => { if (comecouFora.current && e.target === e.currentTarget) janela.current!.close(); }}
+      onClick={(e) => { if (comecouFora.current && e.target === e.currentTarget) aoFechar(); }}
     >
       {aberta && (
         <div className={estilos.conteudo}>
           <div className={estilos.topo}>
             <h2 id={idTitulo}>{titulo}</h2>
-            <Botao onClick={() => janela.current!.close()}>Fechar</Botao>
+            <Botao onClick={aoFechar}>Fechar</Botao>
           </div>
           {children}
         </div>

@@ -114,6 +114,12 @@
   outline-offset: -3px;
 }
 
+.tipo span,
+.subtipo span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .tipo small,
 .subtipo small {
   margin-inline-start: var(--espaco-minimo);
@@ -174,6 +180,7 @@
 .item {
   --recuo: max(50px, 1.625rem + 12px); /* onde o nome começa; a linha que separa os itens também */
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   min-height: var(--altura-linha);
   box-sizing: border-box;
@@ -221,17 +228,13 @@ button.nome {
   border-radius: var(--raio);
 }
 
-/* O nome e os botões ficam lado a lado enquanto a maior palavra do nome couber; senão, os botões descem. */
-.corpo {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
+/*
+  O nome e os botões ficam lado a lado enquanto a maior palavra do nome couber; senão, os botões descem
+  e ganham a largura toda do bloco. O navegador mede com a letra do aparelho, seja ela qual for.
+*/
 .nome {
   flex: 1 1 min-content;
+  max-width: calc(100% - var(--recuo) + 2px); /* nunca desce sozinho para baixo da foto */
   min-width: 0;
   min-height: var(--toque-minimo);
   text-align: start;
@@ -253,8 +256,9 @@ button.nome {
 
 /* Com o texto numa linha só (item concluído), fica no meio da altura, como nos botões. */
 span.nome {
-  display: grid;
-  align-content: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .nome strong {
@@ -280,6 +284,7 @@ span.nome {
   isolation: isolate;
   display: flex;
   align-items: center;
+  min-width: 0;
   margin-inline-start: 2px;
 }
 
@@ -325,8 +330,13 @@ span.nome {
 .quantidade {
   min-width: 16px;
   margin-inline: -2px -8px; /* os sinais avançam isto sobre o número */
-  /* 156px é o que os botões, o anel e as margens ocupam; cada letra mede perto de metade da altura. */
-  font-size: min(var(--letra-item), (100vw - 156px - var(--recuo)) / (var(--letras) * 0.54));
+  /*
+    158px é o que os botões, o anel e as margens ocupam. 0.65 é a largura média de cada letra do número nas
+    letras mais largas (DejaVu e Verdana em negrito). Se ainda assim não couber, o número quebra em duas linhas:
+    nunca é cortado nem empurra os botões.
+  */
+  font-size: min(var(--letra-item), (100vw - 158px) / (var(--letras) * 0.65));
+  overflow-wrap: anywhere;
   font-weight: var(--peso-forte);
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -382,12 +392,14 @@ span.nome {
 
 .parcial {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .resumo {
   margin: 0 0 var(--espaco);
   color: var(--cor-texto-suave);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .parcial input {
