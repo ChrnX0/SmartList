@@ -29,6 +29,7 @@ test('entra e continua dentro ao recarregar sem internet', async ({ page, contex
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Sem conexão', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('piscou'))).toBeNull();
 });
 
@@ -69,7 +70,8 @@ test('a versão de produção não leva o atalho de teste e, sem configuração,
     execFileSync('npx', ['vite', 'build', '--outDir', pasta, '--emptyOutDir'], {
       env: {
         ...process.env,
-        VITE_EMULADOR: '',
+        // Mesmo ligada por engano na publicação, a variável sozinha não pode ativar o emulador.
+        VITE_EMULADOR: '1',
         VITE_FIREBASE_API_KEY: '',
         VITE_FIREBASE_AUTH_DOMAIN: '',
         VITE_FIREBASE_PROJECT_ID: '',
@@ -78,6 +80,7 @@ test('a versão de produção não leva o atalho de teste e, sem configuração,
     });
     expect(temJs(pasta, 'entrarComo')).toBe(false);
     expect(temJs(pasta, 'demo-smartlist')).toBe(false);
+    expect(temJs(pasta, '127.0.0.1:9099')).toBe(false);
 
     // Serve a pasta direto do disco, sem precisar de outro servidor.
     await page.route('http://producao.test/**', (rota) => {

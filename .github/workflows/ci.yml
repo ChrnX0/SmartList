@@ -19,7 +19,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      # Os emuladores do Firebase (próximas tarefas) precisam de Java.
+      # Os emuladores do Firebase precisam de Java.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -27,7 +27,45 @@ jobs:
       - run: npm ci
       - run: npm run tipos
       - run: npm test
+      - run: npm run test:regras
       - run: npm run build
       - run: npm run peso
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  publicar:
+    # Só depois dos testes, e só com o que já está na main.
+    needs: testes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Uma publicação por vez, para uma versão antiga não terminar por cima da nova.
+    concurrency: publicar
+    env:
+      # Diz só se a chave existe ("true" ou "false"); o conteúdo dela não passa por aqui.
+      TEM_CHAVE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - name: Avisar que falta a chave
+        if: env.TEM_CHAVE != 'true'
+        run: echo "::notice title=Nada foi publicado no Firebase::Falta o segredo FIREBASE_SERVICE_ACCOUNT. Veja docs/guias/criar-contas.md."
+      - uses: actions/checkout@v7
+        if: env.TEM_CHAVE == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        if: env.TEM_CHAVE == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        if: env.TEM_CHAVE == 'true'
+      # Grava a chave num arquivo temporário, apagado no fim, e lê dela o identificador do projeto.
+      # Fixado pelo commit da v3.1.0: uma etiqueta poderia ser trocada por outro código.
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        if: env.TEM_CHAVE == 'true'
+        id: chave
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - run: npx firebase deploy --only firestore --project "$PROJETO" --non-interactive
+        if: env.TEM_CHAVE == 'true'
+        env:
+          PROJETO: ${{ steps.chave.outputs.project_id }}

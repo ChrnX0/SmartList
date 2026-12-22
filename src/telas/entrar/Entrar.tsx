@@ -1,27 +1,22 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { mensagemDeErro } from '../../dados/erros-login';
 import { entrar } from '../../dados/sessao';
+import { useConectado } from '../../ui/useConectado';
 import estilos from './Entrar.module.css';
-
-function observarConexao(avisar: () => void) {
-  window.addEventListener('online', avisar);
-  window.addEventListener('offline', avisar);
-  return () => {
-    window.removeEventListener('online', avisar);
-    window.removeEventListener('offline', avisar);
-  };
-}
 
 export function Entrar() {
   const [erro, setErro] = useState<string | null>(null);
-  const conectado = useSyncExternalStore(observarConexao, () => navigator.onLine);
+  const conectado = useConectado();
 
   async function aoTocar() {
     setErro(null);
     try {
       await entrar();
     } catch (falha) {
-      setErro(mensagemDeErro(falha, navigator.onLine));
+      const mensagem = mensagemDeErro(falha, navigator.onLine);
+      // A tela mostra um texto simples; o motivo exato fica no console para quem for investigar.
+      if (mensagem) console.error(falha);
+      setErro(mensagem);
     }
   }
 

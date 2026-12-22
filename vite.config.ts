@@ -4,7 +4,18 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => ({
   // A versão dos testes vai para outra pasta, para nunca ser medida ou publicada no lugar da real.
-  build: { outDir: mode === 'emulador' ? 'dist-emulador' : 'dist' },
+  build: {
+    outDir: mode === 'emulador' ? 'dist-emulador' : 'dist',
+    // O Firebase sozinho passa de 500 kB (tamanho sem compressão), o limite padrão do aviso.
+    // O limite que vale para o app é o total comprimido, conferido por "npm run peso".
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        // O Firebase fica num arquivo próprio: ele muda pouco, então uma versão nova do app não o baixa de novo.
+        codeSplitting: { groups: [{ name: 'firebase', test: /node_modules[\\/]@?firebase[\\/]/ }] },
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

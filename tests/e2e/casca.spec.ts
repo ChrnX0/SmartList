@@ -39,7 +39,7 @@ test('avisa que há versão nova e atualiza ao tocar em Atualizar', async ({ pag
     await writeFile('dist-emulador/sw.js', `${original}\n// versão nova`);
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
 
-    await expect(page.getByRole('status')).toContainText('Nova versão disponível');
+    await expect(page.getByRole('status').filter({ hasText: 'Nova versão disponível' })).toHaveCount(1);
     const recarregou = page.waitForEvent('load');
     await page.getByRole('button', { name: 'Atualizar' }).click();
     await recarregou;

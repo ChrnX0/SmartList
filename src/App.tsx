@@ -2,6 +2,7 @@ import { configFaltando } from './dados/firebase';
 import { useSessao } from './dados/sessao';
 import { Entrar } from './telas/entrar/Entrar';
 import { AvisoVersao } from './ui/AvisoVersao';
+import { BarraConexao } from './ui/BarraConexao';
 
 function Conteudo() {
   const { estado, usuario } = useSessao();
@@ -14,6 +15,8 @@ function Conteudo() {
 export function App() {
   return (
     <>
+      {/* A contagem de alterações ainda não enviadas chega com a sincronização das listas. */}
+      <BarraConexao pendentes={0} />
       <main>
         <h1>SmartList</h1>
         {configFaltando.length > 0 ? (

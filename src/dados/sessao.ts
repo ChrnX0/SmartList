@@ -25,7 +25,7 @@ declare global {
 }
 
 // Atalho dos testes: o emulador aceita um "token" sem assinatura. Some da versão de publicar.
-if (import.meta.env.VITE_EMULADOR === '1') {
+if (import.meta.env.MODE === 'emulador' && import.meta.env.VITE_EMULADOR === '1') {
   window.entrarComo = async ({ sub, email, nome }) => {
     const token = JSON.stringify({ sub, email, name: nome, email_verified: true });
     await signInWithCredential(auth, GoogleAuthProvider.credential(token));
