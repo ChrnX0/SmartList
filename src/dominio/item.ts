@@ -17,6 +17,8 @@ export function podeDesfazer(
 ): boolean {
   if (h.tipo !== 'baixa' || jaEstornadas.has(h.id) || papel === 'leitor') return false;
   if (papel === 'baixa' && h.uid !== eu) return false;
+  // Restauração ainda não enviada não tem data, mas é a última operação: toda baixa conhecida veio antes.
+  if (item.ultimo.tipo === 'restauracao') return false;
   // Restaurar já zerou o baixado: desfazer uma baixa antiga descontaria duas vezes.
   // Sem data do servidor, a baixa ainda não foi enviada e conta como posterior.
   return !item.restauradoEm || !h.registradoEm || h.registradoEm.toMillis() > item.restauradoEm.toMillis();
@@ -24,11 +26,10 @@ export function podeDesfazer(
 
 /**
  * Nome do item: o primeiro campo de texto ou de referência.
- * `listasRef` (por listaId) traz os campos das listas referenciadas; sem ela, só dá para
- * nomear um item referenciado que tenha um único texto.
+ * `listasRef` (por listaId) traz os campos das listas referenciadas.
  */
 export function tituloItem(
-  item: Item, lista: Lista, refs: Map<string, Map<string, Item>>, listasRef?: Map<string, Lista>,
+  item: Item, lista: Pick<Lista, 'campos'>, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>,
 ): string {
   const campo = lista.campos.find((c) => !c.removido && (c.tipo === 'texto' || c.tipo === 'referencia'));
   const valor = campo && item.valores[campo.id];
@@ -36,14 +37,10 @@ export function tituloItem(
   if (campo.tipo === 'texto') return valor.trim() || 'Sem nome';
 
   const alvo = refs.get(campo.listaRef ?? '')?.get(valor);
-  if (!alvo) return 'Sem nome';
-  const listaAlvo = listasRef?.get(campo.listaRef ?? '');
-  if (listaAlvo) {
-    // Tira a lista atual do mapa para duas listas que se referenciam não girarem sem fim.
-    const restantes = new Map(listasRef);
-    restantes.delete(campo.listaRef ?? '');
-    return tituloItem(alvo, listaAlvo, refs, restantes);
-  }
-  const textos = Object.values(alvo.valores).filter((v) => typeof v === 'string' && v.trim() !== '');
-  return textos.length === 1 ? String(textos[0]).trim() : 'Sem nome';
+  const listaAlvo = listasRef.get(campo.listaRef ?? '');
+  if (!alvo || !listaAlvo) return 'Sem nome';
+  // Tira a lista atual do mapa para duas listas que se referenciam não girarem sem fim.
+  const restantes = new Map(listasRef);
+  restantes.delete(campo.listaRef ?? '');
+  return tituloItem(alvo, listaAlvo, refs, restantes);
 }

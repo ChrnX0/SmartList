@@ -29,8 +29,8 @@ export function lerQuantidade(texto: string): number | null {
 }
 
 export function mostrarQuantidade(milesimos: number): string {
-  const total = Math.abs(milesimos);
+  const total = Math.round(Math.abs(milesimos));
   const inteiro = String(Math.floor(total / 1000)).replace(/\B(?=(\d{3})+$)/g, '.');
   const fracao = String(total % 1000).padStart(3, '0').replace(/0+$/, '');
-  return (milesimos < 0 ? '-' : '') + inteiro + (fracao && `,${fracao}`);
+  return (milesimos < 0 && total > 0 ? '-' : '') + inteiro + (fracao && `,${fracao}`);
 }

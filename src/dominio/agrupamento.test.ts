@@ -11,7 +11,7 @@ const um = (id: string, valores: Record<string, Valor>) => item({ id, valores })
 const resumo = (grupos: Grupo[]): unknown[] =>
   grupos.map((g) => [g.titulo, g.total, g.grupos.length ? resumo(g.grupos) : g.itens.map((i) => i.id)]);
 const por = (campo: Campo, itens: Item[], nomes?: Map<string, string>) =>
-  agrupar(itens, lista({ campos: [campo], agrupamento: [{ campoId: campo.id }] }), new Map(), { nomes });
+  agrupar(itens, lista({ campos: [campo], agrupamento: [{ campoId: campo.id }] }), new Map(), new Map(), nomes);
 
 describe('agrupar', () => {
   it('faz dois níveis, soma as contagens e mantém a ordem dos itens', () => {
@@ -22,7 +22,7 @@ describe('agrupar', () => {
       um('3', { tipo: 'Massa', sub: 'Fruta' }),
       um('4', { tipo: 'Picolé', sub: 'Skimo' }),
     ];
-    expect(resumo(agrupar(itens, l, new Map()))).toEqual([
+    expect(resumo(agrupar(itens, l, new Map(), new Map()))).toEqual([
       ['Massa', 1, [['Fruta', 1, ['3']]]],
       ['Picolé', 3, [['Fruta', 1, ['2']], ['Skimo', 2, ['1', '4']]]],
     ]);
@@ -43,12 +43,14 @@ describe('agrupar', () => {
     const removido: Campo = { ...campos[0]!, removido: true };
     expect(resumo(por(removido, [um('1', { tipo: 'Picolé' })]))).toEqual([['Sem Tipo', 1, ['1']]]);
     const l = lista({ agrupamento: [{ campoId: 'sumiu' }] });
-    expect(resumo(agrupar([um('1', {})], l, new Map()))).toEqual([['Sem campo', 1, ['1']]]);
+    expect(resumo(agrupar([um('1', {})], l, new Map(), new Map()))).toEqual([['Sem campo', 1, ['1']]]);
   });
 
   it('sem agrupamento devolve um grupo sem título', () => {
     const itens = [um('1', {}), um('2', {})];
-    expect(resumo(agrupar(itens, lista(), new Map()))).toEqual([['', 2, ['1', '2']]]);
+    const grupos = agrupar(itens, lista(), new Map(), new Map());
+    expect(resumo(grupos)).toEqual([['', 2, ['1', '2']]]);
+    expect(grupos[0]!.itens).not.toBe(itens); // quem ordenar o grupo não mexe na lista original
   });
 
   it('chave não confunde um valor "Sem Tipo" com o grupo sem tipo', () => {
@@ -60,8 +62,8 @@ describe('agrupar', () => {
   it('chave é única e não muda quando chegam outros itens', () => {
     const l = lista({ campos, agrupamento: [{ campoId: 'tipo' }, { campoId: 'sub' }] });
     const a = um('1', { tipo: 'B', sub: 'x' });
-    const antes = agrupar([a], l, new Map());
-    const depois = agrupar([um('2', { tipo: 'A', sub: 'x' }), a], l, new Map());
+    const antes = agrupar([a], l, new Map(), new Map());
+    const depois = agrupar([um('2', { tipo: 'A', sub: 'x' }), a], l, new Map(), new Map());
     expect(depois[1]!.chave).toBe(antes[0]!.chave);
     expect(depois[0]!.grupos[0]!.chave).not.toBe(depois[1]!.grupos[0]!.chave);
   });
@@ -75,7 +77,9 @@ describe('agrupar', () => {
   it('pessoa agrupa por uid e mostra o nome quando informado', () => {
     const campo: Campo = { id: 'r', nome: 'Responsável', tipo: 'pessoa' };
     const itens = [um('1', { r: 'u1' }), um('2', { r: 'u2' }), um('3', { r: 'u1' })];
-    expect(por(campo, itens).map((g) => g.titulo)).toEqual(['u1', 'u2']);
+    const semNomes = por(campo, itens);
+    expect(resumo(semNomes)).toEqual([['Pessoa removida', 2, ['1', '3']], ['Pessoa removida', 1, ['2']]]);
+    expect(semNomes[0]!.chave).not.toBe(semNomes[1]!.chave);
     const nomes = new Map([['u1', 'Bia'], ['u2', 'Ana']]);
     expect(resumo(por(campo, itens, nomes))).toEqual([['Ana', 1, ['2']], ['Bia', 2, ['1', '3']]]);
   });
@@ -109,7 +113,7 @@ describe('agrupar com lista referenciada', () => {
   const listasRef = new Map([['produtos', produtos]]);
 
   it('agrupa por campo do produto, na ordem das opções dele', () => {
-    expect(resumo(agrupar(itens, pedido('tipo'), refs, { listasRef }))).toEqual([
+    expect(resumo(agrupar(itens, pedido('tipo'), refs, listasRef))).toEqual([
       ['Picolé', 1, ['1']],
       ['Massa', 1, ['0']],
       ['Sem Tipo', 4, ['2', '3', '4', '5']],
@@ -117,7 +121,7 @@ describe('agrupar com lista referenciada', () => {
   });
 
   it('agrupa pelo próprio produto; excluído ou inexistente fica em "Sem Sabor"', () => {
-    expect(resumo(agrupar(itens, pedido(), refs, { listasRef }))).toEqual([
+    expect(resumo(agrupar(itens, pedido(), refs, listasRef))).toEqual([
       ['Creme', 1, ['0']],
       ['Morango', 1, ['1']],
       ['Uva', 1, ['2']],
@@ -125,9 +129,15 @@ describe('agrupar com lista referenciada', () => {
     ]);
   });
 
+  it('sem a lista de produtos ou sem o campo nela, cai em "Sem <campo local>"', () => {
+    const tudo = [['Sem Sabor', 6, ['0', '1', '2', '3', '4', '5']]];
+    expect(resumo(agrupar(itens, pedido('tipo'), refs, new Map()))).toEqual(tudo);
+    expect(resumo(agrupar(itens, pedido('sumiu'), refs, listasRef))).toEqual(tudo);
+  });
+
   it('campo removido na lista de produtos cai em "Sem <campo>"', () => {
     const removida = lista({ id: 'produtos', campos: [{ id: 'tipo', nome: 'Tipo', tipo: 'texto', removido: true }] });
-    const grupos = agrupar(itens, pedido('tipo'), refs, { listasRef: new Map([['produtos', removida]]) });
+    const grupos = agrupar(itens, pedido('tipo'), refs, new Map([['produtos', removida]]));
     expect(resumo(grupos)).toEqual([['Sem Tipo', 6, ['0', '1', '2', '3', '4', '5']]]);
   });
 });
@@ -150,7 +160,7 @@ describe('agrupar por referência dentro da lista referenciada', () => {
       agrupamento: [{ campoId: 'sabor', campoRefId: 'forn' }],
     });
     const itens = [um('1', { sabor: 'p1' }), um('2', { sabor: 'p2' })];
-    expect(resumo(agrupar(itens, l, refs, { listasRef }))).toEqual([
+    expect(resumo(agrupar(itens, l, refs, listasRef))).toEqual([
       ['Frutas Sul', 1, ['1']],
       ['Sem Fornecedor', 1, ['2']],
     ]);

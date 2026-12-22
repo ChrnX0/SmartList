@@ -39,4 +39,10 @@ describe('mostrarQuantidade', () => {
     expect(mostrarQuantidade(0)).toBe('0');
     expect(mostrarQuantidade(-2500)).toBe('-2,5');
   });
+
+  it('arredonda para milésimo inteiro antes de formatar', () => {
+    expect(mostrarQuantidade(2500.6)).toBe('2,501');
+    expect(mostrarQuantidade(999.9999)).toBe('1');
+    expect(mostrarQuantidade(-0.2)).toBe('0');
+  });
 });

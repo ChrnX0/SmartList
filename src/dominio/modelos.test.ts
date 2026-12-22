@@ -54,4 +54,23 @@ describe('MODELOS', () => {
       for (const n of m.agrupamento) expect(ids).toContain(n.campoId);
     }
   });
+
+  it('não compartilha objetos de campo entre modelos', () => {
+    const todos = Object.values(MODELOS).flatMap((m) => m.campos);
+    expect(new Set(todos).size).toBe(todos.length);
+  });
+
+  it('é somente leitura no tipo (conferido por "npm run tipos")', () => {
+    const naoExecutar = () => {
+      // @ts-expect-error: não troca um modelo
+      MODELOS.compras = MODELOS.manutencao;
+      // @ts-expect-error: não acrescenta campo
+      MODELOS.compras.campos.push(MODELOS.compras.campos[0]!);
+      // @ts-expect-error: não renomeia campo
+      MODELOS.compras.campos[0]!.nome = 'x';
+      // @ts-expect-error: não acrescenta opção
+      MODELOS.manutencao.campos[2]!.opcoes!.push('x');
+    };
+    expect(naoExecutar).toBeTypeOf('function');
+  });
 });

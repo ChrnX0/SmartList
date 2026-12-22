@@ -67,6 +67,15 @@ describe('podeDesfazer', () => {
   });
 });
 
+describe('podeDesfazer com restauração ainda não enviada', () => {
+  const restaurando = item({ ultimo: { id: 'r1', tipo: 'restauracao', uid: 'ana', em: hora('2026-12-22T11:00:00Z') } });
+
+  it('não desfaz baixa já sincronizada nem baixa pendente', () => {
+    expect(podeDesfazer(historico(), restaurando, 'ana', 'organizador', new Set())).toBe(false);
+    expect(podeDesfazer(historico({ registradoEm: null }), restaurando, 'ana', 'baixa', new Set())).toBe(false);
+  });
+});
+
 describe('tituloItem', () => {
   const campos: Campo[] = [
     { id: 'tipo', nome: 'Tipo', tipo: 'escolha' },
@@ -76,12 +85,12 @@ describe('tituloItem', () => {
   const valores = { tipo: 'Picolé', velho: 'Antigo', produto: 'Morango' };
 
   it('usa o primeiro campo de texto não removido', () => {
-    expect(tituloItem(item({ valores }), lista({ campos }), new Map())).toBe('Morango');
+    expect(tituloItem(item({ valores }), lista({ campos }), new Map(), new Map())).toBe('Morango');
   });
 
   it('vazio vira "Sem nome"', () => {
-    expect(tituloItem(item({ valores: { produto: '  ' } }), lista({ campos }), new Map())).toBe('Sem nome');
-    expect(tituloItem(item(), lista(), new Map())).toBe('Sem nome');
+    expect(tituloItem(item({ valores: { produto: '  ' } }), lista({ campos }), new Map(), new Map())).toBe('Sem nome');
+    expect(tituloItem(item(), lista(), new Map(), new Map())).toBe('Sem nome');
   });
 
   const pedido = lista({ campos: [{ id: 'sabor', nome: 'Sabor', tipo: 'referencia', listaRef: 'produtos' }] });
@@ -93,14 +102,12 @@ describe('tituloItem', () => {
     expect(tituloItem(comum, pedido, refs, new Map([['produtos', produtos]]))).toBe('Morango');
   });
 
-  it('sem a lista referenciada, só aceita item com um único texto', () => {
-    const um = new Map([['produtos', new Map([['p1', item({ valores: { produto: 'Morango' } })]])]]);
-    expect(tituloItem(comum, pedido, um)).toBe('Morango');
-    const varios = new Map([['produtos', new Map([['p1', item({ valores })]])]]);
-    expect(tituloItem(comum, pedido, varios)).toBe('Sem nome');
+  it('sem a lista referenciada vira "Sem nome", sem adivinhar', () => {
+    const um = new Map([['produtos', new Map([['p1', item({ valores: { tipo: 'Picolé' } })]])]]);
+    expect(tituloItem(comum, pedido, um, new Map())).toBe('Sem nome');
   });
 
   it('referência que não existe vira "Sem nome"', () => {
-    expect(tituloItem(comum, pedido, new Map())).toBe('Sem nome');
+    expect(tituloItem(comum, pedido, new Map(), new Map([['produtos', produtos]]))).toBe('Sem nome');
   });
 });

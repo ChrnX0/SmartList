@@ -229,9 +229,9 @@ test('abre sem internet depois da primeira visita', async ({ page, context }) =>
   - `situacao(item: Item): { restante: number; excedente: number; concluido: boolean }`
   - `horaExibida(h: Pick<Historico,'em'|'registradoEm'>): Date`
   - `podeDesfazer(h: Historico, item: Item, eu: string, papel: Papel | 'organizador', jaEstornadas: Set<string>): boolean`
-  - `agrupar(itens: Item[], lista: Lista, refs: Map<string, Map<string, Item>>): Grupo[]` com `Grupo = { chave: string; titulo: string; total: number; grupos: Grupo[]; itens: Item[] }`
+  - `agrupar(itens: Item[], lista: Lista, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>, nomes?: Map<string, string>): Grupo[]` com `Grupo = { chave: string; titulo: string; total: number; grupos: Grupo[]; itens: Item[] }`
   - `papelNaLista(lista: Lista, membro: Membro): Papel | 'organizador' | null` (o maior entre `papeis` e `papeisEspaco`)
-  - `tituloItem(item: Item, lista: Lista, refs: Map<string, Map<string, Item>>): string` (primeiro campo `texto` ou `referencia` não removido; vazio vira "Sem nome")
+  - `tituloItem(item: Item, lista: Lista, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>): string` (primeiro campo `texto` ou `referencia` não removido; vazio vira "Sem nome")
   - `MODELOS: Record<'pedidoLoja'|'compras'|'manutencao'|'pedidoCliente', Pick<Lista,'campos'|'agrupamento'|'temQuantidade'|'unidades'>>`
 
 - [ ] **Step 1: testes que falham.**
@@ -342,6 +342,8 @@ hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && h
 
 - [ ] **Step 1: testes que falham de `pendentes`.** Gravação aberta conta 1; ao resolver, 0; ao falhar, 0 e `aoRecusar` recebe a operação; duas abas somam (uma chave de `localStorage` por operação); `conferirAntigas` espera `waitForPendingWrites` e devolve só as operações cujo `caminho` não existe no servidor.
 - [ ] **Step 2: testes que falham de `gravar`, no emulador com as regras reais.** Cada função da lista é aceita; `criarItem` sem data usa a de hoje no aparelho; `baixarTudo` grava o restante; `editarItem` guarda `{campo: {de, para}}` em `mudancas`; `somarPedido` usa `increment`, então dois `+1` offline somam 2; **permissão retirada durante o offline: a baixa é recusada, `baixada` volta ao valor do servidor e `aoRecusar` dispara**.
+As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não pareça ausente; "ainda não enviado" vem de `metadata.hasPendingWrites`.
+
 - [ ] **Step 3:** implementar. Um único `gravarComHistorico` interno monta o lote; as funções públicas só escolhem tipo, quantidade e campos. `descricao` é o texto que a pessoa lerá, como "Baixa de 2 em Morango".
 - [ ] **Step 4:** no início do app, chamar `conferirAntigas()` e `navigator.storage.persist()` (pede ao navegador para não apagar os dados quando faltar espaço). Recusas aparecem em aviso que só some com toque: "1 alteração não foi aceita: Baixa de 2 em Morango".
 - [ ] **Step 5:** `sair()` devolve `'ha-pendentes'` sem sair quando o contador é maior que 0. Sair de fato executa `signOut`, `terminate(db)`, `clearIndexedDbPersistence(db)` e recarrega. Teste e2e: Ana sai, Bia entra no mesmo aparelho, fica offline e não vê dados de Ana.
@@ -419,7 +421,7 @@ hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && h
 
 **Interfaces:**
 - Consumes: funções de `itens.ts`, `agrupar`, `situacao`, `podeDesfazer`, `papelNaLista`
-- Produces: `useItens(ref: Ref): { abertos: Item[]; concluidos: Item[]; haMais: boolean; excluidos: Item[]; refs: Map<string, Map<string, Item>> }`
+- Produces: `useItens(ref: Ref): { abertos: Item[]; concluidos: Item[]; haMais: boolean; excluidos: Item[]; refs: Map<string, Map<string, Item>>; listasRef: Map<string, Lista> }`
 
 - [ ] **Step 1: testes que falham de `LinhaItem`.** Pedido 6 e baixado 2 mostra "4" e "de 6"; excedente mostra "+2 a mais"; a foto é a de `ultimo.uid` e o toque nela abre o histórico; papel `baixa` não vê `[−] [+]`; `leitor` não vê botão de baixa; lista sem quantidade mostra só a caixa de marcar; `[−]` desligado quando o pedido é 1 ou menos.
 - [ ] **Step 2: teste que falha no navegador.** Pedido de 6 Morango; baixa parcial de 2; "Concluir" leva a Concluídos com o aviso "Morango concluído · Desfazer"; desfazer traz de volta com 4; restaurar pela seção Concluídos zera e mantém o histórico; excluir mostra "Desfazer" e o item fica em Excluídos; Ana e Bia offline dão baixa de 1 e 3, reconectam e as duas veem 4 baixados.
