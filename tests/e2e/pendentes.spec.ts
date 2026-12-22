@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { globSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -70,6 +69,18 @@ function guardadoNoAparelho(page: Page): Promise<string> {
 
 /** Espera a baixa entrar na fila do Firestore: fechar a aba um instante antes disso a perde de verdade (e o app avisa). */
 const naFila = (page: Page) => expect.poll(() => guardadoNoAparelho(page), { intervals: [20] }).toMatch(/"mutations",\[\{/);
+
+/** Mata o navegador de repente, como numa queda de energia. O próprio navegador diz quais processos são dele. */
+async function matarNavegador(contexto: BrowserContext) {
+  const cdp = await contexto.browser()!.newBrowserCDPSession();
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+  expect(processInfo.some((p) => p.type === 'browser')).toBe(true);
+  for (const { id } of processInfo) {
+    try { process.kill(id, 'SIGKILL'); } catch { /* já caiu junto com o principal */ }
+  }
+  const vivo = (id: number) => { try { process.kill(id, 0); return true; } catch { return false; } };
+  await expect.poll(() => processInfo.filter((p) => vivo(p.id)).length).toBe(0);
+}
 
 async function semInternet(context: BrowserContext, page: Page, sem: boolean) {
   await context.setOffline(sem);
@@ -427,7 +438,7 @@ for (const via of ['sair', 'sessão cai']) {
       await naFila(page);
       await page.waitForTimeout(3000);
 
-      spawnSync('pkill', ['-9', '-f', '--', `--user-data-dir=${pasta}`]);
+      await matarNavegador(contexto);
       await new Promise((r) => setTimeout(r, 1500));
       for (const trava of globSync(`${pasta}/Singleton*`)) await rm(trava, { force: true });
       contexto = await abrir();
@@ -441,7 +452,8 @@ for (const via of ['sair', 'sessão cai']) {
       await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
     } finally {
       await contexto.close().catch(() => {});
-      await rm(pasta, { recursive: true, force: true });
+      // No Windows, os arquivos demoram um instante para ser liberados.
+      await rm(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 }

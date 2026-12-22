@@ -525,7 +525,6 @@ Nenhuma impede as telas. As marcadas com **antes do uso real** entram na Tarefa 
 - `src/dados/sessao.ts`: sem dono registrado e sem ninguém logado, limpar a cópia antes de aceitar pessoa nova; terminar a marca `saindo` antes de `'pronto'`.
 - `src/dados/pendentes.ts`: guardar os envios pendentes em IndexedDB. Hoje, se o navegador morrer logo depois da baixa e a permissão for retirada, a recusa não é avisada.
 - `BotaoSair`: conferir se um Enter rápido depois de fechar se perde, como acontecia na `Folha`.
-- Testes no Windows: `tests/e2e/entrar.spec.ts` e `tests/e2e/pendentes.spec.ts` usam comandos que só existem no Linux.
 
 ## O que ainda não foi verificado
 
