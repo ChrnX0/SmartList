@@ -29,7 +29,7 @@ export function podeDesfazer(
  * `listasRef` (por listaId) traz os campos das listas referenciadas.
  */
 export function tituloItem(
-  item: Item, lista: Pick<Lista, 'campos'>, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>,
+  item: Pick<Item, 'valores'>, lista: Pick<Lista, 'campos'>, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>,
 ): string {
   const campo = lista.campos.find((c) => !c.removido && (c.tipo === 'texto' || c.tipo === 'referencia'));
   const valor = campo && item.valores[campo.id];

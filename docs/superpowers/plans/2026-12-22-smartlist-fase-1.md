@@ -328,30 +328,32 @@ hist().registradoEm == request.time   // o registro nasceu neste lote: um antigo
 **O que é:** as funções que gravam item e baixa, e a lista de "alterações pendentes". O Firestore não informa quantas alterações faltam enviar nem avisa de uma recusa depois que o app foi fechado; por isso guardamos esse controle.
 
 **Files:**
-- Create: `src/dados/pendentes.ts`, `src/dados/itens.ts`
+- Create: `src/dados/pendentes.ts`, `src/dados/itens.ts`, `src/dados/limpeza.ts`, `src/dados/bancada.ts` (só na versão do emulador), `src/ui/{AvisoRecusa,BotaoSair}.tsx`
 - Modify: `src/dados/sessao.ts`, `src/App.tsx`
-- Test: `src/dados/pendentes.test.ts`, `tests/regras/gravar.test.ts`
+- Test: `src/dados/pendentes.test.ts`, `tests/regras/gravar.test.ts`, `tests/e2e/pendentes.spec.ts`
 
 **Interfaces:**
 - Consumes: `db`; `tipos.ts`; `situacao`
 - Produces:
-  - `enviar(op: { caminho: string; descricao: string; historicoNovo?: boolean }, gravar: () => Promise<void>): void`
-  - `usePendentes(): number`; `aoRecusar(fn: (ops: Operacao[]) => void): () => void`; `conferirAntigas(): Promise<Operacao[]>`
-  - `type Ref = { empresaId: string; listaId: string }`
-  - `criarItem(ref: Ref, dados: Pick<Item,'valores'|'pedida'|'unidade'|'dataPedido'>): string`
+  - `enviar(op: { caminho: string; descricao: string } & ({ historicoNovo: true } | { esperado: Record<string, Json> | null }), gravar: () => Promise<void>): void`. Quem não grava histórico informa `esperado`: os campos que a gravação deixa em `caminho` (pelo menos um; aceita `'papeis.uid'`), ou `null` se o documento deve sumir. Não usar campo com data do servidor nem com `increment`
+  - `type Operacao`: o que foi passado a `enviar`, mais `id`, `uid`, `em`, `recusada?`, `incerta?`
+  - `usePendentes(): number`; `contarPendentes(): number`; `aoRecusar(fn: (ops: Operacao[]) => void): () => void`; `dispensarRecusas(ops: Operacao[]): void`; `conferirAntigas(): Promise<Operacao[]>`; `esquecerPessoa(uid: string): void`; `useRecusas(): Operacao[]` (recusas não dispensadas, de todas as abas); `vigiarAntigas(): () => void` (confere ao abrir e quando outra aba fecha)
+  - `type Ref = { empresaId: string; listaId: string; titulo?: (item: Pick<Item,'valores'>) => string }`. `titulo` dá o nome do item ao aviso; sem ele, o aviso diz "um item"
+  - `ler<T>(documento: DocumentSnapshot): T`: documento com `id`, lido com `serverTimestamps: 'estimate'`; usar em toda leitura
+  - `criarItem(ref: Ref, dados: Pick<Item,'valores'|'pedida'|'unidade'> & { dataPedido?: string }): string`
   - `darBaixa(ref: Ref, item: Item, milesimos: number): void`; `baixarTudo(ref: Ref, item: Item): void`
   - `desfazerBaixa(ref: Ref, item: Item, baixa: Historico): void`; `restaurar(ref: Ref, item: Item): void`
   - `editarItem(ref: Ref, item: Item, mudancas: Partial<Pick<Item,'valores'|'pedida'|'unidade'|'dataPedido'>>): void`; `somarPedido(ref: Ref, item: Item, delta: number): void`
   - `excluirItem(ref: Ref, item: Item): void`; `recuperarItem(ref: Ref, item: Item): void`
-  - `sair(): Promise<'saiu' | 'ha-pendentes'>`; `sairMesmoAssim(): Promise<void>`
+  - `sair(): Promise<'saiu' | 'ha-pendentes' | 'talvez-pendentes' | 'ha-recusas'>`; `sairMesmoAssim(): Promise<void>`
 
-- [ ] **Step 1: testes que falham de `pendentes`.** Gravação aberta conta 1; ao resolver, 0; ao falhar, 0 e `aoRecusar` recebe a operação, **com uma exceção, só para operação marcada com `historicoNovo: true` (o `caminho` é um registro de histórico criado agora): antes de avisar, confere no servidor; se o registro já existe, a gravação chegou, a resposta se perdeu e o reenvio foi recusado por ser repetido, então não há aviso**; se a conferência falhar, por falta de internet ou de acesso, avisa; qualquer outra recusa sempre avisa, mesmo que o documento exista: **renomear lista, recusado, dispara `aoRecusar`**; duas abas somam (uma chave de `localStorage` por operação); `conferirAntigas` espera `waitForPendingWrites` e devolve só as operações cujo `caminho` não existe no servidor.
-- [ ] **Step 2: testes que falham de `gravar`, no emulador com as regras reais.** Cada função da lista é aceita; `criarItem` sem data usa a de hoje no aparelho; `baixarTudo` grava o restante; `editarItem` guarda `{campo: {de, para}}` em `mudancas`; `somarPedido` usa `increment`, então dois `+1` offline somam 2, e guarda `{pedida: {de, para}}` em `mudancas`; **resposta perdida: a mesma baixa enviada duas vezes conta uma vez e não gera aviso de recusa**; **permissão retirada durante o offline: a baixa é recusada, `baixada` volta ao valor do servidor e `aoRecusar` dispara**.
+- [ ] **Step 1: testes que falham de `pendentes`.** Gravação aberta conta 1; ao resolver, 0; ao falhar, 0 e `aoRecusar` recebe a operação, **com uma exceção, só para operação marcada com `historicoNovo: true` (o `caminho` é um registro de histórico criado agora): antes de avisar, confere no servidor; se o registro já existe, a gravação chegou, a resposta se perdeu e o reenvio foi recusado por ser repetido, então não há aviso**; se a conferência falhar, por falta de internet ou de acesso, avisa; qualquer outra recusa sempre avisa, mesmo que o documento exista: **renomear lista, recusado, dispara `aoRecusar`**; duas abas somam (uma chave de `localStorage` por operação); `conferirAntigas` espera `waitForPendingWrites` e devolve só o que não valeu. Para histórico novo, é o que não existe no servidor. **Para as outras, o documento existir não prova nada (renomear lista recusado com o app fechado passaria calado): compara `esperado` com o servidor e, se for diferente, devolve com `incerta: true`, e o aviso diz "pode não ter sido aceita"**, porque outra pessoa pode ter mudado o mesmo campo. A leitura é sempre do servidor (`getDocFromServer`), nunca da cópia. Sem acesso para conferir, também é incerta; sem internet, espera e tenta de novo. **Cada registro guarda o `uid`: num celular dividido, Bia não vê nem conta o que é da Ana. O que sobrou da Ana espera por ela e é conferido quando ela entrar.** A recusa fica guardada até a pessoa tocar no aviso, mesmo que o app feche antes. Se o `localStorage` falhar, a gravação segue e a contagem vale só para a aba. Recusa que nem dá para conferir também é `incerta`. **Se a aba que gravou fecha, outra aba aberta confere no lugar dela: cada aba segura uma trava do navegador (Web Lock) e as outras esperam por ela. Enquanto a dona vive, só ela dá o resultado.** A recusa aparece em todas as abas e some de todas com um toque.
+- [ ] **Step 2: testes que falham de `gravar`, no emulador com as regras reais.** Cada função da lista é aceita; `criarItem` sem data usa a de hoje no aparelho; `baixarTudo` grava o restante; `editarItem` guarda `{campo: {de, para}}` em `mudancas`; `somarPedido` usa `increment`, então dois `+1` offline somam 2, e guarda `{pedida: {de, para}}` em `mudancas`; **resposta perdida: a mesma baixa enviada duas vezes conta uma vez e não gera aviso de recusa**; **permissão retirada durante o offline: a baixa é recusada, `baixada` volta ao valor do servidor e `aoRecusar` dispara**; baixa ou pedido zero, negativo, quebrado ou acima de `MAXIMO_MILESIMOS` lança `RangeError` e não grava; edição que não muda nada, `baixarTudo` sem restante e `restaurar` sem nada baixado não gravam; em `editarItem`, campo de `valores` que não veio fica como está.
 As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não pareça ausente; "ainda não enviado" vem de `metadata.hasPendingWrites`.
 
 - [ ] **Step 3:** implementar. Um único `gravarComHistorico` interno monta o lote e é o único que marca `historicoNovo: true`; as funções públicas só escolhem tipo, quantidade e campos. `descricao` é o texto que a pessoa lerá, como "Baixa de 2 em Morango".
 - [ ] **Step 4:** no início do app, chamar `conferirAntigas()` e `navigator.storage.persist()` (pede ao navegador para não apagar os dados quando faltar espaço). Recusas aparecem em aviso que só some com toque: "1 alteração não foi aceita: Baixa de 2 em Morango".
-- [ ] **Step 5:** `sair()` devolve `'ha-pendentes'` sem sair quando o contador é maior que 0. Sair de fato executa `signOut`, `terminate(db)`, `clearIndexedDbPersistence(db)` e recarrega. Teste e2e: Ana sai, Bia entra no mesmo aparelho, fica offline e não vê dados de Ana.
+- [ ] **Step 5:** `sair()` devolve `'ha-pendentes'` sem sair quando o contador é maior que 0. **Contador zero não prova que tudo chegou: também pergunta ao Firestore (`waitForPendingWrites`, até 2 segundos; se estourar, `'talvez-pendentes'`) e, havendo recusa não dispensada, devolve `'ha-recusas'`. O aviso de sair mostra as recusas e nunca diz "tudo foi enviado" no lugar delas. Se a sessão cair sem o botão Sair, a cópia fica marcada com o uid da dona; quando entra outra pessoa, ela é apagada antes de o app aparecer. Essa marca, e a de saída em andamento, ficam num IndexedDB próprio (`smartlist`), gravado com `durability: 'strict'` antes de mostrar o app: no `localStorage`, uma queda a traria de volta velha e o app apagaria a cópia de quem está usando. Se não der para gravar, o app para com "Tentar de novo", sem recarregar sozinho. Os registros pendentes da anterior ficam para avisá-la na volta. Limite conhecido: o navegador grava o `localStorage` no disco com atraso; se ele morrer logo depois da baixa e a permissão também for retirada, a recusa passa sem aviso.** Sair de fato executa `signOut`, `terminate(db)`, `clearIndexedDbPersistence(db)` e recarrega. Antes de apagar o banco, as tabelas são esvaziadas: uma aba travada impede a exclusão, mas não isso. As outras abas recarregam. Se nada der certo, ou se o app fechar no meio, uma marca fica no aparelho e o app termina a limpeza ao abrir, antes de deixar alguém entrar. Teste e2e: Ana sai, Bia entra no mesmo aparelho, fica offline e não vê dados de Ana.
 - [ ] **Step 6:** PASS. Commit `feat: gravação offline com pendências`.
 
 ### Task 7: Servidor e direção visual
@@ -394,7 +396,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Test: `tests/e2e/empresa.spec.ts`
 
 **Interfaces:**
-- Consumes: `useSessao`, `enviar`
+- Consumes: `useSessao`, `enviar` (com `esperado`, ver Tarefa 6)
 - Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
 
 - [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê o convite com os nomes informados (Ana, Sorvetes Teste) e o e-mail da própria conta, aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma; Ana remove Bia, que tinha outro convite pendente, e Bia não consegue voltar.
@@ -410,7 +412,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Test: `src/dados/listas.test.ts`, `tests/e2e/listas.spec.ts`
 
 **Interfaces:**
-- Consumes: `MODELOS`, `useEmpresa`, `enviar`
+- Consumes: `MODELOS`, `useEmpresa`, `enviar` (com `esperado`, ver Tarefa 6)
 - Produces: `useListas(): Lista[]`; `useEspacos(): Espaco[]`; `criarEspaco(nome: string): string`; `criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string`; `salvarEstrutura(lista: Lista, e: Pick<Lista,'campos'|'agrupamento'|'unidades'|'temQuantidade'>): void`; `arquivarLista(lista: Lista, valor: boolean): void`; `arquivarEspaco(espaco: Espaco, valor: boolean): void`
 
 - [ ] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
@@ -426,13 +428,13 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Test: `src/telas/lista/LinhaItem.test.tsx`, `tests/e2e/lista.spec.ts`
 
 **Interfaces:**
-- Consumes: funções de `itens.ts`, `agrupar`, `situacao`, `podeDesfazer`, `papelNaLista`
+- Consumes: funções de `itens.ts` (a tela põe `titulo` no `Ref`, feito com `tituloItem`), `ler`, `agrupar`, `situacao`, `podeDesfazer`, `papelNaLista`
 - Produces: `useItens(ref: Ref): { abertos: Item[]; concluidos: Item[]; haMais: boolean; excluidos: Item[]; refs: Map<string, Map<string, Item>>; listasRef: Map<string, Lista> }`
 
 - [ ] **Step 1: testes que falham de `LinhaItem`.** Pedido 6 e baixado 2 mostra "4" e "de 6"; excedente mostra "+2 a mais"; a foto é a de `ultimo.uid` e o toque nela abre o histórico; papel `baixa` não vê `[−] [+]`; `leitor` não vê botão de baixa; lista sem quantidade mostra só a caixa de marcar; `[−]` desligado quando o pedido é 1 ou menos.
 - [ ] **Step 2: teste que falha no navegador.** Pedido de 6 Morango; baixa parcial de 2; "Concluir" leva a Concluídos com o aviso "Morango concluído · Desfazer"; desfazer traz de volta com 4; restaurar pela seção Concluídos zera e mantém o histórico; excluir mostra "Desfazer" e o item fica em Excluídos; Ana e Bia offline dão baixa de 1 e 3, reconectam e as duas veem 4 baixados.
 - [ ] **Step 3:** implementar `useItens` com duas escutas: abertos (`excluidoEm == null`, `concluidoEm == null`) e concluídos (`concluidoEm > Timestamp(0)`, decrescente, 50 por vez). Juntar por `id` e separar por `situacao(item).concluido`: offline, o servidor ainda não gravou `concluidoEm`. O cabeçalho mostra "Concluídos (50+)" quando `haMais`. Excluídos só são buscados ao abrir a seção.
-- [ ] **Step 4:** `[−] [+]` acumulam toques por 800 ms e gravam uma vez, com gravação imediata em `visibilitychange`; sem isso, cinco toques criariam cinco registros. Grupos abertos ficam lembrados por lista no aparelho.
+- [ ] **Step 4:** o botão de baixar tudo desliga assim que é tocado, até a tela mostrar a baixa: dois toques rápidos gravariam o restante duas vezes. `[−] [+]` acumulam toques por 800 ms e gravam uma vez, com gravação imediata em `visibilitychange`; sem isso, cinco toques criariam cinco registros. Grupos abertos ficam lembrados por lista no aparelho.
 - [ ] **Step 5:** histórico por item, do mais novo ao mais antigo, com foto, nome, quantidade e hora. Texto por tipo: "Ana deu baixa de 2", "Bia desfez a baixa de 2", "Ana mudou Entrega de 10/01 para 12/01".
 - [ ] **Step 6:** medir com 500 itens e CPU 4× mais lenta no Playwright: abrir a lista já em cache em menos de 1,5 s. Se passar, montar só os grupos abertos.
 - [ ] **Step 7:** PASS. Commit `feat: tela da lista`.
