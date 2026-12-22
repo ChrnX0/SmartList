@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { lerQuantidade, mostrarQuantidade } from './quantidade';
+
+describe('lerQuantidade', () => {
+  it('lê vírgula e ponto como decimal', () => {
+    expect(lerQuantidade('2,5')).toBe(2500);
+    expect(lerQuantidade('2.5')).toBe(2500);
+    expect(lerQuantidade(' 6 ')).toBe(6000);
+    expect(lerQuantidade('1,005')).toBe(1005);
+    expect(lerQuantidade('0,5')).toBe(500);
+    expect(lerQuantidade('0.500')).toBe(500);
+    expect(lerQuantidade('1,500')).toBe(1500);
+  });
+
+  it('lê ponto seguido de 3 dígitos como milhar', () => {
+    expect(lerQuantidade('1.500')).toBe(1_500_000);
+    expect(lerQuantidade('1.500,25')).toBe(1_500_250);
+    expect(lerQuantidade('1.500.000')).toBe(1_500_000_000);
+  });
+
+  it('recusa texto inválido sem virar zero', () => {
+    for (const t of ['', 'abc', '0', '-3', '1,2345']) expect(lerQuantidade(t)).toBeNull();
+    for (const t of ['0,000', ',5', '5,', '1.2345', '1234.567', '1.50,2', '1,2,3', '1e3', '+2', '2 5']) {
+      expect(lerQuantidade(t), t).toBeNull();
+    }
+  });
+
+  it('recusa número grande demais para guardar com exatidão', () => {
+    expect(lerQuantidade('9007199254740,991')).toBe(Number.MAX_SAFE_INTEGER);
+    expect(lerQuantidade('9007199254740,992')).toBeNull();
+  });
+});
+
+describe('mostrarQuantidade', () => {
+  it('usa o formato brasileiro', () => {
+    expect(mostrarQuantidade(1_500_250)).toBe('1.500,25');
+    expect(mostrarQuantidade(6000)).toBe('6');
+    expect(mostrarQuantidade(5)).toBe('0,005');
+    expect(mostrarQuantidade(0)).toBe('0');
+    expect(mostrarQuantidade(-2500)).toBe('-2,5');
+  });
+});
