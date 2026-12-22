@@ -1,7 +1,7 @@
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, getDoc, getDocs, query, serverTimestamp, where, type DocumentData } from 'firebase/firestore';
+import { collection, disableNetwork, enableNetwork, getDoc, getDocs, query, serverTimestamp, where, type DocumentData } from 'firebase/firestore';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { como, deleteDoc, doc, lista, montarEmpresa, novoId, semRegras, setDoc, updateDoc } from './apoio';
+import { baixar, como, deleteDoc, doc, lista, montarEmpresa, mover, novoId, semRegras, setDoc, updateDoc } from './apoio';
 
 let e: string;
 beforeEach(async () => { e = await montarEmpresa(); });
@@ -48,11 +48,20 @@ describe('criar lista', () => {
     await assertFails(criar('olga', { espacoId: 'nao-existe' }));
   });
 
-  test('não se cria lista em espaço arquivado', async () => {
-    await assertSucceeds(criar('caio'));
+  test('pedido feito offline sobrevive ao arquivamento do espaço', async () => {
+    // Recusar a lista derrubaria também o item e a baixa, que vêm depois dela: a pessoa perderia tudo.
+    const caio = como('caio');
+    const nova = `${e}/listas/nova`;
+    await disableNetwork(caio);
+    const envios = [
+      setDoc(doc(caio, nova), lista('caio')),
+      mover(caio, nova, { uid: 'caio', tipo: 'criacao', itemId: 'i1' }),
+      baixar(caio, nova, 'caio', 2000),
+    ];
     await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s1`), { arquivado: true }));
-    await assertFails(criar('caio'));
-    await assertFails(criar('olga'));
+    await enableNetwork(caio);
+    await assertSucceeds(Promise.all(envios));
+    expect((await getDoc(doc(como('olga'), `${nova}/itens/i1`))).data()?.baixada).toBe(2000);
   });
 
   test('quem está em criadores cria só naquele espaço e só para si', async () => {

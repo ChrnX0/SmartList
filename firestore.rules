@@ -192,10 +192,11 @@ service cloud.firestore {
         }
 
         // O espaço é consultado mesmo para organizador: lista em espaço que não existe sumiria da tela.
+        // Espaço arquivado é aceito: recusar faria perder o pedido feito offline antes do arquivamento.
         function podeCriarNoEspaco() {
           let p = eu();
           let espaco = get(caminhoEspaco()).data;
-          return p.uid == request.auth.uid && espaco.arquivado == false
+          return p.uid == request.auth.uid && espaco.criadores is list
             && (p.organizador == true || (request.auth.uid in espaco.criadores && listaSoMinha()));
         }
 
