@@ -2,7 +2,10 @@
 // Só o tipo é importado: este módulo não carrega o Firebase.
 import type { Timestamp } from 'firebase/firestore';
 
-/** Data do relógio do servidor. Fica nula enquanto a gravação não chega lá. */
+/**
+ * Data do relógio do servidor. Nula quer dizer "não aconteceu".
+ * As leituras usam `serverTimestamps: 'estimate'`: enquanto a gravação não chega lá, vem uma data estimada, não nula.
+ */
 export type DataServidor = Timestamp | null;
 
 export type Papel = 'editor' | 'baixa' | 'leitor'; // organizador fica em membros
@@ -36,6 +39,9 @@ export interface Convite {
   papeisEspaco: Record<string, Papel>; // por espacoId
   papeisLista: Record<string, Papel>; // por listaId
   criadoPor: string;
+  // Copiados no convite porque quem ainda não aceitou não pode ler a empresa nem os membros.
+  nomeEmpresa: string;
+  convidadoPorNome: string;
 }
 
 export interface Espaco {

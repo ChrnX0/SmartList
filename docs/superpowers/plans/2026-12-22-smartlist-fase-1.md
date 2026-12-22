@@ -88,7 +88,7 @@ Rodei no emulador do Firestore, em 2026-12-22, um protótipo das regras com 19 v
 - desfazer duas vezes, restaurar duas vezes e reenviar a mesma baixa são recusados;
 - quem não está em `leitores` não lê; organizador lê tudo.
 
-**Limite da prova:** o emulador aceitou lote de 15 itens, que faz mais consultas do que as [20 por lote](https://firebase.google.com/docs/firestore/security/rules-conditions#access_call_limits) documentadas para produção. Ele não serve para testar esse limite. Por isso o plano fixa 8 itens por lote e testa no projeto real (Tarefa 13).
+**Limite da prova:** o emulador aceitou lote de 15 itens, que faz mais consultas do que as [20 por lote](https://firebase.google.com/docs/firestore/security/rules-conditions#access_call_limits) documentadas para produção. Ele não serve para testar esse limite. Por isso o plano fixa 5 itens por lote (cada item faz 4 consultas, e 5 × 4 = 20) e confere no projeto real antes das telas (Tarefa 7).
 
 ## Modelo de dados
 
@@ -96,7 +96,8 @@ Rodei no emulador do Firestore, em 2026-12-22, um protótipo das regras com 19 v
 empresas/{empresaId}            nome, criadoPor, criadoEm
   membros/{uid}                 uid, nome, email, fotoUrl, organizador, avisos{listaId: bool}
     aparelhos/{fid}             atualizadoEm                    (fid = endereço do aparelho para avisos)
-  convites/{email minúsculo}    email, organizador, papeisEspaco{espacoId: Papel}, papeisLista{listaId: Papel}, criadoPor
+  convites/{email minúsculo}    email, organizador, papeisEspaco{espacoId: Papel}, papeisLista{listaId: Papel}, criadoPor,
+                                nomeEmpresa, convidadoPorNome
   espacos/{espacoId}            nome, ordem, papeis{uid: Papel}, criadores[uid], arquivado
   listas/{listaId}              nome, espacoId, campos[], agrupamento[], temQuantidade, unidades[],
                                 papeis{uid: Papel}, papeisEspaco{uid: Papel}*, leitores[uid]*, leitoresRef[uid]*,
@@ -232,7 +233,7 @@ test('abre sem internet depois da primeira visita', async ({ page, context }) =>
   - `agrupar(itens: Item[], lista: Lista, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>, nomes?: Map<string, string>): Grupo[]` com `Grupo = { chave: string; titulo: string; total: number; grupos: Grupo[]; itens: Item[] }`
   - `papelNaLista(lista: Lista, membro: Membro): Papel | 'organizador' | null` (o maior entre `papeis` e `papeisEspaco`)
   - `tituloItem(item: Item, lista: Lista, refs: Map<string, Map<string, Item>>, listasRef: Map<string, Lista>): string` (primeiro campo `texto` ou `referencia` não removido; vazio vira "Sem nome")
-  - `MODELOS: Record<'pedidoLoja'|'compras'|'manutencao'|'pedidoCliente', Pick<Lista,'campos'|'agrupamento'|'temQuantidade'|'unidades'>>`
+  - `MODELOS: Readonly<Record<'pedidoLoja'|'compras'|'manutencao'|'pedidoCliente', Modelo>>`, com `Modelo` = `Pick<Lista,'campos'|'agrupamento'|'temQuantidade'|'unidades'>` somente leitura em todos os níveis; quem cria lista copia antes (Tarefa 9)
 
 - [ ] **Step 1: testes que falham.**
 
@@ -294,7 +295,8 @@ function hist() { return getAfter(caminhoHistorico(request.resource.data.ultimo.
 function alvo() { return get(caminhoHistorico(hist().alvo)).data; }
 
 // comum a toda alteração
-hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && hist().uid == request.auth.uid && request.resource.data.ultimo.uid == request.auth.uid
+hist().registradoEm == request.time   // o registro nasceu neste lote: um antigo não soma de novo
+&& hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && hist().uid == request.auth.uid && request.resource.data.ultimo.uid == request.auth.uid
 && request.resource.data.baixada == resource.data.baixada + hist().quantidade && request.resource.data.baixada >= 0
 
 // baixa        papel editor|baixa|organizador; quantidade > 0; muda só baixada e ultimo
@@ -308,6 +310,8 @@ hist().itemId == itemId && hist().tipo == request.resource.data.ultimo.tipo && h
 // criacao      editor|organizador; quantidade == 0; baixada == 0; pedida > 0; campos * nulos
 
 // no histórico: registradoEm == request.time, uid == request.auth.uid e o item, depois do lote, tem ultimo.id == histId
+// endereço reservado: estorno mora em 'estorno_' + alvo, e nenhum outro tipo usa id que começa com 'estorno_'
+//   (senão alguém ocuparia o endereço e impediria o desfazer)
 ```
 
 `em` não é conferido: recusar por relógio errado faria a pessoa perder a baixa.
@@ -367,12 +371,13 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
   - Gatilhos `aoMudarAcesso` (espaços, listas e membros: três exportações sobre `acessos.ts`) e `aoMudarItem`; Node 24, `southamerica-east1`, `maxInstances: 5`
   - `<Folha aberta titulo aoFechar>`, `<Aviso texto acao?>`, `<Foto membro>`
 
-- [ ] **Step 1: testes que falham de acessos.** Espaço liberado para Bia: todas as listas dele ganham `papeisEspaco.bia` e `leitores` com Bia; lista nova no espaço, também; retirar desfaz, mas preserva acesso direto; Pedido que referencia Produtos: leitores do Pedido entram em `leitoresRef` de Produtos, e saem quando a referência é removida; **referência só vale se `estruturaPor` é organizador ou já lê a lista de destino**; `duplicadaDe` copia `papeis` só se `criadoPor` tinha acesso à origem; convite aceito aplica papéis e é apagado; membro removido some de tudo.
+- [ ] **Step 1: testes que falham de acessos.** Espaço liberado para Bia: todas as listas dele ganham `papeisEspaco.bia` e `leitores` com Bia; lista nova no espaço, também; retirar desfaz, mas preserva acesso direto; Pedido que referencia Produtos: leitores do Pedido entram em `leitoresRef` de Produtos, e saem quando a referência é removida; **referência só vale se `estruturaPor` é organizador ou já lê a lista de destino; a inválida é APAGADA, em `referencias` e no campo (`listaRef` sai e o campo fica `removido: true`)**; **assinatura emprestada: Caio, que só cria listas, cria uma apontando para a Secreta; a referência é apagada; depois a organizadora edita os campos dessa lista e Caio continua fora de `leitoresRef` da Secreta**; `duplicadaDe` copia `papeis` só se `criadoPor` tinha acesso à origem; convite aceito aplica papéis e é apagado, para não servir de novo a quem for removido; membro removido some de tudo.
 - [ ] **Step 2: testes que falham de conclusão.** `baixada >= pedida` grava `concluidoEm` = o menor entre `ultimo.em` e `agora`; restaurar ou aumentar `pedida` volta a nulo; último item aberto concluído grava `lista.concluidaEm`; restaurar apaga; lista vazia ou só com excluídos não conclui; rodar duas vezes não grava de novo.
 - [ ] **Step 3:** implementar em transação, sempre relendo o documento atual (eventos podem chegar repetidos e fora de ordem) e gravando só se algo mudou, para o gatilho não se chamar sem fim. Rodar `npm run test:functions`: PASS.
 - [ ] **Step 4:** montar `Exemplo.tsx` com dados falsos do desenho (Picolé, Tradicionais, Skimos), claro e escuro, em 360×740. Direção: fundo neutro, uma cor de destaque, número grande e alinhado à direita, cabeçalho de grupo fixo ao rolar, animação só ao recolher e com `prefers-reduced-motion` respeitado.
 - [ ] **Step 5: aprovação do dono** sobre as imagens. As telas seguintes usam estes componentes.
-- [ ] **Step 6:** incluir `test:functions` no CI e `,functions` no trabalho `publicar`; commit `feat: functions de acesso e conclusão, base visual`.
+- [ ] **Step 6: conferência no projeto real**, assim que ele existir e antes de qualquer tela, com empresa de teste: um lote de 5 itens novos com histórico (confirma as 20 consultas por lote, que o emulador não cobra) e uma escrita de cada tipo de histórico. O mesmo lote confere o limite de [1.000 expressões por pedido](https://firebase.google.com/docs/firestore/quotas#security_rules): cada item com histórico usa cerca de 600, e a documentação não diz se o lote soma. Se for recusado, reduzir o lote ou as regras antes da Tarefa 8.
+- [ ] **Step 7:** incluir `test:functions` no CI e `,functions` no trabalho `publicar`; commit `feat: functions de acesso e conclusão, base visual`.
 
 ---
 
@@ -389,10 +394,10 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 
 **Interfaces:**
 - Consumes: `useSessao`, `enviar`
-- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
+- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
 
 - [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê "Ana convidou você para Sorvetes Teste", aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma.
-- [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
+- [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. `convidar` grava também `nomeEmpresa` e `convidadoPorNome`, tirados de `useEmpresa`: antes de aceitar, a pessoa só pode ler o convite. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
 - [ ] **Step 3:** PASS. Commit `feat: empresa e convites`.
 
 ### Task 9: Espaços e criação de listas
@@ -408,7 +413,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Produces: `useListas(): Lista[]`; `useEspacos(): Espaco[]`; `criarEspaco(nome: string): string`; `criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string`; `salvarEstrutura(lista: Lista, e: Pick<Lista,'campos'|'agrupamento'|'unidades'|'temQuantidade'>): void`; `arquivarLista(lista: Lista, valor: boolean): void`; `arquivarEspaco(espaco: Espaco, valor: boolean): void`
 
 - [ ] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
-- [ ] **Step 2:** implementar. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
+- [ ] **Step 2:** implementar. `MODELOS` é somente leitura: `criarLista` copia o modelo (`structuredClone`) para um tipo que pode ser alterado. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
 - [ ] **Step 3:** PASS. Commit `feat: espaços, listas e campos`.
 
 ### Task 10: A tela da lista
@@ -444,7 +449,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Produces: `definirPapel(lista: Lista, uid: string, papel: Papel | null): void`; `definirPapelEspaco(espaco: Espaco, uid: string, papel: Papel | null): void`; `definirCriador(espaco: Espaco, uid: string, pode: boolean): void`; `duplicarLista(lista: Lista, nome: string, itens: Item[] | null): string`
 
 - [ ] **Step 1: testes que falham.** `definirPapel(…, null)` tira a pessoa de `papeis` **e** de `leitores` na mesma gravação, para valer na hora; Bia com a lista aberta perde o acesso e vê "Você não tem mais acesso a esta lista", sem os itens; Loja A, em `criadores`, cria lista no espaço liberado e não em outro.
-- [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; 20 itens viram 3 lotes de no máximo 8.
+- [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; a lista nova vai numa gravação própria, antes dos itens (no mesmo lote, as regras ainda não a enxergam); 20 itens viram 4 lotes de no máximo 5, porque cada item faz 4 consultas e o limite é 20 por lote.
 - [ ] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
 - [ ] **Step 4:** PASS. Commit `feat: compartilhamento, duplicar e arquivar`.
 
@@ -480,7 +485,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 
 - [ ] **Step 1: teste `dia-real`.** Organizador cria Produtos e "Pedido · Loja A" que o referencia; libera Loja A como Editor e Fábrica como "Só dá baixa"; Loja A pede 3 sabores offline e reconecta; Fábrica baixa um parcial e um com excedente; renomear o sabor em Produtos aparece no pedido; concluir tudo data a lista; duplicar abre o pedido seguinte. Um quarto membro não vê nada disso.
 - [ ] **Step 2:** acessibilidade: `@axe-core/playwright` sem falhas sérias em início, lista e compartilhar; lista utilizável só com teclado.
-- [ ] **Step 3: no projeto real**, com empresa de teste: duplicar lista com 20 itens (confirma o limite de consultas por lote que o emulador não cobra) e uma escrita de cada tipo de histórico.
+- [ ] **Step 3: no projeto real**, com empresa de teste: duplicar uma lista com 20 itens pelo app. Os limites das regras (20 consultas por lote e 1.000 expressões) já foram conferidos na Tarefa 7; aqui se confirma o caminho completo.
 - [ ] **Step 4:** depois de um dia de uso, comparar leituras e gravações no console com as cotas gratuitas: 50 mil leituras e 20 mil gravações por dia. Anotar no `ensaio.md`.
 - [ ] **Step 5:** domínio: comprar, ligar ao Pages, incluir nos domínios autorizados do Auth. Quem instalou pelo `pages.dev` precisa instalar de novo e entrar outra vez: fazer isto **antes** de distribuir à equipe. Conferir antes que ninguém tem alterações pendentes no endereço antigo.
 - [ ] **Step 6: ensaio do dono** com 3 celulares, seguindo `ensaio.md`, incluindo modo avião. Commit `docs: guias de estreia`.

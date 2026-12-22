@@ -91,10 +91,10 @@ describe('criar item', () => {
     await assertSucceeds(criar('olga'));
   });
 
-  test('lote de 8 itens novos', async () => {
+  test('lote de 5 itens novos', async () => {
     const b = como('ana');
     const lote = writeBatch(b);
-    for (let n = 0; n < 8; n++) porMovimento(b, lote, l, { uid: 'ana', tipo: 'criacao', itemId: `n${n}`, noHistorico: { silencioso: true } });
+    for (let n = 0; n < 5; n++) porMovimento(b, lote, l, { uid: 'ana', tipo: 'criacao', itemId: `n${n}`, noHistorico: { silencioso: true } });
     await assertSucceeds(lote.commit());
   });
 });

@@ -7,6 +7,14 @@
         { "fieldPath": "excluidoEm", "order": "ASCENDING" },
         { "fieldPath": "concluidoEm", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "historico",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "itemId", "order": "ASCENDING" },
+        { "fieldPath": "registradoEm", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

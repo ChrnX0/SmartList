@@ -215,6 +215,21 @@ describe('convite', () => {
     await assertSucceeds(tentar({}));
   });
 
+  test('convite diz o nome da empresa e o de quem convidou', async () => {
+    const z = emailDe('zeca');
+    const olga = doc(como('olga'), caminho(z));
+    for (const campo of ['nomeEmpresa', 'convidadoPorNome']) {
+      for (const errado of ['', '   ', 5, null]) await assertFails(setDoc(olga, convite(z, { [campo]: errado })));
+      const incompleto: Record<string, unknown> = convite(z);
+      delete incompleto[campo];
+      await assertFails(setDoc(olga, incompleto));
+    }
+    await assertSucceeds(setDoc(olga, convite(z)));
+    // A pessoa convidada lê os dois antes de aceitar, quando ainda não pode ler a empresa.
+    expect((await assertSucceeds(getDoc(doc(como('zeca'), caminho(z))))).data()).toMatchObject({ nomeEmpresa: 'Sorvetes Teste', convidadoPorNome: 'Olga' });
+    await assertFails(getDoc(doc(como('zeca'), e)));
+  });
+
   test('dono do e-mail acha o próprio convite, mas não mexe nele', async () => {
     const z = emailDe('zeca');
     await semRegras((b) => setDoc(doc(b, caminho(z)), convite(z)));

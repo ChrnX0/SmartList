@@ -43,7 +43,7 @@ export const lista = (uid: string, mais: DocumentData = {}) => ({
 });
 
 export const convite = (email: string, mais: DocumentData = {}) =>
-  ({ email, organizador: false, papeisEspaco: {}, papeisLista: {}, criadoPor: 'olga', ...mais });
+  ({ email, organizador: false, papeisEspaco: {}, papeisLista: {}, criadoPor: 'olga', nomeEmpresa: 'Sorvetes Teste', convidadoPorNome: 'Olga', ...mais });
 
 export const item = (uid: string, histId: string, mais: DocumentData = {}) => ({
   valores: { produto: 'Morango' }, pedida: 6000, baixada: 0, unidade: 'unidade', dataPedido: '2026-12-22',

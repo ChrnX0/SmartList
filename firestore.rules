@@ -26,6 +26,9 @@ service cloud.firestore {
       return papeis is map && papeis.values().hasOnly(['editor', 'baixa', 'leitor']);
     }
 
+    // Texto preenchido de verdade; só espaços não vale.
+    function textoPreenchido(texto) { return texto is string && texto.trim().size() > 0; }
+
     function logado() { return request.auth != null; }
 
     // O e-mail da conta, em minúsculas porque é assim que o convite é gravado.
@@ -121,10 +124,12 @@ service cloud.firestore {
       match /convites/{email} {
         // O endereço do documento é o e-mail em minúsculas: é por ele que a pessoa convidada é achada.
         function conviteValido() {
-          return temExatamente(depois(), ['email', 'organizador', 'papeisEspaco', 'papeisLista', 'criadoPor'])
+          return temExatamente(depois(), ['email', 'organizador', 'papeisEspaco', 'papeisLista', 'criadoPor',
+              'nomeEmpresa', 'convidadoPorNome'])
             && depois().email == email && email == email.lower()
             && depois().organizador is bool && depois().criadoPor == request.auth.uid
-            && papeisValidos(depois().papeisEspaco) && papeisValidos(depois().papeisLista);
+            && papeisValidos(depois().papeisEspaco) && papeisValidos(depois().papeisLista)
+            && textoPreenchido(depois().nomeEmpresa) && textoPreenchido(depois().convidadoPorNome);
         }
 
         // A pessoa convidada também lê, pela regra "Quem me convidou?" acima.
