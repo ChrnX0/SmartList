@@ -5,3 +5,7 @@ playwright-report/
 *.log
 .env
 .env.*
+!.env.example
+!.env.emulador
+dist-emulador/
+.firebase/

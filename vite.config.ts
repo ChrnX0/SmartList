@@ -2,7 +2,9 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // A versão dos testes vai para outra pasta, para nunca ser medida ou publicada no lugar da real.
+  build: { outDir: mode === 'emulador' ? 'dist-emulador' : 'dist' },
   plugins: [
     react(),
     VitePWA({
@@ -13,6 +15,7 @@ export default defineConfig({
       injectManifest: { rollupFormat: 'iife' },
       // Quem usa decide quando atualizar: trocar a versão sozinho poderia recarregar a tela no meio do trabalho.
       registerType: 'prompt',
+      includeAssets: ['icones/icone.svg'],
       manifest: {
         name: 'SmartList',
         short_name: 'SmartList',
@@ -30,4 +33,4 @@ export default defineConfig({
       },
     }),
   ],
-});
+}));

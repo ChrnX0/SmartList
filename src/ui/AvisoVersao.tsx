@@ -5,7 +5,9 @@ export function AvisoVersao() {
   const {
     needRefresh: [temVersaoNova],
     updateServiceWorker,
-  } = useRegisterSW();
+  } = useRegisterSW({
+    onRegisterError: (erro) => console.error(erro),
+  });
 
   // A região fica sempre na página para o leitor de tela anunciar quando o texto aparecer.
   return (

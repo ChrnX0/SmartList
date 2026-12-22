@@ -33,10 +33,10 @@ test('avisa que há versão nova e atualiza ao tocar em Atualizar', async ({ pag
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
 
-  const original = await readFile('dist/sw.js', 'utf8');
+  const original = await readFile('dist-emulador/sw.js', 'utf8');
   try {
     // Um byte diferente basta para o navegador tratar como versão nova.
-    await writeFile('dist/sw.js', `${original}\n// versão nova`);
+    await writeFile('dist-emulador/sw.js', `${original}\n// versão nova`);
     await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
 
     await expect(page.getByRole('status')).toContainText('Nova versão disponível');
@@ -47,6 +47,15 @@ test('avisa que há versão nova e atualiza ao tocar em Atualizar', async ({ pag
     await expect(page.getByRole('heading', { name: 'SmartList' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Atualizar' })).toBeHidden();
   } finally {
-    await writeFile('dist/sw.js', original);
+    await writeFile('dist-emulador/sw.js', original);
   }
+});
+
+test('o ícone da aba também funciona sem internet', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await context.setOffline(true);
+  const ok = await page.evaluate(() => fetch('/icones/icone.svg').then((r) => r.ok, () => false));
+  expect(ok).toBe(true);
 });
