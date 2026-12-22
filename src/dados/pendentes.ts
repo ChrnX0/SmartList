@@ -38,6 +38,7 @@ const daAba = new Map<string, Operacao>();
 // Cada aba segura uma trava enquanto existe; o navegador a solta quando a aba fecha ou trava de vez.
 // É assim que as outras sabem se quem gravou ainda está lá para dar o resultado.
 const travas = globalThis.navigator?.locks as LockManager | undefined; // navegador antigo não tem
+const esquecidas = new Set<string>(); // para não voltarem se o localStorage não deixar apagar
 const nomeTrava = (aba: string) => `smartlist:aba:${aba}`;
 const ABA = globalThis.crypto.randomUUID?.() ?? String(Math.random()); // sem https o navegador não oferece randomUUID
 void travas?.request(nomeTrava(ABA), { mode: 'exclusive' }, () => new Promise(() => {})).catch(() => {});
@@ -65,7 +66,7 @@ function todas(): Operacao[] {
   const porId = new Map(daAba);
   for (const chave of chaves) {
     const op = lerGuardada(chave);
-    if (op && !porId.has(op.id)) porId.set(op.id, op);
+    if (op && !porId.has(op.id) && !esquecidas.has(op.id)) porId.set(op.id, op);
   }
   return [...porId.values()].sort((a, b) => a.em - b.em);
 }
@@ -80,6 +81,7 @@ function guardar(op: Operacao) {
 
 function esquecer(id: string) {
   daAba.delete(id);
+  esquecidas.add(id);
   tentar(() => localStorage.removeItem(PREFIXO + id), undefined);
   avisarMudanca();
 }
@@ -329,6 +331,9 @@ export async function conferirAntigas(): Promise<Operacao[]> {
       return null;
     }
     const recusada = { ...op, recusada: true, incerta: resultado === 'incerta' };
+    // Passa a ser desta aba: se não couber no localStorage, o aviso aparece mesmo assim
+    // e a operação não volta a ser conferida em laço.
+    daAba.set(op.id, recusada);
     guardar(recusada);
     return recusada;
   }));

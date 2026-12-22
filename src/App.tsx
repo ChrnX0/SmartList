@@ -8,6 +8,7 @@ import { AvisoRecusa } from './ui/AvisoRecusa';
 import { AvisoVersao } from './ui/AvisoVersao';
 import { BarraConexao } from './ui/BarraConexao';
 import { BotaoSair } from './ui/BotaoSair';
+import estilos from './ui/BotaoSair.module.css';
 
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
@@ -35,6 +36,18 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   );
 }
 
+/** O app não pode abrir sem misturar os dados de duas pessoas. Só tenta de novo quando a pessoa pede. */
+function Parado({ texto }: { texto: string }) {
+  return (
+    <>
+      <p role="alert">{texto}</p>
+      <button type="button" className={estilos.botao} onClick={() => window.location.reload()}>
+        Tentar de novo
+      </button>
+    </>
+  );
+}
+
 function Conteudo({ sessao, pendentes }: { sessao: Sessao; pendentes: number }) {
   switch (sessao.estado) {
     case 'dentro':
@@ -47,9 +60,11 @@ function Conteudo({ sessao, pendentes }: { sessao: Sessao; pendentes: number }) 
       return <p role="status">Apagando os dados da conta anterior…</p>;
     case 'sobras':
       return (
-        <p role="alert">
-          Ainda há dados da conta anterior neste aparelho. Feche as outras abas do SmartList e abra o app de novo.
-        </p>
+        <Parado texto="Ainda há dados da conta anterior neste aparelho. Feche as outras abas do SmartList e tente de novo." />
+      );
+    case 'falhou':
+      return (
+        <Parado texto="Não foi possível preparar este aparelho para a sua conta. Veja se há espaço livre na memória e tente de novo." />
       );
     case 'carregando':
       return null; // não mostra nada, para a tela de entrar não piscar

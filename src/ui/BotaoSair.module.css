@@ -34,3 +34,7 @@
   flex-wrap: wrap;
   gap: calc(var(--espaco) / 2);
 }
+
+.botao[aria-disabled='true'] {
+  cursor: progress;
+}

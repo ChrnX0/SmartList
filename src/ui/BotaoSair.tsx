@@ -27,6 +27,7 @@ export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: 
   }
 
   async function tentar(acao: () => Promise<unknown>) {
+    if (saindo) return;
     setErro(false);
     setSaindo(true);
     try {
@@ -48,7 +49,8 @@ export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: 
   const perde = pendentes > 0 || incerto;
   return (
     <>
-      <button type="button" className={estilos.botao} disabled={saindo} onClick={() => tentar(sair)}>
+      {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
+      <button type="button" className={estilos.botao} aria-disabled={saindo} onClick={() => tentar(sair)}>
         Sair
       </button>
       {erro && <p role="alert">Não foi possível sair. Tente de novo.</p>}

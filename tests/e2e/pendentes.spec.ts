@@ -1,4 +1,9 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import { globSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { entrarComo, montarLista, semRegras, uidDe } from './apoio';
 
@@ -210,7 +215,15 @@ test('app fechado no meio da saída: ao abrir de novo, termina de limpar antes d
   await comAna(page);
   const uid = await uidDe(page);
   // É assim que o aparelho fica se o app fechar logo depois do toque em Sair.
-  await page.evaluate((u) => localStorage.setItem('smartlist:limpar', u), uid);
+  await page.evaluate((u) => new Promise((sim, nao) => {
+    const pedido = indexedDB.open('smartlist');
+    pedido.onsuccess = () => {
+      const transacao = pedido.result.transaction('controle', 'readwrite');
+      transacao.objectStore('controle').put(u, 'saindo');
+      transacao.oncomplete = sim;
+    };
+    pedido.onerror = nao;
+  }), uid);
   await page.close();
   const nova = await context.newPage();
   await nova.goto('/');
@@ -367,4 +380,138 @@ test('se não der para apagar os dados, ninguém entra até conseguir', async ({
   await page.reload();
   await expect(botaoEntrar(page)).toBeVisible();
   expect(await guardadoNoAparelho(page)).not.toContain('Morango');
+});
+
+// ---------- O dono da cópia ----------
+
+test('dono e saída desatualizados no localStorage não apagam a cópia nem a fila de quem está usando', async ({ page, context }) => {
+  const ref = await comAna(page);
+  await semInternet(context, page, true);
+  await baixar(page, ref, 2000);
+  await naFila(page);
+  // Depois de uma queda o disco pode devolver um localStorage velho, com o que era verdade antes de a Ana entrar.
+  await page.evaluate(() => {
+    localStorage.setItem('smartlist:dono', 'outra-pessoa');
+    localStorage.setItem('smartlist:limpar', 'outra-pessoa');
+  });
+  await page.reload();
+  await expect(page.getByText('Ana')).toBeVisible();
+  await uidDe(page);
+  expect((await abrirItem(page, ref)).baixada).toBe(2000);
+  await semInternet(context, page, false);
+  await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
+  expect(await page.evaluate(() => localStorage.getItem('smartlist:dono'))).toBeNull();
+});
+
+for (const via of ['sair', 'sessão cai']) {
+  test(`o navegador morre depois da troca de pessoa (${via}): a baixa da Bia não se perde`, async () => {
+    test.setTimeout(120_000);
+    const pasta = await mkdtemp(join(tmpdir(), 'perfil-'));
+    const abrir = () => chromium.launchPersistentContext(pasta, {
+      baseURL: 'http://localhost:4173', executablePath: process.env.CHROMIUM_PATH || undefined,
+    });
+    let contexto = await abrir();
+    try {
+      let page = contexto.pages()[0]!;
+      await comAna(page);
+      await page.waitForTimeout(15_000); // tempo de o navegador levar ao disco o que sabe da Ana
+      if (via === 'sair') await botaoSair(page).click();
+      else await page.evaluate(() => window.bancada!.derrubarSessao());
+      await expect(botaoEntrar(page)).toBeVisible();
+      await entrarComo(page, bia).catch(() => {}); // a página pode recarregar antes de responder
+      await expect(page.getByText('Bia')).toBeVisible({ timeout: 20_000 });
+      const ref = await montarLista([await uidDe(page)]);
+      await abrirItem(page, ref);
+      await semInternet(contexto, page, true);
+      await baixar(page, ref, 2000);
+      await naFila(page);
+      await page.waitForTimeout(3000);
+
+      spawnSync('pkill', ['-9', '-f', '--', `--user-data-dir=${pasta}`]);
+      await new Promise((r) => setTimeout(r, 1500));
+      for (const trava of globSync(`${pasta}/Singleton*`)) await rm(trava, { force: true });
+      contexto = await abrir();
+      await contexto.setOffline(true);
+      page = contexto.pages()[0]!;
+      await page.goto('/');
+      await expect(page.getByText('Bia')).toBeVisible({ timeout: 20_000 });
+      await uidDe(page);
+      expect((await abrirItem(page, ref)).baixada).toBe(2000);
+      await contexto.setOffline(false);
+      await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
+    } finally {
+      await contexto.close().catch(() => {});
+      await rm(pasta, { recursive: true, force: true });
+    }
+  });
+}
+
+test('se não der para registrar o novo dono, para e explica, sem recarregar em laço', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...a) {
+      if (sessionStorage.getItem('cheio') && this.transaction.db.name === 'smartlist') throw new DOMException('cheio', 'QuotaExceededError');
+      return original.apply(this, a);
+    };
+  });
+  await comAna(page);
+  await page.evaluate(() => window.bancada!.derrubarSessao());
+  await expect(botaoEntrar(page)).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('cheio', 'sim'));
+  let cargas = 0;
+  page.on('load', () => cargas++);
+  await entrarComo(page, bia).catch(() => {});
+  await expect(page.getByText('Não foi possível preparar este aparelho para a sua conta.')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  expect(cargas).toBeLessThanOrEqual(1);
+  await expect(page.getByText('Bia')).toBeHidden();
+  expect(await guardadoNoAparelho(page)).not.toContain('Morango');
+
+  await page.evaluate(() => sessionStorage.removeItem('cheio'));
+  const tentar = page.getByRole('button', { name: 'Tentar de novo' });
+  expect((await tentar.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await tentar.click();
+  await expect(page.getByText('Bia')).toBeVisible();
+});
+
+test('navegador sem IndexedDB não guarda cópia: entra e sai sem bloqueio', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
+  await page.goto('/');
+  await entrarComo(page, ana);
+  await expect(page.getByText('Ana')).toBeVisible();
+  await botaoSair(page).click();
+  await expect(botaoEntrar(page)).toBeVisible({ timeout: 20_000 });
+  await entrarComo(page, bia);
+  await expect(page.getByText('Bia')).toBeVisible();
+});
+
+test('outra aba suspensa no meio da limpeza não prende esta para sempre', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await comAna(page);
+  const suspensa = await context.newPage();
+  await suspensa.goto('/icones/icone.svg');
+  await suspensa.evaluate(() => { void navigator.locks.request('smartlist:limpeza', () => new Promise(() => {})); });
+  await page.evaluate(() => window.bancada!.derrubarSessao());
+  await expect(botaoEntrar(page)).toBeVisible();
+  await entrarComo(page, bia);
+  await expect(page.getByText('Ainda há dados da conta anterior neste aparelho.')).toBeVisible({ timeout: 30_000 });
+  await suspensa.close();
+  await page.getByRole('button', { name: 'Tentar de novo' }).click();
+  await expect(page.getByText('Bia')).toBeVisible({ timeout: 20_000 });
+});
+
+test('fechar o aviso de sair devolve o foco ao botão, mesmo depois da espera', async ({ page, context }) => {
+  const ref = await comAna(page);
+  await semInternet(context, page, true);
+  await baixar(page, ref, 2000);
+  await naFila(page);
+  await page.evaluate(() => Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')).forEach((c) => localStorage.removeItem(c)));
+  await page.reload();
+  await uidDe(page);
+  await botaoSair(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('Pode haver alterações');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(botaoSair(page)).toBeFocused();
 });

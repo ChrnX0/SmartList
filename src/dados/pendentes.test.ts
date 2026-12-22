@@ -319,3 +319,22 @@ test('recusa de uma aba aparece na outra e some das duas', async () => {
   act(() => void window.dispatchEvent(new StorageEvent('storage', { key: chave!, newValue: null })));
   expect(naPrimeira.result.current).toEqual([]);
 });
+
+test('sem espaço para marcar a recusa: o aviso aparece mesmo assim e a conferência não repete em laço', async () => {
+  const t = travas();
+  const dona = await abrirAba();
+  dona.enviar(baixa, nunca);
+  t.fechar(t.nomes()[0]!);
+  const fica = await abrirAba();
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('cheio', 'QuotaExceededError'); });
+  const parar = fica.vigiarAntigas();
+  const { result } = renderHook(() => fica.useRecusas());
+  await vi.waitFor(() => expect(result.current).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(falso.lerDoServidor.mock.calls.length).toBeLessThanOrEqual(4); // duas olhadas, no máximo duas vezes
+  expect(fica.contarPendentes()).toBe(0);
+  act(() => fica.dispensarRecusas(result.current));
+  expect(result.current).toEqual([]);
+  expect(localStorage.length).toBe(0);
+  parar();
+});

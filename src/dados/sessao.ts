@@ -3,38 +3,38 @@ import { terminate, waitForPendingWrites } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { auth, db } from './firebase';
 import {
-  avisarOutrasAbas, CHAVE_RECOMECAR, comPrazo, donoDaCopia, limparCopia, limpezaPendente, marcarLimpeza, registrarDono, umaPorVez,
+  apagarChavesAntigas, avisarOutrasAbas, CHAVE_RECOMECAR, comPrazo, gravarControle, lerControle, limparCopia, umaPorVez,
 } from './limpeza';
 import { contarPendentes, esquecerPessoa, haRecusas } from './pendentes';
 
 /**
  * `saindo`: apagando os dados de quem tocou em Sair. `limpando`: apagando os de quem usou o aparelho antes.
- * `sobras`: não deu para apagar; ninguém usa o app até conseguir.
+ * `sobras`: não deu para apagar. `falhou`: não deu para registrar de quem é a cópia. Nos dois, ninguém usa o app até conseguir.
  */
 export type Sessao =
-  | { estado: 'carregando' | 'fora' | 'saindo' | 'limpando' | 'sobras'; usuario: null }
+  | { estado: 'carregando' | 'fora' | 'saindo' | 'limpando' | 'sobras' | 'falhou'; usuario: null }
   | { estado: 'dentro'; usuario: User };
 
 export function useSessao(): Sessao {
-  const [sessao, setSessao] = useState<Sessao>(() => ({ estado: limpezaPendente() === null ? 'carregando' : 'saindo', usuario: null }));
+  const [sessao, setSessao] = useState<Sessao>({ estado: 'carregando', usuario: null });
   useEffect(() => {
     let ativo = true;
     let parar = () => {};
+    let mudancas = 0;
     const mostrar = (nova: Sessao) => { if (ativo) setSessao(nova); };
-    void terminarSaida().then((limpo) => {
+    const semUsuario = (estado: Exclude<Sessao['estado'], 'dentro'>) => mostrar({ estado, usuario: null });
+    void terminarSaida(() => semUsuario('saindo')).then((fim) => {
       if (!ativo) return;
-      if (!limpo) return mostrar({ estado: 'sobras', usuario: null });
-      parar = onAuthStateChanged(auth, (usuario) => {
+      if (fim !== 'pronto') return semUsuario(fim);
+      parar = onAuthStateChanged(auth, async (usuario) => {
+        const esta = ++mudancas;
         // Durante a saída não mostra a tela de entrar, para ninguém entrar no meio da limpeza.
-        if (!usuario) return mostrar({ estado: saindo ? 'saindo' : 'fora', usuario: null });
-        const dono = donoDaCopia();
-        if (dono === null || dono === usuario.uid) {
-          registrarDono(usuario.uid);
-          return mostrar({ estado: 'dentro', usuario });
-        }
-        // A sessão anterior acabou sem o botão Sair e a cópia ficou: some antes de esta pessoa ver o app.
-        mostrar({ estado: 'limpando', usuario: null });
-        void trocarDono(usuario.uid).then((limpou) => { if (!limpou) mostrar({ estado: 'sobras', usuario: null }); });
+        if (!usuario) return semUsuario(saindo ? 'saindo' : 'fora');
+        semUsuario('carregando');
+        const resultado = await prepararPara(usuario.uid, () => semUsuario('limpando'));
+        if (esta !== mudancas) return; // a conta mudou de novo enquanto preparava
+        if (resultado === 'pronto') return mostrar({ estado: 'dentro', usuario });
+        if (resultado !== 'recarregando') semUsuario(resultado);
       });
     });
     return () => { ativo = false; parar(); };
@@ -45,7 +45,7 @@ export function useSessao(): Sessao {
 // ---------- Apagar os dados de quem usou antes ----------
 
 let saindo = false;
-let saida: Promise<boolean> | undefined;
+let saida: ReturnType<typeof terminarSaida> | undefined;
 
 // Volta para o início, e não para o endereço atual, que pode ser o de uma lista de quem saiu.
 const recomecar = () => window.location.replace('/');
@@ -54,41 +54,58 @@ window.addEventListener('storage', (evento) => {
 });
 
 /** Se o app fechou no meio de uma saída, termina antes de abrir para outra pessoa. */
-function terminarSaida(): Promise<boolean> {
-  if (limpezaPendente() === null) return Promise.resolve(true);
-  return (saida ??= umaPorVez(async () => {
-    const uid = limpezaPendente();
-    if (uid === null) return true; // outra aba terminou enquanto esta esperava a vez
-    if (!(await comPrazo(signOut(auth)))) return false;
-    esquecerPessoa(uid);
-    return concluirSaida();
-  }));
+function terminarSaida(aoComecar: () => void): Promise<'pronto' | 'sobras' | 'falhou'> {
+  return (saida ??= (async () => {
+    apagarChavesAntigas();
+    const antes = await lerControle();
+    if (!antes) return 'falhou';
+    if (antes.saindo === null) return 'pronto';
+    aoComecar();
+    const limpo = await umaPorVez(async () => {
+      const uid = (await lerControle())?.saindo;
+      if (uid === null) return true; // outra aba terminou enquanto esta esperava a vez
+      if (uid === undefined || !(await comPrazo(signOut(auth)))) return false;
+      esquecerPessoa(uid);
+      return concluirSaida();
+    }).catch(() => false);
+    return limpo ? 'pronto' : 'sobras';
+  })());
 }
 
-async function concluirSaida(): Promise<boolean> {
-  // Se não conseguir, a marca fica, e a próxima abertura tenta de novo antes de deixar alguém entrar.
-  if (!(await limparCopia())) return false;
-  registrarDono(null);
-  marcarLimpeza(null);
-  return true;
-}
+// Se não conseguir, a marca `saindo` fica, e a próxima abertura tenta de novo antes de deixar alguém entrar.
+const concluirSaida = async () => (await limparCopia()) && gravarControle({ dono: null, saindo: null });
 
 /**
- * Apaga a cópia da pessoa anterior e recarrega. Os registros do que ela não enviou ficam em pendentes.ts:
- * a fila de envio some junto com a cópia, e ela precisa ser avisada quando voltar.
+ * Deixa a cópia do aparelho pronta para quem entrou. O dono novo está no disco antes de o app aparecer:
+ * nada desta pessoa pode entrar numa cópia que ainda consta como de outra.
  */
-async function trocarDono(uid: string): Promise<boolean> {
-  const limpo = await umaPorVez(async () => {
-    if (donoDaCopia() === uid) return true; // outra aba já limpou
+async function prepararPara(uid: string, aoLimpar: () => void): Promise<'pronto' | 'recarregando' | 'sobras' | 'falhou'> {
+  const antes = await lerControle();
+  if (antes?.dono === uid) return 'pronto';
+  const resultado = await umaPorVez(async () => {
+    const agora = await lerControle();
+    if (!agora) return 'falhou';
+    if (agora.dono === uid) {
+      // Outra aba preparou enquanto esta esperava. Se apagou uma cópia, o Firestore daqui foi encerrado junto.
+      encerrado = !!antes?.dono;
+      return 'pronto';
+    }
+    if (agora.dono === null) return (await gravarControle({ dono: uid })) ? 'pronto' : 'falhou';
+    // A sessão anterior acabou sem o botão Sair e a cópia ficou. Os registros do que aquela pessoa não enviou
+    // continuam em pendentes.ts: a fila some junto com a cópia, e ela precisa ser avisada quando voltar.
+    aoLimpar();
     await comPrazo(terminate(db));
-    if (!(await limparCopia())) return false;
-    registrarDono(uid);
+    encerrado = true;
+    if (!(await limparCopia())) return 'sobras';
+    if (!(await gravarControle({ dono: uid }))) return 'falhou';
     avisarOutrasAbas();
-    return true;
-  });
-  if (limpo) recomecar(); // o Firestore desta página foi encerrado
-  return limpo;
+    return 'pronto';
+  }).catch(() => 'sobras' as const);
+  if (resultado !== 'pronto' || !encerrado) return resultado;
+  recomecar(); // o Firestore desta página foi encerrado; só uma nova carga o traz de volta
+  return 'recarregando';
 }
+let encerrado = false;
 
 // ---------- Sair ----------
 
@@ -119,20 +136,21 @@ export async function sair(): Promise<'saiu' | 'ha-pendentes' | 'talvez-pendente
 export async function sairMesmoAssim(): Promise<void> {
   const uid = auth.currentUser?.uid ?? '';
   saindo = true;
-  marcarLimpeza(uid);
+  // Se não der para marcar, segue: o dono continua registrado e a cópia some quando outra pessoa entrar.
+  await gravarControle({ saindo: uid });
   try {
     await signOut(auth);
   } catch (erro) {
     saindo = false;
-    marcarLimpeza(null);
+    await gravarControle({ saindo: null });
     throw erro;
   }
   esquecerPessoa(uid);
   avisarOutrasAbas();
   await umaPorVez(async () => {
     await comPrazo(terminate(db)); // o banco precisa estar parado para ser apagado
-    if (limpezaPendente() !== null) await concluirSaida();
-  });
+    await concluirSaida();
+  }).catch(console.error); // a marca ficou: a próxima abertura termina
   recomecar();
 }
 

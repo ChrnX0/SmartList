@@ -2,38 +2,103 @@
 import { clearIndexedDbPersistence } from 'firebase/firestore';
 import { app, db } from './firebase';
 
-// O localStorage pode falhar; sem ele só se perde a memória entre aberturas, e a limpeza de agora acontece igual.
-function lerChave(chave: string): string | null {
+// ---------- De quem é a cópia ----------
+// Fica num banco próprio e não no localStorage, que o navegador leva ao disco com atraso: depois de uma queda
+// ele voltaria dizendo que a cópia é da pessoa anterior, e o app apagaria a de quem está usando.
+
+export type Controle = {
+  dono: string | null; // o uid de quem são as listas guardadas no aparelho
+  saindo: string | null; // o uid de quem tocou em Sair e ainda não teve os dados apagados
+};
+const TABELA = 'controle';
+
+// Sem IndexedDB o Firestore também não guarda cópia: não há o que controlar.
+const semBanco = () => typeof indexedDB === 'undefined' || !indexedDB;
+
+function abrirControle(): Promise<IDBDatabase> {
+  return new Promise((sim, nao) => {
+    const pedido = indexedDB.open('smartlist', 1);
+    pedido.onupgradeneeded = () => void pedido.result.createObjectStore(TABELA);
+    pedido.onsuccess = () => sim(pedido.result);
+    pedido.onerror = () => nao(pedido.error);
+  });
+}
+
+async function usarControle<T>(modo: IDBTransactionMode, fazer: (tabela: IDBObjectStore) => () => T): Promise<T> {
+  const banco = await abrirControle();
   try {
-    return localStorage.getItem(chave);
-  } catch {
-    return null;
+    return await new Promise<T>((sim, nao) => {
+      // 'strict': só dá por gravado depois de estar no disco.
+      const transacao = banco.transaction(TABELA, modo, { durability: 'strict' });
+      const resultado = fazer(transacao.objectStore(TABELA));
+      transacao.oncomplete = () => sim(resultado());
+      transacao.onabort = () => nao(transacao.error);
+    });
+  } finally {
+    banco.close();
   }
 }
-function gravarChave(chave: string, valor: string | null): void {
+
+/** Estas informações já ficaram no localStorage; o que sobrou lá pode estar velho e não vale mais. */
+export function apagarChavesAntigas(): void {
   try {
-    if (valor === null) localStorage.removeItem(chave);
-    else localStorage.setItem(chave, valor);
-  } catch { /* ver acima */ }
+    for (const chave of ['smartlist:dono', 'smartlist:limpar']) localStorage.removeItem(chave);
+  } catch { /* ninguém mais as lê */ }
 }
 
-/** O uid de quem saiu e ainda não teve os dados apagados. Se o app fechar no meio da limpeza, a próxima abertura continua. */
-export const limpezaPendente = () => lerChave('smartlist:limpar');
-export const marcarLimpeza = (uid: string | null) => gravarChave('smartlist:limpar', uid);
+/** Devolve null se não der para ler; aí não se sabe de quem é a cópia, e ninguém deve ver o app. */
+export async function lerControle(): Promise<Controle | null> {
+  if (semBanco()) return { dono: null, saindo: null };
+  let lido: Controle | null = null;
+  await comPrazo(usarControle('readonly', (tabela) => {
+    const [dono, saindo] = [tabela.get('dono'), tabela.get('saindo')];
+    return () => { lido = { dono: dono.result ?? null, saindo: saindo.result ?? null }; };
+  }));
+  return lido;
+}
 
-/** De quem é a cópia das listas guardada no aparelho. Serve para quando a sessão acaba sem o botão Sair. */
-export const donoDaCopia = () => lerChave('smartlist:dono');
-export const registrarDono = (uid: string | null) => gravarChave('smartlist:dono', uid);
+/** Termina só quando está no disco. Devolve false se não conseguiu. */
+export async function gravarControle(mudancas: Partial<Controle>): Promise<boolean> {
+  if (semBanco()) return true;
+  return comPrazo(usarControle('readwrite', (tabela) => {
+    for (const [chave, uid] of Object.entries(mudancas)) {
+      if (uid === null) tabela.delete(chave);
+      else tabela.put(uid, chave);
+    }
+    return () => true;
+  }));
+}
+
+// ---------- Entre as abas ----------
 
 // Mudar esta chave avisa as outras abas: elas também mostram os dados antigos e precisam recarregar.
 export const CHAVE_RECOMECAR = 'smartlist:recomecar';
-export const avisarOutrasAbas = () => gravarChave(CHAVE_RECOMECAR, String(Date.now()));
-
-/** Uma limpeza por vez entre as abas: uma atrasada não pode apagar o que a próxima pessoa já gravou. */
-export function umaPorVez<T>(fazer: () => Promise<T>): Promise<T> {
-  const travas = navigator.locks as LockManager | undefined; // navegador antigo não tem
-  return travas ? (travas.request('smartlist:limpeza', fazer) as Promise<T>) : fazer();
+export function avisarOutrasAbas(): void {
+  try {
+    localStorage.setItem(CHAVE_RECOMECAR, String(Date.now()));
+  } catch { /* sem localStorage as abas não se falam; elas ainda percebem a troca pela conta */ }
 }
+
+/**
+ * Uma limpeza por vez entre as abas: uma atrasada não pode apagar o que a próxima pessoa já gravou.
+ * Rejeita se a vez não chegar em 20 segundos: uma aba suspensa pelo celular não pode prender as outras para sempre.
+ */
+export async function umaPorVez<T>(fazer: () => Promise<T>): Promise<T> {
+  const travas = navigator.locks as LockManager | undefined; // navegador antigo não tem
+  if (!travas) return fazer();
+  const espera = new AbortController();
+  const relogio = setTimeout(() => espera.abort(), 20_000);
+  try {
+    return await (travas.request('smartlist:limpeza', { signal: espera.signal }, () => {
+      clearTimeout(relogio); // o prazo é só para a vez chegar
+      return fazer();
+    }) as Promise<T>);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
+// ---------- Apagar ----------
 
 /** Resultado da promessa, ou false se ela falhar ou demorar demais: uma aba travada não pode prender quem está saindo. */
 export function comPrazo(promessa: Promise<unknown>, prazoMs = 5000): Promise<boolean> {
