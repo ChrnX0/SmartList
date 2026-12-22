@@ -1,0 +1,256 @@
+import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, collectionGroup, getDoc, getDocs, query, serverTimestamp, where, type Firestore } from 'firebase/firestore';
+import { beforeEach, describe, expect, test } from 'vitest';
+import {
+  como, convite, deleteDoc, doc, emailDe, espaco, membro, montarEmpresa, novoId, semConta, semRegras, setDoc, updateDoc, writeBatch,
+} from './apoio';
+
+let e: string;
+beforeEach(async () => { e = await montarEmpresa(); });
+
+describe('empresa', () => {
+  const criar = (b: Firestore, uid: string, dados = {}, eu: Record<string, unknown> | null = {}) => {
+    const nova = `empresas/${novoId('n')}`;
+    const lote = writeBatch(b);
+    lote.set(doc(b, nova), { nome: 'Nova', criadoPor: uid, criadoEm: serverTimestamp(), ...dados });
+    if (eu) lote.set(doc(b, `${nova}/membros/${uid}`), membro(uid, { organizador: true, ...eu }));
+    return lote.commit();
+  };
+
+  test('membro lê; quem é de fora não', async () => {
+    await assertSucceeds(getDoc(doc(como('nina'), e)));
+    await assertFails(getDoc(doc(como('estranho'), e)));
+  });
+
+  test('qualquer pessoa logada cria, já como organizadora', async () => {
+    const zeca = como('zeca');
+    await assertSucceeds(criar(zeca, 'zeca'));
+    await assertFails(criar(zeca, 'zeca', {}, null)); // sem o próprio membro
+    await assertFails(criar(zeca, 'zeca', {}, { organizador: false }));
+    await assertFails(criar(zeca, 'zeca', {}, { email: 'outra@teste.com' }));
+    await assertFails(criar(zeca, 'zeca', { criadoPor: 'olga' }));
+    await assertFails(criar(zeca, 'zeca', { criadoEm: new Date(0) }));
+    await assertFails(criar(zeca, 'zeca', { nome: 5 }));
+    await assertFails(criar(zeca, 'zeca', { plano: 'extra' }));
+    await assertFails(criar(semConta(), 'zeca'));
+  });
+
+  test('não dá para criar a empresa pondo outra pessoa como organizadora', async () => {
+    const b = como('zeca');
+    const lote = writeBatch(b);
+    const nova = `empresas/${novoId('n')}`;
+    lote.set(doc(b, nova), { nome: 'Nova', criadoPor: 'zeca', criadoEm: serverTimestamp() });
+    lote.set(doc(b, `${nova}/membros/zeca`), membro('zeca', { organizador: true }));
+    lote.set(doc(b, `${nova}/membros/olga`), membro('olga', { organizador: true }));
+    await assertFails(lote.commit());
+  });
+
+  test('organizador muda só o nome; ninguém apaga', async () => {
+    await assertSucceeds(updateDoc(doc(como('olga'), e), { nome: 'Outro nome' }));
+    await assertFails(updateDoc(doc(como('ana'), e), { nome: 'Outro nome' }));
+    await assertFails(updateDoc(doc(como('olga'), e), { nome: 5 }));
+    await assertFails(updateDoc(doc(como('olga'), e), { criadoPor: 'otto' }));
+    await assertFails(updateDoc(doc(como('olga'), e), { criadoEm: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(como('olga'), e)));
+  });
+});
+
+describe('membro', () => {
+  const entrar = (b: Firestore, uid: string, mais = {}) => setDoc(doc(b, `${e}/membros/${uid}`), membro(uid, mais));
+  const convidar = (email: string, mais = {}) => semRegras((b) => setDoc(doc(b, `${e}/convites/${email}`), convite(email, mais)));
+
+  test('membros se veem; quem é de fora não vê ninguém', async () => {
+    await assertSucceeds(getDocs(collection(como('nina'), `${e}/membros`)));
+    await assertFails(getDocs(collection(como('estranho'), `${e}/membros`)));
+  });
+
+  test('busca as próprias participações em todas as empresas, e só as próprias', async () => {
+    const busca = (uid: string) => getDocs(query(collectionGroup(como('nina'), 'membros'), where('uid', '==', uid)));
+    const achados = await assertSucceeds(busca('nina'));
+    expect(achados.docs.map((d) => d.ref.path)).toContain(`${e}/membros/nina`);
+    await assertFails(busca('ana'));
+    await assertFails(getDocs(collectionGroup(como('nina'), 'membros')));
+    await assertFails(getDocs(query(collectionGroup(semConta(), 'membros'), where('uid', '==', 'nina'))));
+  });
+
+  test('entra quem tem convite; sem convite, não', async () => {
+    await assertFails(entrar(como('zeca'), 'zeca'));
+    await convidar(emailDe('zeca'));
+    await assertFails(entrar(como('intruso'), 'intruso'));
+    await assertSucceeds(entrar(como('zeca'), 'zeca'));
+  });
+
+  test('conta com letra maiúscula no e-mail usa o convite em minúsculas', async () => {
+    await convidar(emailDe('zeca'));
+    await assertSucceeds(entrar(como('zeca', { email: 'Zeca@Teste.com' }), 'zeca'));
+  });
+
+  test('convite com e-mail não verificado', async () => {
+    await convidar(emailDe('zeca'));
+    const b = como('zeca', { email_verified: false });
+    await assertFails(entrar(b, 'zeca'));
+    await assertFails(getDoc(doc(b, `${e}/convites/${emailDe('zeca')}`)));
+    await assertSucceeds(entrar(como('zeca'), 'zeca'));
+  });
+
+  test('entra com o que o convite diz, sem se dar mais poder nem trocar de identidade', async () => {
+    await convidar(emailDe('zeca'));
+    const zeca = como('zeca');
+    await assertFails(entrar(zeca, 'zeca', { organizador: true }));
+    await assertFails(entrar(zeca, 'zeca', { uid: 'olga' }));
+    await assertFails(entrar(zeca, 'zeca', { email: emailDe('olga') }));
+    await assertFails(entrar(zeca, 'zeca', { papeis: { l1: 'editor' } }));
+    await assertFails(entrar(zeca, 'zeca', { avisos: 'sim' }));
+    await assertFails(entrar(zeca, 'zeca', { nome: 5 }));
+    await assertFails(setDoc(doc(zeca, `${e}/membros/comparsa`), membro('zeca')));
+    await assertFails(setDoc(doc(zeca, `${e}/membros/comparsa`), membro('comparsa', { email: emailDe('zeca') })));
+    await convidar(emailDe('chefe'), { organizador: true });
+    await assertFails(entrar(como('chefe'), 'chefe'));
+    await assertSucceeds(entrar(como('chefe'), 'chefe', { organizador: true }));
+  });
+
+  test('criador da empresa que foi removido não volta sozinho', async () => {
+    await assertSucceeds(deleteDoc(doc(como('otto'), `${e}/membros/olga`)));
+    await assertFails(entrar(como('olga'), 'olga', { organizador: true }));
+  });
+
+  test('organizador promove e rebaixa os outros, nunca a si mesmo', async () => {
+    const olga = como('olga');
+    await assertSucceeds(updateDoc(doc(olga, `${e}/membros/ana`), { organizador: true }));
+    await assertSucceeds(updateDoc(doc(olga, `${e}/membros/otto`), { organizador: false }));
+    await assertFails(updateDoc(doc(olga, `${e}/membros/olga`), { organizador: false }));
+    await assertFails(updateDoc(doc(olga, `${e}/membros/bia`), { organizador: 'sim' }));
+    await assertFails(updateDoc(doc(olga, `${e}/membros/bia`), { uid: 'olga' }));
+    await assertFails(updateDoc(doc(olga, `${e}/membros/bia`), { email: emailDe('olga') }));
+  });
+
+  test('membro se promove a organizador', async () => {
+    const ana = doc(como('ana'), `${e}/membros/ana`);
+    await assertFails(updateDoc(ana, { organizador: true }));
+    await assertFails(updateDoc(ana, { nome: 'Ana', organizador: true }));
+    await assertFails(setDoc(ana, membro('ana', { organizador: true })));
+    await assertFails(updateDoc(doc(como('ana'), `${e}/membros/bia`), { organizador: true }));
+    await assertSucceeds(updateDoc(ana, { nome: 'Ana' }));
+  });
+
+  test('a própria pessoa muda só nome, foto e avisos', async () => {
+    const ana = doc(como('ana'), `${e}/membros/ana`);
+    await assertSucceeds(updateDoc(ana, { nome: 'Ana', fotoUrl: 'https://exemplo.com/a.png', 'avisos.l1': false }));
+    await assertFails(updateDoc(ana, { email: 'nova@teste.com' }));
+    await assertFails(updateDoc(ana, { uid: 'bia' }));
+    await assertFails(updateDoc(ana, { fotoUrl: null }));
+    await assertFails(updateDoc(ana, { 'avisos.l1': 'talvez' }));
+    await assertFails(updateDoc(ana, { extra: 1 }));
+    await assertFails(updateDoc(doc(como('bia'), `${e}/membros/ana`), { nome: 'Outra' }));
+  });
+
+  test('organizador remove os outros, menos a si mesmo', async () => {
+    await assertSucceeds(deleteDoc(doc(como('olga'), `${e}/membros/ana`)));
+    await assertFails(deleteDoc(doc(como('olga'), `${e}/membros/olga`)));
+    await assertFails(deleteDoc(doc(como('bia'), `${e}/membros/leo`)));
+    await assertFails(deleteDoc(doc(como('bia'), `${e}/membros/bia`)));
+  });
+
+  test('organizador de uma empresa não manda em outra', async () => {
+    const outra = await montarEmpresa();
+    await semRegras((b) => setDoc(doc(b, `${outra}/membros/zeca`), membro('zeca', { organizador: true })));
+    const zeca = como('zeca');
+    await assertSucceeds(getDoc(doc(zeca, `${outra}/listas/l1`)));
+    await assertFails(getDoc(doc(zeca, `${e}/listas/l1`)));
+    await assertFails(updateDoc(doc(zeca, `${e}/membros/ana`), { organizador: true }));
+    await assertFails(setDoc(doc(zeca, `${e}/espacos/s9`), espaco()));
+  });
+});
+
+describe('aparelho', () => {
+  test('cada um cuida só dos próprios aparelhos', async () => {
+    const meu = doc(como('ana'), `${e}/membros/ana/aparelhos/f1`);
+    await assertSucceeds(setDoc(meu, { atualizadoEm: serverTimestamp() }));
+    await assertSucceeds(setDoc(meu, { atualizadoEm: serverTimestamp() }));
+    await assertSucceeds(getDoc(meu));
+    for (const uid of ['bia', 'olga']) {
+      const alheio = doc(como(uid), `${e}/membros/ana/aparelhos/f1`);
+      await assertFails(getDoc(alheio));
+      await assertFails(setDoc(alheio, { atualizadoEm: serverTimestamp() }));
+      await assertFails(deleteDoc(alheio));
+    }
+    await assertFails(setDoc(meu, { atualizadoEm: 'hoje' }));
+    await assertFails(setDoc(meu, { atualizadoEm: serverTimestamp(), extra: 1 }));
+    await assertSucceeds(deleteDoc(meu));
+  });
+
+  test('quem não é membro não registra aparelho', async () => {
+    await assertFails(setDoc(doc(como('estranho'), `${e}/membros/estranho/aparelhos/f1`), { atualizadoEm: serverTimestamp() }));
+    await assertSucceeds(setDoc(doc(como('nina'), `${e}/membros/nina/aparelhos/f1`), { atualizadoEm: serverTimestamp() }));
+  });
+});
+
+describe('convite', () => {
+  const caminho = (email: string) => `${e}/convites/${email}`;
+
+  test('organizador cria, muda, lê e cancela; membro comum não', async () => {
+    const z = emailDe('zeca');
+    const olga = doc(como('olga'), caminho(z));
+    await assertFails(setDoc(doc(como('ana'), caminho(z)), convite(z, { criadoPor: 'ana' })));
+    await assertSucceeds(setDoc(olga, convite(z, { papeisLista: { l1: 'editor' }, papeisEspaco: { s1: 'baixa' } })));
+    await assertSucceeds(updateDoc(olga, { organizador: true }));
+    await assertSucceeds(getDocs(collection(como('olga'), `${e}/convites`)));
+    await assertFails(getDocs(collection(como('ana'), `${e}/convites`)));
+    await assertFails(updateDoc(doc(como('ana'), caminho(z)), { organizador: false }));
+    await assertFails(deleteDoc(doc(como('ana'), caminho(z))));
+    await assertSucceeds(deleteDoc(olga));
+  });
+
+  test('formato: e-mail minúsculo igual ao endereço, papéis conhecidos e nada além', async () => {
+    const z = emailDe('zeca');
+    const olga = como('olga');
+    const tentar = (mais: object, id = z) => setDoc(doc(olga, caminho(id)), convite(id, mais));
+    await assertFails(tentar({ email: emailDe('outro') }));
+    await assertFails(tentar({}, 'Zeca@Teste.com'));
+    await assertFails(tentar({ papeisLista: { l1: 'organizador' } }));
+    await assertFails(tentar({ papeisEspaco: { s1: 'dono' } }));
+    await assertFails(tentar({ organizador: 'sim' }));
+    await assertFails(tentar({ criadoPor: 'otto' }));
+    await assertFails(tentar({ extra: 1 }));
+    await assertSucceeds(tentar({}));
+  });
+
+  test('dono do e-mail acha o próprio convite, mas não mexe nele', async () => {
+    const z = emailDe('zeca');
+    await semRegras((b) => setDoc(doc(b, caminho(z)), convite(z)));
+    const zeca = como('zeca');
+    const busca = (email: string) => getDocs(query(collectionGroup(zeca, 'convites'), where('email', '==', email)));
+    expect((await assertSucceeds(busca(z))).docs.map((d) => d.ref.path)).toContain(caminho(z));
+    await assertSucceeds(getDoc(doc(zeca, caminho(z))));
+    await assertFails(busca(emailDe('outro')));
+    await assertFails(getDocs(collectionGroup(zeca, 'convites')));
+    await assertFails(getDoc(doc(como('intruso'), caminho(z))));
+    await assertFails(updateDoc(doc(zeca, caminho(z)), { papeisLista: { l2: 'editor' } }));
+    await assertFails(updateDoc(doc(zeca, caminho(z)), { organizador: true }));
+    await assertFails(deleteDoc(doc(zeca, caminho(z))));
+  });
+});
+
+describe('espaço', () => {
+  test('membros leem; só organizador cria e altera; ninguém apaga', async () => {
+    await assertSucceeds(getDocs(collection(como('nina'), `${e}/espacos`)));
+    await assertFails(getDocs(collection(como('estranho'), `${e}/espacos`)));
+    await assertSucceeds(setDoc(doc(como('olga'), `${e}/espacos/s3`), espaco()));
+    await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s3`), { 'papeis.bia': 'editor', criadores: ['ana'], arquivado: true }));
+    await assertFails(setDoc(doc(como('ana'), `${e}/espacos/s4`), espaco()));
+    await assertFails(updateDoc(doc(como('caio'), `${e}/espacos/s1`), { criadores: ['caio', 'ana'] }));
+    await assertFails(updateDoc(doc(como('ana'), `${e}/espacos/s1`), { 'papeis.ana': 'editor' }));
+    await assertFails(deleteDoc(doc(como('olga'), `${e}/espacos/s3`)));
+  });
+
+  test('formato do espaço', async () => {
+    const tentar = (mais: object) => setDoc(doc(como('olga'), `${e}/espacos/s5`), espaco(mais));
+    await assertFails(tentar({ nome: 5 }));
+    await assertFails(tentar({ ordem: 'primeiro' }));
+    await assertFails(tentar({ papeis: { ana: 'dona' } }));
+    await assertFails(tentar({ criadores: 'ana' }));
+    await assertFails(tentar({ arquivado: null }));
+    await assertFails(tentar({ extra: 1 }));
+    await assertSucceeds(tentar({}));
+  });
+});

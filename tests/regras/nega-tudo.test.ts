@@ -1,28 +1,33 @@
-import { assertFails, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
-import { afterAll, beforeAll, test } from 'vitest';
+import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, collectionGroup, getDoc, getDocs } from 'firebase/firestore';
+import { expect, test } from 'vitest';
+import { como, deleteDoc, doc, montarEmpresa, semConta, semRegras, setDoc } from './apoio';
 
-let ambiente: RulesTestEnvironment;
-
-beforeAll(async () => {
-  // Sem passar as regras aqui: assim valem as que o firebase.json aponta, as mesmas que serão publicadas.
-  ambiente = await initializeTestEnvironment({ projectId: 'demo-smartlist' });
-  await ambiente.withSecurityRulesDisabled(async (dono) => {
-    await setDoc(doc(dono.firestore(), 'empresas/e1'), { nome: 'Teste' });
-  });
+test('caminho fora do modelo continua fechado, até para organizador', async () => {
+  const e = await montarEmpresa();
+  const olga = como('olga');
+  const fora = [
+    'segredos/s1', `${e}/financeiro/f1`, `${e}/espacos/s1/notas/n1`, `${e}/listas/l1/anexos/a1`,
+    `${e}/listas/l1/itens/i1/anexos/a1`, `${e}/listas/l1/historico/h0/notas/n1`, `${e}/membros/olga/segredos/s1`,
+  ];
+  await semRegras(async (b) => { for (const c of fora) await setDoc(doc(b, c), { nome: 'Teste' }); });
+  for (const c of fora) {
+    await assertFails(getDoc(doc(olga, c)));
+    await assertFails(setDoc(doc(olga, c), { nome: 'Outro' }));
+    await assertFails(setDoc(doc(olga, `${c}novo`), { nome: 'Novo' }));
+    await assertFails(deleteDoc(doc(olga, c)));
+  }
+  await assertFails(getDocs(collection(olga, 'empresas')));
+  await assertFails(getDocs(collectionGroup(olga, 'itens')));
+  await assertFails(getDocs(collectionGroup(olga, 'historico')));
 });
 
-afterAll(() => ambiente?.cleanup());
-
-test('quem entrou com conta não lê, não grava e não apaga', async () => {
-  const banco = ambiente.authenticatedContext('ana').firestore();
-  await assertFails(getDoc(doc(banco, 'empresas/e1')));
-  await assertFails(setDoc(doc(banco, 'empresas/e1'), { nome: 'Outro' }));
-  await assertFails(setDoc(doc(banco, 'empresas/e1/listas/l1'), { nome: 'Nova' }));
-  await assertFails(deleteDoc(doc(banco, 'empresas/e1')));
-});
-
-test('quem não entrou também não lê', async () => {
-  const banco = ambiente.unauthenticatedContext().firestore();
-  await assertFails(getDoc(doc(banco, 'empresas/e1')));
+test('quem não entrou não lê nada; organizador lê o que é do modelo', async () => {
+  const e = await montarEmpresa();
+  const caminhos = [e, `${e}/membros/ana`, `${e}/espacos/s1`, `${e}/listas/l1`, `${e}/listas/l1/itens/i1`, `${e}/listas/l1/historico/h0`];
+  for (const c of caminhos) {
+    await assertFails(getDoc(doc(semConta(), c)));
+    await assertFails(getDoc(doc(como('estranho'), c)));
+    expect((await assertSucceeds(getDoc(doc(como('olga'), c)))).exists()).toBe(true);
+  }
 });

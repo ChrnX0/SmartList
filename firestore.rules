@@ -1,10 +1,369 @@
 rules_version = '2';
 
-// Por enquanto ninguém lê nem grava nada. As permissões de verdade entram junto com as listas.
+// O porteiro do banco. Roda no servidor: vale mesmo para quem burla a tela do app.
+// O que não está liberado aqui fica fechado, inclusive para organizador.
+// As Cloud Functions não passam por estas regras.
+//
+// Cada get() ou getAfter() é uma consulta a outro documento, e o Firestore limita: 10 por gravação e 20 por lote.
+// Por isso cada documento é buscado uma vez só e guardado com `let`. Antes de incluir outra consulta, refaça a conta.
 service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
+  match /databases/{banco}/documents {
+
+    // ---------- Peças gerais ----------
+
+    // O documento como está hoje e como vai ficar.
+    function antes() { return resource.data; }
+    function depois() { return request.resource.data; }
+
+    // Só os campos citados podem ter mudado. Sem isto, daria para esconder outra mudança junto.
+    function mudouSo(campos) { return depois().diff(antes()).affectedKeys().hasOnly(campos); }
+
+    // O documento tem exatamente estes campos: nenhum faltando, nenhum inventado.
+    function temExatamente(dados, campos) { return dados.keys().toSet() == campos.toSet(); }
+
+    // Mapa de pessoa (ou lista, ou espaço) para papel, só com papéis que existem.
+    function papeisValidos(papeis) {
+      return papeis is map && papeis.values().hasOnly(['editor', 'baixa', 'leitor']);
+    }
+
+    function logado() { return request.auth != null; }
+
+    // O e-mail da conta, em minúsculas porque é assim que o convite é gravado.
+    function meuEmail() { return request.auth.token.email.lower(); }
+
+    // Convite só vale para e-mail confirmado: senão bastaria criar conta com o e-mail de outra pessoa.
+    function conviteEhMeu(dados) {
+      return logado() && request.auth.token.email_verified == true && dados.email == meuEmail();
+    }
+
+    // ---------- Buscas em todas as empresas ----------
+
+    // "De quais empresas eu participo?": cada um acha só o próprio cadastro.
+    match /{caminho=**}/membros/{uid} {
+      allow read: if logado() && resource.data.uid == request.auth.uid;
+    }
+
+    // "Quem me convidou?": cada um acha só os convites para o próprio e-mail.
+    match /{caminho=**}/convites/{email} {
+      allow read: if conviteEhMeu(resource.data);
+    }
+
+    match /empresas/{empresaId} {
+
+      function caminhoMembro(uid) { return /databases/$(banco)/documents/empresas/$(empresaId)/membros/$(uid); }
+
+      // O cadastro de quem está pedindo. Se não existe, a consulta falha e o pedido é recusado.
+      function eu() { return get(caminhoMembro(request.auth.uid)).data; }
+
+      // Toda leitura e escrita dentro da empresa passa por aqui: remover alguém vale na hora.
+      function ehMembro() { return logado() && eu().uid == request.auth.uid; }
+      function ehOrganizador() { return logado() && eu().organizador == true; }
+
+      function empresaValida() {
+        return temExatamente(depois(), ['nome', 'criadoPor', 'criadoEm']) && depois().nome is string;
+      }
+
+      allow read: if ehMembro();
+      // Quem cria a empresa entra nela como organizador na mesma gravação; senão ela nasceria sem dono.
+      allow create: if logado() && empresaValida()
+        && depois().criadoPor == request.auth.uid && depois().criadoEm == request.time
+        && getAfter(caminhoMembro(request.auth.uid)).data.organizador == true;
+      allow update: if ehOrganizador() && mudouSo(['nome']) && empresaValida();
+
+      // ---------- Pessoas ----------
+
+      match /membros/{uid} {
+        function membroValido() {
+          return temExatamente(depois(), ['uid', 'nome', 'email', 'fotoUrl', 'organizador', 'avisos'])
+            && depois().nome is string && depois().fotoUrl is string && depois().organizador is bool
+            && depois().avisos is map && depois().avisos.values().hasOnly([true, false]);
+        }
+
+        // Cada um cadastra só a si mesmo, com o e-mail da própria conta.
+        function souEu() {
+          return logado() && uid == request.auth.uid && depois().uid == uid && depois().email.lower() == meuEmail();
+        }
+
+        // A empresa está nascendo agora, nesta mesma gravação. O horário impede que o criador, depois de
+        // removido, volte sozinho: a empresa antiga nunca tem a hora de agora.
+        function fundandoEmpresa() {
+          let empresa = getAfter(/databases/$(banco)/documents/empresas/$(empresaId)).data;
+          return empresa.criadoPor == uid && empresa.criadoEm == request.time && depois().organizador == true;
+        }
+
+        // Entra com o que o convite diz, sem se dar mais poder.
+        function aceitandoConvite() {
+          let convite = get(/databases/$(banco)/documents/empresas/$(empresaId)/convites/$(meuEmail())).data;
+          return conviteEhMeu(convite) && depois().organizador == convite.organizador;
+        }
+
+        allow read: if ehMembro();
+        allow create: if souEu() && membroValido() && (aceitandoConvite() || fundandoEmpresa());
+        // A própria pessoa muda só nome, foto e avisos. Organizador muda os outros, e não a si mesmo:
+        // assim ninguém se promove e a empresa nunca fica sem organizador.
+        allow update: if logado() && membroValido() && (
+          uid == request.auth.uid
+            ? ehMembro() && mudouSo(['nome', 'fotoUrl', 'avisos'])
+            : ehOrganizador() && mudouSo(['nome', 'fotoUrl', 'avisos', 'organizador'])
+        );
+        allow delete: if ehOrganizador() && uid != request.auth.uid;
+
+        // Endereço do aparelho para receber avisos: assunto só do dono.
+        match /aparelhos/{fid} {
+          function meuAparelho() { return ehMembro() && uid == request.auth.uid; }
+
+          allow read, delete: if meuAparelho();
+          allow create, update: if meuAparelho()
+            && temExatamente(depois(), ['atualizadoEm']) && depois().atualizadoEm is timestamp;
+        }
+      }
+
+      match /convites/{email} {
+        // O endereço do documento é o e-mail em minúsculas: é por ele que a pessoa convidada é achada.
+        function conviteValido() {
+          return temExatamente(depois(), ['email', 'organizador', 'papeisEspaco', 'papeisLista', 'criadoPor'])
+            && depois().email == email && email == email.lower()
+            && depois().organizador is bool && depois().criadoPor == request.auth.uid
+            && papeisValidos(depois().papeisEspaco) && papeisValidos(depois().papeisLista);
+        }
+
+        // A pessoa convidada também lê, pela regra "Quem me convidou?" acima.
+        allow read, delete: if ehOrganizador();
+        allow create, update: if ehOrganizador() && conviteValido();
+      }
+
+      // ---------- Espaços ----------
+
+      match /espacos/{espacoId} {
+        function espacoValido() {
+          return temExatamente(depois(), ['nome', 'ordem', 'papeis', 'criadores', 'arquivado'])
+            && depois().nome is string && depois().ordem is number && papeisValidos(depois().papeis)
+            && depois().criadores is list && depois().arquivado is bool;
+        }
+
+        allow read: if ehMembro();
+        allow create, update: if ehOrganizador() && espacoValido();
+      }
+
+      // ---------- Listas ----------
+
+      match /listas/{listaId} {
+
+        function listaValida() {
+          return temExatamente(depois(), ['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades',
+              'papeis', 'papeisEspaco', 'leitores', 'leitoresRef', 'referencias', 'estruturaPor', 'duplicadaDe',
+              'arquivada', 'concluidaEm', 'criadoPor', 'criadoEm'])
+            && depois().nome is string && depois().espacoId is string && depois().campos is list
+            && depois().agrupamento is list && depois().temQuantidade is bool && depois().unidades is list
+            && papeisValidos(depois().papeis) && depois().leitores is list && depois().referencias is list
+            && (depois().duplicadaDe == null || depois().duplicadaDe is string) && depois().arquivada is bool;
+        }
+
+        // Estes campos dão acesso ou marcam conclusão; só a Cloud Function preenche.
+        function camposDoServidorVazios() {
+          return depois().papeisEspaco == {} && depois().leitoresRef == [] && depois().concluidaEm == null;
+        }
+
+        // Quem grava campos ou referências assina. A Cloud Function usa a assinatura para decidir se a
+        // referência vale; sem ela, bastaria apontar para uma lista proibida para ganhar leitura.
+        function assinouEstrutura() { return depois().estruturaPor == request.auth.uid; }
+
+        // Quem não é organizador e está em `criadores` do espaço abre lista só para si.
+        function listaSoMinha() {
+          return depois().papeis.keys().hasOnly([request.auth.uid]) && depois().papeis[request.auth.uid] == 'editor'
+            && depois().leitores == [request.auth.uid];
+        }
+
+        // O espaço é consultado mesmo para organizador: lista em espaço que não existe sumiria da tela.
+        function podeCriarNoEspaco() {
+          let p = eu();
+          let espaco = get(/databases/$(banco)/documents/empresas/$(empresaId)/espacos/$(depois().espacoId)).data;
+          return p.uid == request.auth.uid && espaco.criadores is list
+            && (p.organizador == true || (request.auth.uid in espaco.criadores && listaSoMinha()));
+        }
+
+        // Organizador lê todas; os outros, as que receberam e as que uma lista deles referencia.
+        // As regras não filtram uma busca: recusam a que poderia trazer lista proibida. Por isso quem não é
+        // organizador precisa buscar por `leitores` ou `leitoresRef` com o próprio uid.
+        function podeLer(dados) {
+          let p = eu();
+          return p.uid == request.auth.uid && (p.organizador == true
+            || request.auth.uid in dados.leitores || request.auth.uid in dados.leitoresRef);
+        }
+
+        function organizadorAltera() {
+          return mudouSo(['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades', 'papeis',
+              'leitores', 'referencias', 'estruturaPor', 'arquivada'])
+            && (assinouEstrutura()
+              || !depois().diff(antes()).affectedKeys().hasAny(['campos', 'referencias', 'estruturaPor']));
+        }
+
+        // Quem criou renomeia e arquiva, enquanto ainda enxerga a lista.
+        function criadorAltera() {
+          return antes().criadoPor == request.auth.uid && request.auth.uid in antes().leitores
+            && mudouSo(['nome', 'arquivada']);
+        }
+
+        function podeAlterar() {
+          let p = eu();
+          return p.uid == request.auth.uid && (p.organizador == true ? organizadorAltera() : criadorAltera());
+        }
+
+        allow read: if logado() && podeLer(resource.data);
+        allow create: if logado() && listaValida() && camposDoServidorVazios()
+          && depois().criadoPor == request.auth.uid && depois().criadoEm == request.time
+          && (assinouEstrutura()
+            || (depois().estruturaPor == null && depois().campos == [] && depois().referencias == []))
+          && podeCriarNoEspaco();
+        allow update: if logado() && listaValida() && podeAlterar();
+
+        // ---------- Itens e histórico ----------
+        // Toda mudança num item vai junto com um registro novo no histórico, e `ultimo.id` aponta para ele.
+        // As regras do item conferem o registro e as do registro conferem o item: um não passa sem o outro.
+
+        function lista() { return get(/databases/$(banco)/documents/empresas/$(empresaId)/listas/$(listaId)).data; }
+
+        // O histórico é só de quem recebeu a lista; quem chega por referência não vê quem fez o quê.
+        function leHistorico() {
+          let p = eu();
+          return p.uid == request.auth.uid && (p.organizador == true || request.auth.uid in lista().leitores);
+        }
+
+        // Tem um destes papéis, direto na lista ou pelo espaço, ou é organizador.
+        // A lista é consultada antes: assim nem organizador grava item em lista que não existe.
+        function temPapel(papeis) {
+          let p = eu();
+          let l = lista();
+          return p.uid == request.auth.uid && l.papeis is map
+            && (p.organizador == true || l.papeis.get(p.uid, '') in papeis || l.papeisEspaco.get(p.uid, '') in papeis);
+        }
+
+        function caminhoHistorico(id) {
+          return /databases/$(banco)/documents/empresas/$(empresaId)/listas/$(listaId)/historico/$(id);
+        }
+
+        match /itens/{itemId} {
+          // O registro que acompanha esta mudança. Nas funções abaixo ele chega como `h`.
+          function hist() { return getAfter(caminhoHistorico(depois().ultimo.id)).data; }
+
+          // Item e registro contam a mesma história, assinada por quem está pedindo.
+          // A hora de agora prova que o registro nasceu neste lote: um registro antigo não soma de novo.
+          function registroConfere(h) {
+            let ultimo = depois().ultimo;
+            return temExatamente(ultimo, ['id', 'tipo', 'uid', 'em']) && ultimo.em is timestamp
+              && ultimo.uid == request.auth.uid && h.uid == request.auth.uid
+              && ultimo.tipo == h.tipo && h.itemId == itemId && h.registradoEm == request.time;
+          }
+
+          // O que o editor preenche.
+          function pedidoValido() {
+            return depois().valores is map && depois().pedida is int && depois().pedida > 0
+              && depois().unidade is string && depois().dataPedido.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+          }
+
+          function criacao(h) {
+            return h.tipo == 'criacao' && h.quantidade == 0
+              && temExatamente(depois(), ['valores', 'pedida', 'baixada', 'unidade', 'dataPedido', 'restauradoEm',
+                'concluidoEm', 'excluidoEm', 'criadoPor', 'criadoEm', 'ultimo'])
+              && pedidoValido() && depois().baixada is int && depois().baixada == 0
+              && depois().restauradoEm == null && depois().concluidoEm == null && depois().excluidoEm == null
+              && depois().criadoPor == request.auth.uid && depois().criadoEm == request.time;
+          }
+
+          // O número novo é o antigo mais o que o registro diz, e nunca fica negativo.
+          // `ultimo.id` precisa mudar: proteção a mais para um registro não valer por duas alterações.
+          function contaFecha(h) {
+            return depois().ultimo.id != antes().ultimo.id
+              && depois().baixada == antes().baixada + h.quantidade
+              && depois().baixada is int && depois().baixada >= 0;
+          }
+
+          function baixa(h) {
+            return h.tipo == 'baixa' && h.quantidade > 0 && mudouSo(['baixada', 'ultimo'])
+              && temPapel(['editor', 'baixa']);
+          }
+
+          // Desfaz uma baixa deste item, pelo valor exato. Quem só dá baixa desfaz apenas a própria.
+          // Baixa anterior à restauração já foi zerada: desfazer descontaria duas vezes.
+          // O endereço fixo 'estorno_<baixa>', conferido no histórico, impede desfazer de novo.
+          function estorno(h) {
+            let alvo = get(caminhoHistorico(h.alvo)).data;
+            return mudouSo(['baixada', 'ultimo'])
+              && alvo.tipo == 'baixa' && alvo.itemId == itemId && h.quantidade == -alvo.quantidade
+              && (antes().restauradoEm == null || alvo.registradoEm > antes().restauradoEm)
+              && temPapel(alvo.uid == request.auth.uid ? ['editor', 'baixa'] : ['editor']);
+          }
+
+          function restauracao(h) {
+            return h.tipo == 'restauracao' && h.quantidade < 0
+              && mudouSo(['baixada', 'ultimo', 'restauradoEm']) && depois().restauradoEm == request.time
+              && temPapel(['editor']);
+          }
+
+          function edicao(h) {
+            return h.tipo == 'edicao' && h.quantidade == 0
+              && mudouSo(['valores', 'pedida', 'unidade', 'dataPedido', 'ultimo']) && pedidoValido()
+              && temPapel(['editor']);
+          }
+
+          function exclusao(h) {
+            return h.tipo == 'exclusao' && h.quantidade == 0
+              && mudouSo(['excluidoEm', 'ultimo']) && depois().excluidoEm == request.time
+              && temPapel(['editor']);
+          }
+
+          function recuperacao(h) {
+            return h.tipo == 'recuperacao' && h.quantidade == 0
+              && mudouSo(['excluidoEm', 'ultimo']) && depois().excluidoEm == null
+              && temPapel(['editor']);
+          }
+
+          function criacaoPermitida() {
+            let h = hist();
+            return registroConfere(h) && criacao(h) && temPapel(['editor']);
+          }
+
+          function mudancaPermitida() {
+            let h = hist();
+            return registroConfere(h) && contaFecha(h) && (baixa(h) || (h.tipo == 'estorno' && estorno(h))
+              || restauracao(h) || edicao(h) || exclusao(h) || recuperacao(h));
+          }
+
+          // Quem lê a lista lê os itens, e também quem chega por uma lista que aponta para esta.
+          allow read: if logado() && podeLer(lista());
+          allow create: if logado() && criacaoPermitida();
+          allow update: if logado() && mudancaPermitida();
+          // Apagar não existe: excluir é marcar `excluidoEm`.
+        }
+
+        match /historico/{histId} {
+          // O item, depois do lote, aponta para este registro. Quem pode fazer o quê é conferido no item.
+          function itemAponta() {
+            return getAfter(/databases/$(banco)/documents/empresas/$(empresaId)/listas/$(listaId)/itens/$(depois().itemId))
+              .data.ultimo.id == histId;
+          }
+
+          function registroValido() {
+            return temExatamente(depois(), ['itemId', 'tipo', 'quantidade', 'alvo', 'mudancas', 'uid', 'em',
+                'registradoEm', 'silencioso'])
+              && depois().quantidade is int && depois().silencioso is bool
+              && depois().em is timestamp // o relógio do aparelho pode estar errado; recusar faria perder a baixa
+              && depois().registradoEm == request.time && depois().uid == request.auth.uid
+              && (depois().mudancas == null || (depois().tipo == 'edicao' && depois().mudancas is map));
+          }
+
+          // Estorno mora em 'estorno_<baixa>', e só ele: ninguém ocupa o endereço para impedir o desfazer.
+          function enderecoValido() {
+            return depois().tipo == 'estorno'
+              ? histId == 'estorno_' + depois().alvo
+              : depois().alvo == null && !histId.matches('^estorno_.*');
+          }
+
+          allow read: if logado() && leHistorico();
+          allow create: if logado() && registroValido() && enderecoValido() && itemAponta();
+          // Alterar e apagar não existem: o histórico é a prova da conta.
+        }
+      }
     }
   }
 }
