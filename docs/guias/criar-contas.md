@@ -115,7 +115,7 @@ Páginas oficiais: [Get started with Firestore](https://firebase.google.com/docs
 
 Página oficial: [Firebase pricing plans](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 
-> **Este passo pede cartão.** O Blaze mantém uma cota grátis e cobra pelo que passar dela.
+> **Este passo pede cartão.** O Blaze mantém uma cota grátis e cobra pelo que passar dela. Exceção: a partir da Tarefa 7, os arquivos das Cloud Functions guardados acima de 500 MB custam cerca de US$ 0,10 por GB por mês.
 
 **Por quê:** as Cloud Functions, que vão enviar os avisos, só funcionam nesse plano. Elas entram na Tarefa 7.
 

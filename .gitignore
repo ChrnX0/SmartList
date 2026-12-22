@@ -9,3 +9,6 @@ playwright-report/
 !.env.emulador
 dist-emulador/
 .firebase/
+
+# Chave temporária que o robô de publicação grava durante a execução
+gha-creds-*.json
