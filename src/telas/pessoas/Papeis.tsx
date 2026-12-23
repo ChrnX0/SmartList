@@ -34,8 +34,11 @@ export function EscolherPapel({ pergunta, semAcesso, valor, aoEscolher }: {
   );
 }
 
-/** Se dá para gravar o acesso da pessoa da folha: 'entrando' tem um convite em uso, 'conferindo' ainda não se sabe. */
-const Espera = createContext<'entrando' | 'conferindo' | null>(null);
+/** O que segura o acesso da pessoa da folha: 'entrando' tem um convite em uso; 'conferindo' ainda não se sabe; 'demorou' já não segura. */
+type Segura = 'entrando' | 'conferindo' | 'demorou' | null;
+const Espera = createContext<Segura>(null);
+const CONFERINDO = 'Conferindo os convites…';
+const DEMORA = 'Está demorando. Se mudar agora, confira depois se ficou.';
 
 function Entrando() {
   return useConectado() ? 'Entrando na empresa. O acesso aparece em instantes.' : 'Entrando na empresa. O acesso aparece quando a internet voltar.';
@@ -44,10 +47,11 @@ function Entrando() {
 /** O botão que grava, no fim da folha. Espera o convite em uso acabar, sem mexer no que a pessoa já escolheu. */
 export function Salvar({ aoSalvar }: { aoSalvar: () => void }) {
   const espera = use(Espera);
+  const preso = espera === 'entrando' || espera === 'conferindo';
   return (
     <>
-      <p role="status">{espera === 'entrando' && <Entrando />}</p>
-      <Botao principal aria-disabled={!!espera} onClick={() => { if (!espera) aoSalvar(); }}>Salvar</Botao>
+      <p role="status">{espera === 'entrando' ? <Entrando /> : espera === 'conferindo' ? CONFERINDO : espera && DEMORA}</p>
+      <Botao principal aria-disabled={preso} onClick={() => { if (!preso) aoSalvar(); }}>Salvar</Botao>
     </>
   );
 }
@@ -55,7 +59,7 @@ export function Salvar({ aoSalvar }: { aoSalvar: () => void }) {
 /**
  * Todas as pessoas da empresa, com o acesso de cada uma e "Alterar", que abre uma folha com `miolo`.
  * Organizador vê tudo, então não tem o que alterar. Quem acabou de entrar por um convite espera o servidor usá-lo: até lá,
- * ele apagaria o que fosse mudado aqui. Se a pessoa sair da empresa com a folha aberta, ela fecha.
+ * ele apagaria o que fosse mudado aqui. Depois de 1 minuto a tela libera, com aviso: o servidor pode estar parado. Se a pessoa sair da empresa com a folha aberta, ela fecha.
  */
 export function PessoasComPapel({ atual, acessoDe, miolo }: {
   atual: EmpresaAtual; acessoDe: (uid: string) => string[]; miolo: (m: Membro, aoTerminar: () => void) => ReactNode;
@@ -70,13 +74,15 @@ export function PessoasComPapel({ atual, acessoDe, miolo }: {
   const toque = useToqueDuplo(pessoa?.uid ?? '');
   const fechar = () => { sumindo.current = tocado.current; setAberta(null); }; // o "Alterar" tocado pode não estar mais lá
   useEffect(() => { if (aberta && !pessoa) fechar(); });
-  const espera = (uid: string) => (entrando.has(uid) ? 'entrando' : faltamConvites ? 'conferindo' : null);
+  const geral: Segura = faltamConvites === 'esperando' ? 'conferindo' : faltamConvites;
+  const espera = (uid: string): Segura => { const dela = entrando.get(uid); return dela === 'esperando' ? 'entrando' : dela ?? geral; };
   const id = useId();
   const todas = [...membros.values()].sort(porNome);
   return (
     <section {...toque}>
       <h2 id={id} className={estilos.titulo}>Quem tem acesso</h2>
       <p role="status" className={estilos.nota}>{!conectado && daCopia && 'Sem internet, pode faltar alguém aqui.'}</p>
+      <p role="status" className={estilos.nota}>{geral === 'conferindo' ? CONFERINDO : geral && DEMORA}</p>
       <Bloco>
         <ul className={estilos.lista} aria-labelledby={id}>
           {todas.map((m) => (
@@ -86,10 +92,11 @@ export function PessoasComPapel({ atual, acessoDe, miolo }: {
                 {nomeDe(m)}{m.uid === eu.uid && ' (você)'}
                 {(m.organizador ? ['Organizador: tem acesso a tudo'] : acessoDe(m.uid)).map((t) => <small key={t}>{t}</small>)}
                 {!m.organizador && espera(m.uid) === 'entrando' && <small><Entrando /></small>}
+                {!m.organizador && entrando.get(m.uid) === 'demorou' && <small>{DEMORA}</small>}
               </span>
               {!m.organizador && espera(m.uid) !== 'entrando' && (
-                <Botao className={estilos.alterar} aria-label={`Alterar acesso de ${nomeDe(m)}`} aria-disabled={!!espera(m.uid)}
-                  onClick={(e) => { if (espera(m.uid)) return; tocado.current = e.currentTarget; setAberta(m.uid); }}>Alterar</Botao>
+                <Botao className={estilos.alterar} aria-label={`Alterar acesso de ${nomeDe(m)}`} aria-disabled={espera(m.uid) === 'conferindo'}
+                  onClick={(e) => { if (espera(m.uid) === 'conferindo') return; tocado.current = e.currentTarget; setAberta(m.uid); }}>Alterar</Botao>
               )}
             </li>
           ))}
