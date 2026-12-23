@@ -164,7 +164,11 @@ Página oficial: [Configure web credentials with FCM](https://firebase.google.co
 3. Clique em **Generate Key Pair**. → Um texto longo e a data de criação.
 4. Copie esse texto para o bloco de notas, com o nome `VITE_VAPID_KEY`. → Agora são seis valores anotados.
 
-O texto mostrado é a metade pública da chave. O app vai usá-la quando os avisos forem construídos.
+O texto mostrado é a metade pública da chave: pode ficar no app. A metade privada fica com o Google; nunca a copie para lugar nenhum.
+
+**Para que serve:** é com ela que o celular aceita os avisos do SmartList, e de mais ninguém. Sem ela, ou sem `VITE_FIREBASE_MESSAGING_SENDER_ID`, o app funciona inteiro, mas o botão **Receber avisos** não aparece. **Não gere outra chave depois:** quem já ligou os avisos teria de ligar de novo.
+
+Os avisos usam três serviços do Google (**FCM Registration API**, **Firebase Cloud Messaging API** e **Firebase Installations API**). Em projeto novo eles costumam vir ligados; o bloco do passo 12 liga de qualquer jeito.
 
 ## 10. Publicar no Cloudflare Pages
 
@@ -295,9 +299,9 @@ Se `publicar` ficar vermelho em `firebase deploy --only functions`, as regras j�
 
 ### Liberar as Cloud Functions
 
-Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/projects/iam/permissions), [Eventarc roles](https://docs.cloud.google.com/eventarc/docs/roles-permissions) e [Troubleshoot Cloud Run functions](https://docs.cloud.google.com/functions/docs/troubleshooting)
+Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/projects/iam/permissions), [Firebase Cloud Messaging roles](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging), [Eventarc roles](https://docs.cloud.google.com/eventarc/docs/roles-permissions) e [Troubleshoot Cloud Run functions](https://docs.cloud.google.com/functions/docs/troubleshooting)
 
-**Por quê:** as Cloud Functions são o código que espalha os acessos e marca as datas de conclusão. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`. Não convide ninguém antes de as funções estarem publicadas.
+**Por quê:** as Cloud Functions são o código que espalha os acessos, marca as datas de conclusão e envia os avisos no celular. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`. Não convide ninguém antes de as funções estarem publicadas.
 
 > **Não testei esta parte num projeto de verdade.** Se aparecer `ERROR`, pare, copie a mensagem e mande no chat.
 
@@ -308,12 +312,14 @@ Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/p
 5. Espere a última linha. → `PRONTO`.
 6. Espere mais 5 minutos. → Nada muda na tela. Por quê: as permissões demoram um pouco a valer.
 7. No GitHub, repita **Publicar as regras**, acima. → `publicar` fica verde por inteiro.
-8. No Firebase, abra **Functions** (o lugar no menu pode variar). → Quatro funções, todas com nome começado por `aoMudar`, em `southamerica-east1`.
+8. No Firebase, abra **Functions** (o lugar no menu pode variar). → Seis funções em `southamerica-east1`: `aoCriarHistorico`, que envia os avisos, e cinco com nome começado por `aoMudar` (`AcessoEspaco`, `AcessoLista`, `AcessoMembro`, `Convite` e `Item`).
+
+**Já tinha rodado o bloco antes de os avisos existirem?** Rode de novo inteiro: repetir não estraga nada, e ele agora traz a permissão de enviar.
 
 ```bash
 P=$(gcloud config get-value project)
 N=$(gcloud projects describe $P --format='value(projectNumber)')
-gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com storage.googleapis.com compute.googleapis.com
+gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com storage.googleapis.com compute.googleapis.com fcm.googleapis.com fcmregistrations.googleapis.com firebaseinstallations.googleapis.com
 gcloud beta services identity create --service=pubsub.googleapis.com --project=$P --quiet
 gcloud beta services identity create --service=eventarc.googleapis.com --project=$P --quiet
 dar() { gcloud projects add-iam-policy-binding $P --member="serviceAccount:$1" --role="$2" --condition=None --quiet > /dev/null || echo "ERROR em $2"; }
@@ -328,6 +334,7 @@ dar $CONTA roles/cloudbuild.builds.builder
 dar $CONTA roles/run.invoker
 dar $CONTA roles/eventarc.eventReceiver
 dar $CONTA roles/datastore.user
+dar $CONTA roles/firebasecloudmessaging.admin
 dar service-$N@gcp-sa-pubsub.iam.gserviceaccount.com roles/iam.serviceAccountTokenCreator
 echo PRONTO
 ```
@@ -341,6 +348,7 @@ echo PRONTO
 | Conta que roda as funções | Cloud Build Service Account | Montar as funções | Sim |
 | Conta que roda as funções | Cloud Run Invoker e Eventarc Event Receiver | Receber o aviso de cada mudança no banco | Sim |
 | Conta que roda as funções | Cloud Datastore User | Ler e gravar no banco | Não confirmei se já viria pronta; dar de novo não faz mal |
+| Conta que roda as funções | Firebase Cloud Messaging API Admin | Enviar os avisos no celular | A permissão de enviar (`cloudmessaging.messages.create`) está nele, na documentação; que ele seja suficiente, só o primeiro envio de verdade confirma |
 | Serviço Pub/Sub do Google | Service Account Token Creator | Entregar os avisos | Pela documentação já viria pronto, mas o programa do Firebase procura por ele e para se não achar |
 
 **Atenção:** com estes papéis, a chave do GitHub passa a poder publicar código que lê e altera todos os dados. Ela já era segredo; agora vale mais ainda.
