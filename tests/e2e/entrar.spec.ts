@@ -15,7 +15,7 @@ test('entra e continua dentro ao recarregar sem internet', async ({ page, contex
   await expect(page.getByRole('button', botao)).toBeVisible();
 
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', botao)).toBeHidden();
 
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -28,7 +28,7 @@ test('entra e continua dentro ao recarregar sem internet', async ({ page, contex
   });
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await expect(page.getByText('Sem conexão', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('piscou'))).toBeNull();
 });
@@ -68,7 +68,8 @@ test('a versão de produção não leva o atalho de teste e, sem configuração,
 
   const pasta = await mkdtemp(join(tmpdir(), 'producao-'));
   try {
-    execFileSync('npx', ['vite', 'build', '--outDir', pasta, '--emptyOutDir'], {
+    // Chama o Vite pelo Node: no Windows, o npx tem outro nome e não abre direto.
+    execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', pasta, '--emptyOutDir'], {
       env: {
         ...process.env,
         // Mesmo ligada por engano na publicação, a variável sozinha não pode ativar o emulador.

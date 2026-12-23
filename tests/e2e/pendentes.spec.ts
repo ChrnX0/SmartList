@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { globSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -28,7 +27,7 @@ const retirarPermissao = (ref: Lista, uid: string) =>
 async function outraAba(context: BrowserContext, ref: Lista): Promise<Page> {
   const aba = await context.newPage();
   await aba.goto('/');
-  await expect(aba.getByText('Ana')).toBeVisible();
+  await expect(aba.getByText('Ana', { exact: true })).toBeVisible();
   await uidDe(aba);
   await abrirItem(aba, ref);
   return aba;
@@ -40,7 +39,7 @@ async function comAna(page: Page): Promise<Lista> {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   const ref = await montarLista([await uidDe(page)]);
   expect((await abrirItem(page, ref)).valores.produto).toBe('Morango');
   return ref;
@@ -71,6 +70,18 @@ function guardadoNoAparelho(page: Page): Promise<string> {
 /** Espera a baixa entrar na fila do Firestore: fechar a aba um instante antes disso a perde de verdade (e o app avisa). */
 const naFila = (page: Page) => expect.poll(() => guardadoNoAparelho(page), { intervals: [20] }).toMatch(/"mutations",\[\{/);
 
+/** Mata o navegador de repente, como numa queda de energia. O próprio navegador diz quais processos são dele. */
+async function matarNavegador(contexto: BrowserContext) {
+  const cdp = await contexto.browser()!.newBrowserCDPSession();
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+  expect(processInfo.some((p) => p.type === 'browser')).toBe(true);
+  for (const { id } of processInfo) {
+    try { process.kill(id, 'SIGKILL'); } catch { /* já caiu junto com o principal */ }
+  }
+  const vivo = (id: number) => { try { process.kill(id, 0); return true; } catch { return false; } };
+  await expect.poll(() => processInfo.filter((p) => vivo(p.id)).length).toBe(0);
+}
+
 async function semInternet(context: BrowserContext, page: Page, sem: boolean) {
   await context.setOffline(sem);
   await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(!sem);
@@ -89,7 +100,7 @@ test('Ana sai, Bia entra no mesmo aparelho e, sem internet, não vê nada da Ana
   expect(await guardadoNoAparelho(page)).not.toContain('ana@teste.com');
 
   await entrarComo(page, bia);
-  await expect(page.getByText('Bia')).toBeVisible();
+  await expect(page.getByText('Bia', { exact: true })).toBeVisible();
   await semInternet(context, page, true);
   await expect(abrirItem(page, ref)).rejects.toThrow(/offline/);
 });
@@ -106,7 +117,7 @@ test('com alteração não enviada, avisa antes de sair; ao reconectar, envia', 
   for (const botao of await aviso.getByRole('button').all()) expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await aviso.getByRole('button', { name: 'Continuar aqui' }).click();
   await expect(aviso).toBeHidden();
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
 
   await semInternet(context, page, false);
   await expect(page.getByText(/pendente|Enviando/)).toBeHidden({ timeout: 20_000 });
@@ -156,7 +167,7 @@ test('app fechado sem internet e permissão retirada: ao reabrir, a recusa apare
   await expect(aviso).toBeHidden();
   await expect(nova.getByRole('heading', { name: 'SmartList' })).toBeFocused(); // o botão sumiu; o foco não pode se perder
   await nova.reload();
-  await expect(nova.getByText('Ana')).toBeVisible();
+  await expect(nova.getByText('Ana', { exact: true })).toBeVisible();
   await expect(aviso).toBeHidden();
 });
 
@@ -164,7 +175,7 @@ test('sair com o app aberto em outra aba limpa as duas, e a outra continua servi
   const ref = await comAna(page);
   const outra = await context.newPage();
   await outra.goto('/');
-  await expect(outra.getByText('Ana')).toBeVisible();
+  await expect(outra.getByText('Ana', { exact: true })).toBeVisible();
   await uidDe(outra);
   await abrirItem(outra, ref);
 
@@ -174,7 +185,7 @@ test('sair com o app aberto em outra aba limpa as duas, e a outra continua servi
   expect(await guardadoNoAparelho(page)).not.toContain('Morango');
 
   await entrarComo(outra, bia);
-  await expect(outra.getByText('Bia')).toBeVisible();
+  await expect(outra.getByText('Bia', { exact: true })).toBeVisible();
   const daBia = await montarLista([await uidDe(outra)]);
   expect((await abrirItem(outra, daBia)).valores.produto).toBe('Morango');
 });
@@ -269,7 +280,7 @@ test('a sessão da Ana cai sem o botão Sair: Bia entra e não encontra a cópia
 
   await entrarComo(page, bia).catch(() => {}); // a página pode recarregar antes de responder
   for (const aba of [page, outra]) {
-    await expect(aba.getByText('Bia')).toBeVisible();
+    await expect(aba.getByText('Bia', { exact: true })).toBeVisible();
     await expect(aba.getByText(/pendente|Enviando|não foi aceita/)).toBeHidden();
   }
   const daBia = await montarLista([await uidDe(page)]);
@@ -297,7 +308,7 @@ test('a sessão cai e a mesma pessoa volta: nada é apagado e a baixa chega', as
   await expect(botaoEntrar(page)).toBeVisible();
   await semInternet(context, page, false);
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
   await expect(page.getByText(/pendente|Enviando|aceita/)).toBeHidden({ timeout: 20_000 });
 });
@@ -395,7 +406,7 @@ test('dono e saída desatualizados no localStorage não apagam a cópia nem a fi
     localStorage.setItem('smartlist:limpar', 'outra-pessoa');
   });
   await page.reload();
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await uidDe(page);
   expect((await abrirItem(page, ref)).baixada).toBe(2000);
   await semInternet(context, page, false);
@@ -419,7 +430,7 @@ for (const via of ['sair', 'sessão cai']) {
       else await page.evaluate(() => window.bancada!.derrubarSessao());
       await expect(botaoEntrar(page)).toBeVisible();
       await entrarComo(page, bia).catch(() => {}); // a página pode recarregar antes de responder
-      await expect(page.getByText('Bia')).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText('Bia', { exact: true })).toBeVisible({ timeout: 20_000 });
       const ref = await montarLista([await uidDe(page)]);
       await abrirItem(page, ref);
       await semInternet(contexto, page, true);
@@ -427,21 +438,22 @@ for (const via of ['sair', 'sessão cai']) {
       await naFila(page);
       await page.waitForTimeout(3000);
 
-      spawnSync('pkill', ['-9', '-f', '--', `--user-data-dir=${pasta}`]);
+      await matarNavegador(contexto);
       await new Promise((r) => setTimeout(r, 1500));
       for (const trava of globSync(`${pasta}/Singleton*`)) await rm(trava, { force: true });
       contexto = await abrir();
       await contexto.setOffline(true);
       page = contexto.pages()[0]!;
       await page.goto('/');
-      await expect(page.getByText('Bia')).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText('Bia', { exact: true })).toBeVisible({ timeout: 20_000 });
       await uidDe(page);
       expect((await abrirItem(page, ref)).baixada).toBe(2000);
       await contexto.setOffline(false);
       await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
     } finally {
       await contexto.close().catch(() => {});
-      await rm(pasta, { recursive: true, force: true });
+      // No Windows, os arquivos demoram um instante para ser liberados.
+      await rm(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
 }
@@ -471,18 +483,18 @@ test('se não der para registrar o novo dono, para e explica, sem recarregar em 
   const tentar = page.getByRole('button', { name: 'Tentar de novo' });
   expect((await tentar.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await tentar.click();
-  await expect(page.getByText('Bia')).toBeVisible();
+  await expect(page.getByText('Bia', { exact: true })).toBeVisible();
 });
 
 test('navegador sem IndexedDB não guarda cópia: entra e sai sem bloqueio', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
   await page.goto('/');
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await botaoSair(page).click();
   await expect(botaoEntrar(page)).toBeVisible({ timeout: 20_000 });
   await entrarComo(page, bia);
-  await expect(page.getByText('Bia')).toBeVisible();
+  await expect(page.getByText('Bia', { exact: true })).toBeVisible();
 });
 
 test('outra aba suspensa no meio da limpeza não prende esta para sempre', async ({ page, context }) => {
@@ -497,7 +509,7 @@ test('outra aba suspensa no meio da limpeza não prende esta para sempre', async
   await expect(page.getByText('Ainda há dados da conta anterior neste aparelho.')).toBeVisible({ timeout: 30_000 });
   await suspensa.close();
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(page.getByText('Bia')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Bia', { exact: true })).toBeVisible({ timeout: 20_000 });
 });
 
 test('fechar o aviso de sair devolve o foco ao botão, mesmo depois da espera', async ({ page, context }) => {

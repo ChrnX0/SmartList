@@ -1,0 +1,21 @@
+/* Uma coisa embaixo da outra, com o mesmo espaço entre elas. */
+.pilha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espaco-medio);
+  padding: var(--espaco);
+}
+
+.pilha p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pilha p:empty {
+  display: none;
+}
+
+.apoio {
+  font-size: var(--letra-apoio);
+  color: var(--cor-texto-suave);
+}

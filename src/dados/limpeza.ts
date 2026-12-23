@@ -137,9 +137,22 @@ function esvaziar(): Promise<boolean> {
   });
 }
 
+/**
+ * O que empresa.ts guarda sobre a cópia de cada pessoa. Sai só depois da cópia: `fora` existe porque ela pode continuar
+ * contando uma empresa de que a pessoa saiu. Sem a cópia, o app volta a perguntar tudo ao servidor, e não faz falta.
+ * Vale para qualquer conta: sem cópia no aparelho, nenhuma destas chaves tem uso.
+ */
+function apagarChavesDaCopia() {
+  try {
+    for (const chave of Object.keys(localStorage)) if (/^smartlist:(fora|escondidos):/.test(chave)) localStorage.removeItem(chave);
+  } catch { /* sem localStorage não há chaves */ }
+}
+
 /** Tira do aparelho tudo o que o Firestore guardou. Devolve false se algo legível pode ter ficado. */
 export async function limparCopia(): Promise<boolean> {
   const esvaziou = await comPrazo(esvaziar());
   const apagou = await comPrazo(clearIndexedDbPersistence(db));
-  return esvaziou || apagou;
+  if (!esvaziou && !apagou) return false;
+  apagarChavesDaCopia();
+  return true;
 }

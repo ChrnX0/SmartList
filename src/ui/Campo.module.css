@@ -1,0 +1,38 @@
+.campo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espaco-pequeno);
+}
+
+.campo label {
+  overflow-wrap: anywhere;
+}
+
+.campo input,
+.campo select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--toque-minimo);
+  padding: var(--espaco-pequeno) var(--espaco-medio);
+  font: inherit;
+  color: inherit;
+  text-overflow: ellipsis;
+  background: var(--cor-pilula);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+
+.campo :is(input, select):focus-visible {
+  outline-offset: -1px;
+}
+
+/* O lugar do erro fica sempre na página; vazio, não ocupa espaço. */
+.erro {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.erro:empty {
+  display: none;
+}

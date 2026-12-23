@@ -42,8 +42,12 @@ export const db = initializeFirestore(app, {
   }),
 });
 
+/** Onde o Firestore atende pedidos feitos sem o SDK (ver escondidos.ts). */
+export let enderecoFirestore = 'https://firestore.googleapis.com';
+
 // As duas condições juntas: uma variável esquecida na publicação não liga o app a um banco de mentira.
 if (import.meta.env.MODE === 'emulador' && import.meta.env.VITE_EMULADOR === '1') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  enderecoFirestore = 'http://127.0.0.1:8080';
 }

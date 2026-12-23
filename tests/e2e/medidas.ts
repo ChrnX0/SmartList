@@ -1,0 +1,59 @@
+// Confere medidas num navegador de verdade: nada cortado, nada fora da tela e tudo grande o bastante para o dedo.
+import { expect, type Page } from '@playwright/test';
+
+/**
+ * Letras de largura conhecida, para o teste não depender das que a máquina tem. A Roboto só existe no Android:
+ * iPhone, Windows e o robô do GitHub usam outras. As duas partem de Liberation Sans ou Arial, que têm a mesma largura
+ * e estão em toda máquina de teste. A estreita mede como a Roboto; a larga, como a DejaVu ou a Verdana em negrito.
+ */
+const LETRAS = { estreita: 100, larga: 126 };
+type Letra = keyof typeof LETRAS | 'do aparelho';
+
+export async function usarLetra(page: Page, letra: Letra) {
+  if (letra === 'do aparelho') return;
+  await page.addStyleTag({ content: `
+    @font-face { font-family: DeTeste; src: local('Liberation Sans'), local('Arial'); size-adjust: ${LETRAS[letra]}%; }
+    :root { --fonte: DeTeste; }` });
+  // Largura de um algarismo, em relação à altura da letra. Se a letra não carregar, o teste para aqui e diz por quê.
+  const largura = await page.evaluate(async () => {
+    await document.fonts.load('100px DeTeste');
+    const tela = document.createElement('canvas').getContext('2d')!;
+    tela.font = '100px DeTeste, monospace';
+    return tela.measureText('0').width / 100;
+  });
+  expect(largura, 'largura da letra de teste').toBeCloseTo((0.556 * LETRAS[letra]) / 100, 2);
+}
+
+/** O que está errado nas medidas: rolagem de lado, texto cortado ou alvo de toque pequeno. */
+export const defeitos = (page: Page) => page.evaluate(() => {
+  const lista: string[] = [];
+  const largura = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > largura) lista.push(`rola de lado: ${document.documentElement.scrollWidth}`);
+  if (!document.querySelector('main li')) lista.push('a lista não apareceu');
+  const visiveis = [...document.querySelectorAll<HTMLElement>('main *, #avisos *')].filter((e) => !e.closest('[inert]') && e.getClientRects().length > 0);
+  for (const e of visiveis) {
+    const r = e.getBoundingClientRect();
+    const nome = `${e.tagName} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').slice(0, 40)}"`;
+    if (r.width > 0 && (r.left < -0.5 || r.right > largura + 0.5)) lista.push(`fora da tela: ${nome}`);
+    if (e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) lista.push(`cortado: ${nome}`);
+    // Número que vaza do próprio botão: o começo some e ele parece outro número.
+    const botao = e.parentElement?.closest('button')?.getBoundingClientRect();
+    if (botao && (r.left < botao.left - 0.5 || r.right > botao.right + 0.5)) lista.push(`vaza do botão: ${nome}`);
+    // Exceção combinada: [−] e [+] podem ter 40px de largura. A altura e todo o resto continuam em 48px.
+    const larguraMinima = e.closest('[role="group"]') ? 39.5 : 47.5;
+    // A caixa de marcar é pequena, mas o texto ao lado também recebe o toque: vale o tamanho do conjunto.
+    const toque = e.matches('[type="checkbox"]') ? e.closest('label')!.getBoundingClientRect() : r;
+    if (e.matches('button, input, select') && (toque.width < larguraMinima || toque.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
+  }
+  // Dois botões da mesma linha nunca podem ocupar o mesmo lugar.
+  for (const linha of document.querySelectorAll('li')) {
+    if (linha.closest('[inert]')) continue;
+    const caixas = [...linha.querySelectorAll('button')].map((b) => [b, b.getBoundingClientRect()] as const);
+    caixas.forEach(([a, ra], i) => caixas.slice(i + 1).forEach(([b, rb]) => {
+      if (Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 1) {
+        lista.push(`sobrepostos: ${a.getAttribute('aria-label')} e ${b.getAttribute('aria-label')}`);
+      }
+    }));
+  }
+  return lista;
+});

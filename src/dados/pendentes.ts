@@ -16,8 +16,12 @@ export type NovaOperacao = {
   /** O texto que a pessoa lê se for recusada: "Baixa de 2 em Morango". */
   descricao: string;
 } & (
-  | { /** `caminho` é um registro de histórico criado agora: existir no servidor já é a prova. */ historicoNovo: true; esperado?: undefined }
-  | { historicoNovo?: false; esperado: Esperado }
+  | { /** `caminho` é um registro de histórico criado agora: existir no servidor já é a prova. */ historicoNovo: true; esperado?: undefined; recria?: undefined }
+  | {
+      historicoNovo?: false; esperado: Esperado;
+      /** Só ao apagar: como o documento estava. É o que separa o antigo de um criado depois no mesmo endereço. */ antes?: Record<string, Json>;
+      /** Cria de novo o que uma gravação anterior apaga. `esperado` traz o documento inteiro, com os mapas completos. */ recria?: true;
+    }
 );
 
 export type Operacao = NovaOperacao & {
@@ -73,6 +77,9 @@ function todas(): Operacao[] {
 
 const minhas = (uid = meuUid()) => todas().filter((op) => op.uid === uid);
 
+/** Tudo o que está registrado desta pessoa: o que ainda não chegou e as recusas não dispensadas. */
+export const operacoesDaPessoa = (): Operacao[] => minhas();
+
 function guardar(op: Operacao) {
   if (daAba.has(op.id)) daAba.set(op.id, op);
   tentar(() => localStorage.setItem(PREFIXO + op.id, JSON.stringify(op)), undefined);
@@ -96,7 +103,8 @@ export function esquecerPessoa(uid: string): void {
 const observadores = new Set<() => void>();
 function avisarMudanca() { observadores.forEach((avisar) => avisar()); }
 
-function observar(avisar: () => void) {
+/** Chama `avisar` quando algo muda aqui ou em outra aba. Devolve como parar. */
+export function observarPendentes(avisar: () => void): () => void {
   const deOutraAba = (evento: StorageEvent) => {
     // A pessoa tocou em "Entendi" na outra aba: a recusa some daqui também.
     const id = evento.key?.startsWith(PREFIXO) && evento.newValue === null ? evento.key.slice(PREFIXO.length) : '';
@@ -117,7 +125,7 @@ export function contarPendentes(): number {
 
 /** Quantas alterações desta pessoa ainda não chegaram ao servidor, somando todas as abas. */
 export function usePendentes(): number {
-  return useSyncExternalStore(observar, contarPendentes);
+  return useSyncExternalStore(observarPendentes, contarPendentes);
 }
 
 // ---------- Avisar da recusa ----------
@@ -134,7 +142,7 @@ export const haRecusas = () => lerRecusas().length > 0;
 
 /** O que o servidor recusou e a pessoa ainda não dispensou, de todas as abas. */
 export function useRecusas(): Operacao[] {
-  return useSyncExternalStore(observar, lerRecusas);
+  return useSyncExternalStore(observarPendentes, lerRecusas);
 }
 
 const ouvintes = new Set<(ops: Operacao[]) => void>();
@@ -156,7 +164,7 @@ export function dispensarRecusas(ops: Operacao[]): void {
 
 let ultimoInstante = 0;
 // Sempre crescente, para saber qual de duas gravações feitas no mesmo instante veio depois.
-const agora = () => (ultimoInstante = Math.max(Date.now(), ultimoInstante + 1));
+export const agora = () => (ultimoInstante = Math.max(Date.now(), ultimoInstante + 1));
 
 /**
  * Faz a gravação e acompanha até o servidor responder. Não devolve promessa de propósito:
@@ -199,13 +207,22 @@ function igual(a: unknown, b: unknown): boolean {
     && ca.every((c) => Object.hasOwn(b, c) && igual((a as Record<string, unknown>)[c], (b as Record<string, unknown>)[c]));
 }
 
+const bate = (documento: DocumentSnapshot, campos: Record<string, Json>) =>
+  documento.exists() && Object.entries(campos).every(([campo, valor]) => igual(documento.get(campo), valor));
+
 /** O servidor está como a operação deixaria? `outras` são as demais operações da mesma pessoa. */
 function confere(op: Operacao, documento: DocumentSnapshot, outras: Operacao[]): boolean {
   // Desfazer tem endereço fixo: se o registro é de outra pessoa, foi ela quem desfez, não esta gravação.
   if (op.historicoNovo) return documento.exists() && documento.get('uid') === op.uid;
-  if (!op.esperado) return !documento.exists();
+  const depois = outras.filter((o) => o.caminho === op.caminho && o.em > op.em && !o.recusada);
+  // Apagado e criado de novo: só vale se o que está lá é o novo e não pode ser o antigo. Uma simples alteração não prova nada.
+  if (!op.esperado) {
+    const { antes } = op;
+    return !documento.exists() || (!!antes && !bate(documento, antes) && depois.some((o) => o.recria && o.esperado && bate(documento, o.esperado)));
+  }
+  // Criado e depois apagado: está como a gravação mais nova deixou.
+  if (!documento.exists() && depois.some((o) => o.esperado === null)) return true;
   const campos = Object.entries(op.esperado);
-  const depois = outras.filter((o) => o.caminho === op.caminho && o.em > op.em);
   return documento.exists() && campos.length > 0 && campos.every(([campo, valor]) => {
     const atual: unknown = documento.get(campo);
     // Renomear duas vezes: o primeiro nome não está mais lá porque o segundo valeu.
@@ -214,7 +231,7 @@ function confere(op: Operacao, documento: DocumentSnapshot, outras: Operacao[]):
 }
 
 /** Espera a internet voltar, ou 15 segundos quando o problema é outro. */
-function esperarConexao(): Promise<void> {
+export function esperarConexao(): Promise<void> {
   return new Promise((pronto) => {
     const seguir = () => {
       clearTimeout(relogio);
@@ -241,6 +258,8 @@ async function esperarEnvio(uid: string): Promise<boolean> {
 }
 
 const PASSAGEIROS = ['unavailable', 'deadline-exceeded', 'cancelled', 'aborted', 'internal', 'resource-exhausted'];
+/** Falha que passa sozinha, como falta de internet: vale perguntar de novo. */
+export const falhaPassageira = (erro: unknown) => PASSAGEIROS.includes((erro as { code?: string }).code ?? '');
 
 async function julgar(op: Operacao, outras: Operacao[]): Promise<'aceita' | 'recusada' | 'incerta' | 'depois'> {
   let olhadas = 0;
@@ -252,7 +271,7 @@ async function julgar(op: Operacao, outras: Operacao[]): Promise<'aceita' | 'rec
       if (++olhadas === 2) return op.historicoNovo ? 'recusada' : 'incerta';
     } catch (erro) {
       // Sem acesso, por exemplo: não dá para saber, então avisa.
-      if (!PASSAGEIROS.includes((erro as { code?: string }).code ?? '')) return 'incerta';
+      if (!falhaPassageira(erro)) return 'incerta';
       await esperarConexao();
     }
     if (!(await esperarEnvio(op.uid))) break;
@@ -299,7 +318,7 @@ function vigiarAbas() {
 /** Confere agora e sempre que outra aba fechar deixando algo sem resultado. O que não valeu aparece em `useRecusas`. */
 export function vigiarAntigas(): () => void {
   const aoVoltar = () => { if (deFora().length > 0) void conferirDeNovo(); };
-  const parar = observar(vigiarAbas);
+  const parar = observarPendentes(vigiarAbas);
   window.addEventListener('online', aoVoltar);
   document.addEventListener('visibilitychange', aoVoltar);
   void conferirDeNovo();

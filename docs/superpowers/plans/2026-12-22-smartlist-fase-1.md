@@ -280,7 +280,7 @@ expect(situacao(item({ pedida: 6000, baixada: 8000 }))).toEqual({ restante: 0, e
 | empresa | membros | criar: qualquer logado, com o próprio membro organizador no mesmo lote; alterar: organizador |
 | membro | membros da empresa; o próprio, por busca em todas as empresas | criar: quem tem convite com seu e-mail verificado e o mesmo `organizador`; alterar: organizador (menos o próprio `organizador`), e a própria pessoa só `nome`, `fotoUrl` e `avisos`; remover: organizador, menos a si mesmo, e só se não sobrar convite para o e-mail da pessoa (os dois saem no mesmo lote); senão ela aceitaria e voltaria |
 | aparelho | o próprio | o próprio |
-| convite | organizador; dono do e-mail | organizador; `criadoPor` é quem cria e, ao alterar, fica como estava ou vira quem altera |
+| convite | organizador; dono do e-mail | organizador; `criadoPor` é quem cria e, ao alterar, fica como estava ou vira quem altera; `organizador` não volta de `true` para `false` (para rebaixar, apaga-se e cria-se outro) |
 | espaço | membros | organizador |
 | lista | organizador; `leitores`; `leitoresRef` | criar: organizador ou `criadores` do espaço, com `papeis == {uid: 'editor'}`, `leitores == [uid]` e campos `*` vazios, em espaço que existe (arquivado também vale, para não perder o pedido feito offline); alterar: organizador, exceto os campos `*` mas incluindo `leitores`; um novo `espacoId` precisa existir; criador só `nome` e `arquivada` |
 | item | como a lista | contrato abaixo; apagar: ninguém |
@@ -391,17 +391,20 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 **O que é:** criar a empresa, convidar por e-mail Google e ver quem faz parte.
 
 **Files:**
-- Create: `src/dados/empresa.ts`, `src/telas/inicio/CriarEmpresa.tsx`, `src/telas/inicio/AceitarConvite.tsx`, `src/telas/pessoas/Pessoas.tsx`
+- Create: `src/dados/{empresa,cancelamentos,escondidos}.ts`, `src/ui/useFocoDeVolta.ts`, `src/telas/inicio/CriarEmpresa.tsx`, `src/telas/inicio/AceitarConvite.tsx`, `src/telas/pessoas/{Pessoas,Cancelamentos}.tsx`
 - Modify: `src/App.tsx`
 - Test: `tests/e2e/empresa.spec.ts`
 
 **Interfaces:**
 - Consumes: `useSessao`, `enviar` (com `esperado`, ver Tarefa 6)
-- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
+- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`; `cancelarConvite(email: string): void`; `useCancelamentos(): Cancelamento[]`; `vigiarCancelamentos(): () => void`; `esconderConvite(c: ConviteRecebido): Promise<void>`; `mostrarConvites(): void`; `useSituacao().escondidos: number`
 
 - [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê o convite com os nomes informados (Ana, Sorvetes Teste) e o e-mail da própria conta, aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma; Ana remove Bia, que tinha outro convite pendente, e Bia não consegue voltar.
 - [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. `convidar` grava também `nomeEmpresa` e `convidadoPorNome`, tirados de `useEmpresa`: antes de aceitar, a pessoa só pode ler o convite. A tela do convite mostra o e-mail da conta que entrou e trata os dois nomes como informados por quem convidou, não verificados: "Quem convidou informou: Ana, de Sorvetes Teste". `removerMembro` apaga o membro e o convite do mesmo e-mail (em minúsculas) no mesmo lote, exista ou não o convite. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
 - [ ] **Step 3:** PASS. Commit `feat: empresa e convites`.
+- [ ] **Step 4: cancelar convite.** Vale sem internet. Apagar o convite dá certo mesmo que a pessoa já tenha entrado, então o resultado vem do servidor, depois do apagamento, com o convite lido primeiro e a lista de membros em seguida: "já entrou" (com o botão de remover), "cancelado" ou "há um convite valendo" (outro organizador refez). Fica guardado no aparelho até a pessoa tocar em "Entendi", em todas as abas; como as recusas, espera por quem cancelou se outra conta entrar. "Sair" pergunta antes se falta o resultado ou se há um que não seja "cancelado"; quem confirma sai e o perde. Na empresa aberta, o aviso acompanha a lista. Cancelar e convidar de novo sem internet: se a fila se perder, ou se o convite novo for igual ao antigo, o app avisa que o cancelamento pode não ter sido aceito. Convidar como organizador pede confirmação. **Limite:** o aviso só aparece dentro de Pessoas; quem ficou sem empresa só o vê na pergunta de sair.
+- [ ] **Step 5: esconder convite recebido.** Só neste aparelho e nesta conta; precisa de internet. Guarda o `createTime` do convite, lido pela API REST porque o SDK do navegador não o entrega: refeito, mesmo igual, aparece de novo; só alterado, continua escondido. As chaves `smartlist:escondidos:` e `smartlist:fora:` saem logo depois da cópia do Firestore, ao sair ou quando outra pessoa entra.
+- [ ] **Step 6: escuta muda e convite sem efeito.** Com duas abas, a escuta pode nunca receber a resposta do servidor. O app então pergunta por fora: conta os cadastros (`getCountFromServer`) e lê os convites pela API REST, 3 segundos depois de abrir se nada chegou, ao descobrir que a pessoa saiu e ao voltar para o app. Escondido, não pergunta. Convite de organizador para quem já entrou como pessoa comum: depois de 10 segundos, o app de quem o assinou o apaga e avisa uma vez. **Limite:** convite com papéis de lista ou de espaço, para quem já entrou, fica como está, sem aviso, mesmo que também seja de organizador: a função do servidor pode repetir por até 24 horas, e apagar o convite antes tiraria da pessoa as listas dela. Hoje nenhuma tela cria um assim. **Resolver antes da primeira tela que ponha papéis num convite.**
 
 ### Task 9: Espaços e criação de listas
 
@@ -417,6 +420,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 
 - [ ] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
 - [ ] **Step 2:** implementar. `MODELOS` é somente leitura: `criarLista` copia o modelo (`structuredClone`) para um tipo que pode ser alterado. Em espaço arquivado, a tela esconde "criar lista"; as regras aceitam, para não perder o que foi feito offline. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
+- [ ] **Step 2b, vindo da Tarefa 7:** uma referência fica suspensa quando quem a criou perde o acesso ao destino, e volta sozinha quando o acesso volta. Nesse caso a tela explica ("Sem acesso à lista Produtos"), em vez de mostrar "Sem nome". Referência apagada pelo servidor só volta como campo novo, com `id` novo.
 - [ ] **Step 3:** PASS. Commit `feat: espaços, listas e campos`.
 
 ### Task 10: A tela da lista
@@ -435,6 +439,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [ ] **Step 2: teste que falha no navegador.** Pedido de 6 Morango; baixa parcial de 2; "Concluir" leva a Concluídos com o aviso "Morango concluído · Desfazer"; desfazer traz de volta com 4; restaurar pela seção Concluídos zera e mantém o histórico; excluir mostra "Desfazer" e o item fica em Excluídos; mudar o pedido depois de uma baixa e tocar em Desfazer reverte só a baixa, e o pedido novo fica; dois toques rápidos no mesmo ponto concluem um item só, não o que subiu para debaixo do dedo; lista sem agrupamento não mostra cabeçalho de grupo vazio; lista sem itens explica como adicionar o primeiro; Ana e Bia offline dão baixa de 1 e 3, reconectam e as duas veem 4 baixados.
 - [ ] **Step 3:** implementar `useItens` com duas escutas: abertos (`excluidoEm == null`, `concluidoEm == null`) e concluídos (`concluidoEm > Timestamp(0)`, decrescente, 50 por vez). Juntar por `id` e separar por `situacao(item).concluido`: offline, o servidor ainda não gravou `concluidoEm`. O cabeçalho mostra "Concluídos (50+)" quando `haMais`. Excluídos só são buscados ao abrir a seção.
 - [ ] **Step 4:** o botão de baixar tudo desliga assim que é tocado, até a tela mostrar a baixa: dois toques rápidos gravariam o restante duas vezes. Isso não protege o item seguinte, que sobe para o mesmo lugar: por um instante depois de concluir, a lista ignora toques em outra baixa. Desfazer é um estorno da baixa (`desfazerBaixa`), nunca a volta do item inteiro ao que era. `[+]` desliga em `MAXIMO_MILESIMOS`. `[−] [+]` acumulam toques por 800 ms e gravam uma vez, com gravação imediata em `visibilitychange`; sem isso, cinco toques criariam cinco registros. Grupos abertos ficam lembrados por lista no aparelho.
+- [ ] **Step 4b, vindo da Tarefa 7:** montar a tela com as peças de `Exemplo.tsx` e `tokens.css` (visual em blocos, aprovado por enquanto). Passar `nomes` a `agrupar`. Manter o vão de 8 px entre `[+]` e a baixa, que ignora o toque pela posição do dedo, e os testes com letra larga: iPhone e Windows não têm a fonte Roboto. Conferir no aparelho o `[+]`, que avança 8 px sobre o número.
 - [ ] **Step 5:** histórico por item, do mais novo ao mais antigo, com foto, nome, quantidade e hora. Texto por tipo: "Ana deu baixa de 2", "Bia desfez a baixa de 2", "Ana mudou Entrega de 10/01 para 12/01".
 - [ ] **Step 6:** medir com 500 itens e CPU 4× mais lenta no Playwright: abrir a lista já em cache em menos de 1,5 s. Se passar, montar só os grupos abertos.
 - [ ] **Step 7:** PASS. Commit `feat: tela da lista`.
@@ -454,6 +459,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [ ] **Step 1: testes que falham.** `definirPapel(…, null)` tira a pessoa de `papeis` **e** de `leitores` na mesma gravação, para valer na hora; Bia com a lista aberta perde o acesso e vê "Você não tem mais acesso a esta lista", sem os itens; Loja A, em `criadores`, cria lista no espaço liberado e não em outro.
 - [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; a lista nova vai numa gravação própria, antes dos itens (no mesmo lote, as regras ainda não a enxergam); 20 itens viram 4 lotes de no máximo 5, porque cada item faz 4 consultas e o limite é 20 por lote.
 - [ ] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
+- [ ] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
 - [ ] **Step 4:** PASS. Commit `feat: compartilhamento, duplicar e arquivar`.
 
 ---
@@ -507,6 +513,21 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 | 4.6 Avisos | 12 |
 | 4.7 Offline | 1, 2, 3, 6, 10 |
 | Anti-objetivos | Tela vazia: 9. Apagar sem volta: 5, 10. Número errado: 5, 6. Ver lista indevida: 5, 11. |
+
+## Pendências das revisões
+
+Nenhuma impede as telas. As marcadas com **antes do uso real** entram na Tarefa 13; as outras, na revisão final.
+
+- **Antes do uso real:** rotina "refazer tudo" (espaços, listas, convites aceitos, membros sem dono). O Google repete um aviso perdido só por 24 horas; depois disso nada conserta o acesso.
+- **Antes do uso real:** no projeto de verdade, conferir os limites das regras (20 consultas e 1.000 expressões por lote) e o tempo de criação dos índices.
+- `servidor/src/acessos.ts`: a posse de uma referência só passa a quem assinou se `assinante === lista.criadoPor`; ao remover um membro, apagar os aparelhos primeiro.
+- `firestore.rules`: limite de 100 campos por lista.
+- `servidor/src/conclusao.ts`: data de conclusão depois de restaurar com relógio atrasado, e depois de desfazer e baixar em seguida.
+- Registro de erros do servidor: incluir `empresaId` e `listaId`, nunca nomes ou e-mails.
+- Guia das contas: o bloco do Cloud Shell termina em `PRONTO` ou `FALTOU`, conforme o resultado.
+- `src/dados/sessao.ts`: sem dono registrado e sem ninguém logado, limpar a cópia antes de aceitar pessoa nova; terminar a marca `saindo` antes de `'pronto'`.
+- `src/dados/pendentes.ts`: guardar os envios pendentes em IndexedDB. Hoje, se o navegador morrer logo depois da baixa e a permissão for retirada, a recusa não é avisada.
+- `BotaoSair`: conferir se um Enter rápido depois de fechar se perde, como acontecia na `Folha`.
 
 ## O que ainda não foi verificado
 

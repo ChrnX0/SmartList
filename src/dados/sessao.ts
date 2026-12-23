@@ -1,6 +1,7 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { terminate, waitForPendingWrites } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
+import { esquecerCancelamentos, haCancelamentosPorVer } from './cancelamentos';
 import { auth, db } from './firebase';
 import {
   apagarChavesAntigas, avisarOutrasAbas, CHAVE_RECOMECAR, comPrazo, gravarControle, lerControle, limparCopia, umaPorVez,
@@ -66,6 +67,7 @@ function terminarSaida(aoComecar: () => void): Promise<'pronto' | 'sobras' | 'fa
       if (uid === null) return true; // outra aba terminou enquanto esta esperava a vez
       if (uid === undefined || !(await comPrazo(signOut(auth)))) return false;
       esquecerPessoa(uid);
+      esquecerCancelamentos(uid);
       return concluirSaida();
     }).catch(() => false);
     return limpo ? 'pronto' : 'sobras';
@@ -114,17 +116,18 @@ export const filaEnviada = () => waitForPendingWrites(db);
 
 /**
  * Sai do app, a não ser que a pessoa precise saber de algo antes; aí nada acontece e devolve o motivo:
- * 'ha-pendentes', alteração não enviada; 'ha-recusas', recusa que ela ainda não dispensou;
+ * 'ha-pendentes', alteração não enviada; 'ha-recusas', recusa ou resultado de convite cancelado que ela ainda não viu;
  * 'talvez-pendentes', o Firestore tem algo a enviar que não está na contagem.
+ * `haAviso`: a tela mostra um aviso que só ela sabe, tirado da lista de pessoas.
  */
-export async function sair(): Promise<'saiu' | 'ha-pendentes' | 'talvez-pendentes' | 'ha-recusas'> {
+export async function sair(haAviso = false): Promise<'saiu' | 'ha-pendentes' | 'talvez-pendentes' | 'ha-recusas'> {
   if (contarPendentes() > 0) return 'ha-pendentes';
   // A contagem vive no localStorage, que o navegador grava no disco com atraso: numa queda ela pode se perder
   // e a baixa continuar na fila. Por isso pergunta também ao Firestore.
   const enviou = await comPrazo(filaEnviada(), 2000);
   if (contarPendentes() > 0) return 'ha-pendentes';
   if (!enviou) return 'talvez-pendentes';
-  if (haRecusas()) return 'ha-recusas';
+  if (haAviso || haRecusas() || haCancelamentosPorVer()) return 'ha-recusas';
   await sairMesmoAssim();
   return 'saiu';
 }
@@ -146,6 +149,7 @@ export async function sairMesmoAssim(): Promise<void> {
     throw erro;
   }
   esquecerPessoa(uid);
+  esquecerCancelamentos(uid);
   avisarOutrasAbas();
   await umaPorVez(async () => {
     await comPrazo(terminate(db)); // o banco precisa estar parado para ser apagado
