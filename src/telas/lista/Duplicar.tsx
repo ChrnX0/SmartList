@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
-import { buscarItens } from '../../dados/itens';
+import { buscarItens, itensDoAparelho } from '../../dados/itens';
 import { duplicarLista, NOME_MAXIMO, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
-import { useItens } from '../../dados/useItens';
-import { ativos } from '../../dominio/estrutura';
+import { ativos, referenciasDe } from '../../dominio/estrutura';
 import { tituloItem } from '../../dominio/item';
 import { podeDuplicar } from '../../dominio/permissao';
 import type { Item, Lista } from '../../dominio/tipos';
@@ -42,13 +41,11 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
   const [comItens, setComItens] = useState(true);
   const [busca, setBusca] = useState<'parada' | 'buscando' | 'falhou' | 'recusou'>('parada');
   const minhas = useListas();
-  const { refs, listasRef } = useItens({ empresaId: atual.empresa.id, listaId: lista.id }); // só para o nome dos itens no aviso de recusa
   const { confirmado } = useSituacaoListas();
   const conectado = useConectado();
   const campo = useRef<HTMLInputElement>(null);
   const agora = useRef(lista); // a lista pode mudar enquanto os itens chegam
-  const nomes = useRef({ refs, listasRef });
-  useEffect(() => { agora.current = lista; nomes.current = { refs, listasRef }; });
+  useEffect(() => { agora.current = lista; });
   const naTela = useRef(true);
   useEffect(() => { naTela.current = true; return () => { naTela.current = false; }; }, []);
   const duplicando = useRef(false); // um toque duplo, ou dois Enter, fazem uma cópia só
@@ -65,10 +62,13 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
     }
     duplicando.current = true;
     let itens: Item[] | null = null;
+    let refs = new Map<string, Map<string, Item>>(); // só para o nome dos itens, se a cópia for recusada
     if (levar) {
       setBusca('buscando');
       try {
-        itens = await buscarItens({ empresaId: atual.empresa.id, listaId: lista.id });
+        const { id: empresaId } = atual.empresa;
+        itens = await buscarItens({ empresaId, listaId: lista.id });
+        refs = new Map(await Promise.all(referenciasDe(lista.campos).map(async (listaId) => [listaId, await itensDoAparelho({ empresaId, listaId })] as const)));
       } catch (falha) {
         console.error(falha);
         duplicando.current = false;
@@ -79,7 +79,7 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
     }
     let nova: string;
     try {
-      nova = duplicarLista(agora.current, nome, itens, (i) => tituloItem(i, agora.current, nomes.current.refs, nomes.current.listasRef));
+      nova = duplicarLista(agora.current, nome, itens, (i) => tituloItem(i, agora.current, refs, new Map(minhas.map((l) => [l.id, l]))));
     } catch (falha) {
       console.error(falha); // nada foi gravado: ver duplicarLista
       duplicando.current = false;
@@ -100,7 +100,7 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
         </label>
         {!conectado && <p role="status">Sem internet, os itens não vão: a cópia deste aparelho pode estar incompleta. Dá para duplicar só os campos, ou esperar a internet voltar.</p>}
         {saem.map((t) => <p key={t}>{t}</p>)}
-        <p className={estilos.apoio}>A lista nova fica no mesmo espaço, com os mesmos campos. Quem tem acesso a esta recebe acesso à nova em instantes.</p>
+        <p className={estilos.apoio}>A lista nova fica no mesmo espaço, com os mesmos campos. Quem tem acesso a esta recebe acesso à nova {conectado ? 'em instantes' : 'quando a internet voltar'}.</p>
         <p role="status">{RECADOS[busca]}</p>
         <Botao type="submit" principal aria-disabled={busca === 'buscando'} onClick={segurarToque}>Duplicar</Botao>
       </form>

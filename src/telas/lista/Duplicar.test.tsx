@@ -7,7 +7,7 @@ import { item, lista, membro } from '../../dominio/exemplos';
 import type { Item, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
-  listas: [] as unknown[], confirmado: true, chegar: (_: unknown[]) => {}, falhar: false, duplicou: [] as unknown[][], foiPara: [] as string[], refs: {} as object,
+  listas: [] as unknown[], confirmado: true, chegar: (_: unknown[]) => {}, falhar: false, duplicou: [] as unknown[][], foiPara: [] as string[], aparelho: {} as Record<string, Map<string, unknown>>,
 }));
 vi.mock('../../dados/listas', () => ({
   NOME_MAXIMO: 80, useListas: () => banco.listas, useSituacaoListas: () => ({ confirmado: banco.confirmado, falhou: false }),
@@ -18,8 +18,10 @@ vi.mock('../../dados/listas', () => ({
     return 'nova';
   },
 }));
-vi.mock('../../dados/itens', () => ({ buscarItens: () => new Promise((chegou) => { banco.chegar = chegou; }) }));
-vi.mock('../../dados/useItens', () => ({ useItens: () => ({ refs: new Map(), listasRef: new Map(), ...banco.refs }) }));
+vi.mock('../../dados/itens', () => ({
+  buscarItens: () => new Promise((chegou) => { banco.chegar = chegou; }), itensDoAparelho: async (r: { listaId: string }) => banco.aparelho[r.listaId] ?? new Map(),
+}));
+vi.mock('../../dados/useItens', () => ({ useItens: () => { throw new Error('duplicar não liga buscas'); } }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 vi.mock('../../ui/rota', async (original) => ({ ...(await original<object>()), irPara: (c: string) => { banco.foiPara.push(c); } }));
 const { Duplicar } = await import('./Duplicar');
@@ -35,9 +37,18 @@ const chegam = (itens: Item[]) => act(async () => { banco.chegar(itens); });
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  Object.assign(banco, { confirmado: true, falhar: false, duplicou: [], foiPara: [], refs: {} });
+  Object.assign(banco, { confirmado: true, falhar: false, duplicou: [], foiPara: [], aparelho: {} });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+test('sem internet, não promete o acesso para já', () => {
+  const rede = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  abrir(PEDIDO, PRODUTOS);
+  expect(screen.getByText(/recebe acesso à nova quando a internet voltar\.$/)).toBeTruthy();
+  rede.mockReturnValue(true);
+  act(() => { window.dispatchEvent(new Event('online')); });
+  expect(screen.getByText(/recebe acesso à nova em instantes\.$/)).toBeTruthy();
+});
 
 test('enquanto não se sabe quais listas a pessoa vê, avisa que o campo pode faltar, sem impedir', async () => {
   banco.confirmado = false;
@@ -85,8 +96,8 @@ test('sair da tela durante a busca dos itens cancela a cópia', async () => {
   expect(banco.foiPara).toEqual([]);
 });
 
-test('o aviso de recusa usa o nome que o item tem na lista de onde ele vem', async () => {
-  banco.refs = { refs: new Map([['p1', new Map([['m', item({ id: 'm', valores: { n: 'Morango' } })]])]]), listasRef: new Map([['p1', PRODUTOS]]) };
+test('o aviso de recusa usa o nome que o item tem na lista de onde ele vem, se ela já está no aparelho, sem ligar buscas', async () => {
+  banco.aparelho = { p1: new Map([['m', item({ id: 'm', valores: { n: 'Morango' } })]]) };
   abrir(PEDIDO, PRODUTOS);
   duplicar();
   const pedido = item({ valores: { p: 'm' } });

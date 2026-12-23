@@ -1,7 +1,7 @@
 // Tudo o que grava item e baixa. Nenhuma função espera o servidor: a tela já mostra a mudança pela
 // cópia do aparelho, e pendentes.ts acompanha o envio e avisa se for recusado.
 import {
-  collection, doc, FieldPath, getDocsFromServer, increment, query, serverTimestamp, Timestamp, where, writeBatch,
+  collection, doc, FieldPath, getDocsFromCache, getDocsFromServer, increment, query, serverTimestamp, Timestamp, where, writeBatch,
   type DocumentReference, type DocumentSnapshot, type FieldValue, type WriteBatch,
 } from 'firebase/firestore';
 import { situacao } from '../dominio/item';
@@ -147,6 +147,17 @@ export function prepararCopia(ref: Ref, itens: Item[], nomeLista: string): () =>
 export async function buscarItens(ref: Ref): Promise<Item[]> {
   const { docs } = await getDocsFromServer(query(collection(db, `${caminhoLista(ref)}/itens`), where('excluidoEm', '==', null)));
   return docs.map((d) => ler<Item>(d));
+}
+
+/** Os itens que o aparelho já tem guardados, por id; pode faltar. Não pergunta ao servidor, então não custa leituras. */
+export async function itensDoAparelho(ref: Ref): Promise<Map<string, Item>> {
+  try {
+    const { docs } = await getDocsFromCache(collection(db, `${caminhoLista(ref)}/itens`));
+    return new Map(docs.map((d) => [d.id, ler<Item>(d)]));
+  } catch (erro) {
+    console.error(erro);
+    return new Map();
+  }
 }
 
 /** Zero, negativo, quebrado ou acima do teto lança `RangeError` e nada é gravado. Devolve o que serve para desfazer. */
