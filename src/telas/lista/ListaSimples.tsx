@@ -14,7 +14,7 @@ import { lembrarAberta } from '../inicio/Inicio';
 import { descreverCampo, emPalavras } from './textos';
 
 /** Por que a lista do endereço não está na tela. Nunca mostra nada do que ela tinha. */
-export function SemLista({ id, jaViu }: { id: string; jaViu: boolean }) {
+export function SemLista({ id, jaViu, aoVoltar }: { id: string; jaViu: boolean; aoVoltar?: () => void }) {
   const { confirmado, falhou } = useSituacaoListas();
   const conectado = useConectado();
   const recusada = useRef(false); // continua valendo depois que a pessoa dispensa o aviso
@@ -27,7 +27,7 @@ export function SemLista({ id, jaViu }: { id: string; jaViu: boolean }) {
     : conectado ? 'Carregando a lista…' : 'Esta lista ainda não está neste aparelho. Ela abre quando a internet voltar.';
   return (
     <>
-      <Topo titulo="Lista" />
+      <Topo titulo="Lista" aoVoltar={aoVoltar} />
       <Bloco className={estilos.pilha}><p role="status">{texto}</p></Bloco>
     </>
   );

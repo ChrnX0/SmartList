@@ -102,8 +102,53 @@ test('a busca falha com o editor aberto: nada da lista fica na tela, e o que nã
   expect(salvo().campos.map((c) => c.nome)).toEqual(['Sabor', 'Linha', 'Quantidade']);
 });
 
+const pergunta = () => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; };
+const FALHOU = { listas: [], situacao: { confirmado: false, falhou: true } };
+const perguntaSair = () => screen.queryByRole('dialog', { name: 'Sair sem salvar?' });
+
+test('a busca falha com mudanças por salvar: fechar, voltar e o "voltar" do celular ainda perguntam', () => {
+  const sair = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+  window.history.replaceState({ dentro: true }, '', '/lista/l1/campos');
+  abrirEditor();
+  tocar('Descer Produto');
+  chega(FALHOU);
+  expect(pergunta()).toBe(true);
+  tocar('Voltar');
+  expect(perguntaSair()).toBeTruthy();
+  tocar('Continuar aqui');
+  expect(perguntaSair()).toBeNull();
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect(perguntaSair()).toBeTruthy();
+  expect(sair).not.toHaveBeenCalled();
+  // Quem fica encontra o que mudou quando a lista volta.
+  tocar('Continuar aqui');
+  chega({ listas: [PEDIDO, PRODUTOS], situacao: { confirmado: true, falhou: false } });
+  expect(salvo().campos.map((c) => c.id)).toEqual(['t', 'p', 'q']);
+});
+
+test('a busca falha e a pessoa sai sem salvar: sai, e nada mais pergunta', () => {
+  const sair = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+  window.history.replaceState({ dentro: true }, '', '/lista/l1/campos');
+  abrirEditor();
+  tocar('Descer Produto');
+  chega(FALHOU);
+  tocar('Voltar');
+  tocar('Sair sem salvar');
+  expect(sair).toHaveBeenCalledOnce();
+  expect(pergunta()).toBe(false);
+});
+
+test('a busca falha sem nada por salvar: sai sem perguntar', () => {
+  const sair = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+  window.history.replaceState({ dentro: true }, '', '/lista/l1/campos');
+  abrirEditor();
+  chega(FALHOU);
+  expect(pergunta()).toBe(false);
+  tocar('Voltar');
+  expect(sair).toHaveBeenCalledOnce();
+});
+
 test('fechar a página pergunta antes só quando há mudança', () => {
-  const pergunta = () => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; };
   abrirEditor();
   expect(pergunta()).toBe(false);
   tocar('Descer Produto');

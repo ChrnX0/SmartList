@@ -165,6 +165,47 @@ type Aberta = { qual: 'campo'; id: string } | { qual: 'novo' | 'grupo' | 'unidad
 
 /** O que a pessoa já mudou e a versão da lista de onde partiu. */
 interface Rascunho { base: Lista; e: Estrutura }
+const porSalvar = ({ base, e }: Rascunho) => !mesma(e, estruturaDe(base));
+
+/** Enquanto houver mudança por salvar (`suja`), fechar a página ou sair da tela pergunta antes. */
+function SairSemSalvar({ suja, aberta, ficar, aoPerguntar, aoFechar, aoSair }: {
+  suja: boolean; aberta: boolean; ficar: string; aoPerguntar: () => void; aoFechar: () => void; aoSair: () => void;
+}) {
+  const perguntar = useRef(aoPerguntar);
+  useEffect(() => { perguntar.current = aoPerguntar; });
+  useEffect(() => {
+    if (!suja) return;
+    const aoSairDaPagina = (ev: BeforeUnloadEvent) => ev.preventDefault();
+    window.addEventListener('beforeunload', aoSairDaPagina);
+    const soltar = segurarSaida(() => { perguntar.current(); return true; });
+    return () => { window.removeEventListener('beforeunload', aoSairDaPagina); soltar(); };
+  }, [suja]);
+  return (
+    <Folha aberta={aberta} titulo="Sair sem salvar?" aoFechar={aoFechar}>
+      <div className={estilos.semBorda}>
+        <p>O que você mudou nos campos será perdido.</p>
+        <Botao data-foco-inicial onClick={aoFechar}>{ficar}</Botao>
+        <Botao principal onClick={aoSair}>Sair sem salvar</Botao>
+      </div>
+    </Folha>
+  );
+}
+
+/** A lista saiu da tela, quase sempre porque a busca falhou. O que a pessoa mudou espera por ela em `guardado`. */
+function EsperarLista({ id, jaViu, guardado }: { id: string; jaViu: boolean; guardado: RefObject<Rascunho | null> }) {
+  const [suja, setSuja] = useState(() => !!guardado.current && porSalvar(guardado.current));
+  const [perguntando, setPerguntando] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  useEffect(() => { if (saindo) voltar(); }, [saindo]); // depois de a guarda ser solta
+  function sair() { guardado.current = null; setSuja(false); setPerguntando(false); setSaindo(true); }
+  return (
+    <>
+      <SemLista id={id} jaViu={jaViu} aoVoltar={() => (suja ? setPerguntando(true) : voltar())} />
+      <SairSemSalvar suja={suja} aberta={perguntando} ficar="Continuar aqui"
+        aoPerguntar={() => setPerguntando(true)} aoFechar={() => setPerguntando(false)} aoSair={sair} />
+    </>
+  );
+}
 
 function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: ListasRef; origens: Lista[]; guardado: RefObject<Rascunho | null> }) {
   // `base` é o que o banco tinha quando `e` partiu dele. Se outra pessoa muda a lista, `e` recebe a mudança e segue.
@@ -177,21 +218,13 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
   const [aberta, setAberta] = useState<Aberta | null>(null);
   const [recado, setRecado] = useState('');
   const [erro, setErro] = useState<string | null>(null);
-  const suja = !mesma(e, estruturaDe(base));
+  const suja = porSalvar({ base, e });
   const mostrar = ativos(e.campos);
   const removidos = e.campos.filter((c) => c.removido);
   const daNome = mostrar.find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
   const suspensos = mostrar.filter((c) => referenciaSuspensa(c, base) && base.campos.some((b) => b.id === c.id));
   const nomeNivel = (n: NivelGrupo) => nomeDoNivel(n, e, refs.listas);
   const chaveNivel = (n: NivelGrupo) => `${n.campoId}/${n.campoRefId ?? ''}`;
-
-  useEffect(() => {
-    if (!suja) return;
-    const aoFechar = (ev: BeforeUnloadEvent) => ev.preventDefault();
-    window.addEventListener('beforeunload', aoFechar);
-    const soltar = segurarSaida(() => { setAberta({ qual: 'sair' }); return true; });
-    return () => { window.removeEventListener('beforeunload', aoFechar); soltar(); };
-  }, [suja]);
 
   function mudar(nova: Estrutura, dizer = '') {
     setEstado((s) => ({ ...s, e: nova }));
@@ -348,13 +381,8 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
           }))} />
         </div>
       </Folha>
-      <Folha aberta={aberta?.qual === 'sair'} titulo="Sair sem salvar?" aoFechar={fechar}>
-        <div className={estilos.semBorda}>
-          <p>O que você mudou nos campos será perdido.</p>
-          <Botao data-foco-inicial onClick={fechar}>Continuar editando</Botao>
-          <Botao principal onClick={sair}>Sair sem salvar</Botao>
-        </div>
-      </Folha>
+      <SairSemSalvar suja={suja} aberta={aberta?.qual === 'sair'} ficar="Continuar editando"
+        aoPerguntar={() => setAberta({ qual: 'sair' })} aoFechar={fechar} aoSair={sair} />
     </>
   );
 }
@@ -365,7 +393,7 @@ export function EditorLista({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) 
   // Fica aqui, e não no Editor, para não se perder se a busca falhar: a lista sai da tela até o servidor responder.
   const guardado = useRef<Rascunho | null>(null);
   const listas = useListas(); // organizador lê todas, e quem não organiza não passa daqui
-  if (!lista) return <SemLista id={id} jaViu={jaViu} />;
+  if (!lista) return <EsperarLista id={id} jaViu={jaViu} guardado={guardado} />;
   if (!eu.organizador) {
     return (
       <>
