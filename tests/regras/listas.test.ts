@@ -1,11 +1,12 @@
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, disableNetwork, enableNetwork, getDoc, getDocs, query, serverTimestamp, where, type DocumentData } from 'firebase/firestore';
+import { collection, disableNetwork, enableNetwork, getDoc, getDocs, query, serverTimestamp, where, writeBatch, type DocumentData } from 'firebase/firestore';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { baixar, como, deleteDoc, doc, lista, montarEmpresa, mover, novoId, semRegras, setDoc, updateDoc } from './apoio';
 
 let e: string;
 beforeEach(async () => { e = await montarEmpresa(); });
 const l1 = (uid: string) => doc(como(uid), `${e}/listas/l1`);
+const criar = (uid: string, mais: DocumentData = {}) => setDoc(doc(como(uid), `${e}/listas/${novoId('l')}`), lista(uid, mais));
 
 describe('ler listas', () => {
   test('abre quem é organizador, leitor direto ou leitor por referência', async () => {
@@ -40,8 +41,6 @@ describe('ler listas', () => {
 });
 
 describe('criar lista', () => {
-  const criar = (uid: string, mais: DocumentData = {}) => setDoc(doc(como(uid), `${e}/listas/${novoId('l')}`), lista(uid, mais));
-
   test('organizador cria em qualquer espaço e já compartilha', async () => {
     await assertSucceeds(criar('olga'));
     await assertSucceeds(criar('olga', { espacoId: 's2', papeis: { ana: 'editor', bia: 'baixa' }, leitores: ['ana', 'bia'] }));
@@ -108,6 +107,40 @@ describe('criar lista', () => {
     const { unidades: _, ...incompleta } = lista('olga');
     await assertFails(setDoc(doc(como('olga'), `${e}/listas/l8`), incompleta));
     await assertSucceeds(criar('olga'));
+  });
+});
+
+describe('no máximo 100 campos', () => {
+  const campos = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, nome: `Campo ${i}`, tipo: 'texto', ordem: i }));
+  const mudar = (n: number, mais: DocumentData = {}) => updateDoc(l1('olga'), { campos: campos(n), estruturaPor: 'olga', ...mais });
+
+  test('criar e alterar: 100 passa, 101 não', async () => {
+    for (const uid of ['olga', 'caio']) {
+      await assertSucceeds(criar(uid, { campos: campos(100) }));
+      await assertFails(criar(uid, { campos: campos(101) }));
+    }
+    await assertSucceeds(mudar(100));
+    await assertFails(mudar(101));
+    // Com 100, ainda dá para mudar o nome de um: o app tira a versão velha e põe a nova na mesma gravação.
+    const [velho, ...resto] = campos(100);
+    const banco = como('olga');
+    const alvo = doc(banco, `${e}/listas/l1`);
+    const lote = writeBatch(banco);
+    lote.update(alvo, { campos: resto, estruturaPor: 'olga' });
+    lote.update(alvo, { campos: [...resto, { ...velho, nome: 'Outro' }], estruturaPor: 'olga' });
+    await assertSucceeds(lote.commit());
+  });
+
+  test('lista que já passou do limite não fica presa: muda de nome, arquiva, muda o acesso e diminui, mas não cresce', async () => {
+    await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), { campos: campos(130), criadoPor: 'ana' }));
+    await assertSucceeds(updateDoc(l1('olga'), { nome: 'Outro', 'papeis.nina': 'leitor', arquivada: true }));
+    await assertSucceeds(updateDoc(l1('ana'), { nome: 'Da Ana', arquivada: false }));
+    await assertFails(mudar(131));
+    await assertSucceeds(mudar(130, { agrupamento: [{ campoId: 'c1' }] }));
+    await assertSucceeds(mudar(110));
+    await assertFails(mudar(111));
+    await assertSucceeds(mudar(100));
+    await assertFails(mudar(101));
   });
 });
 

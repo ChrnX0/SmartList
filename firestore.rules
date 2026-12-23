@@ -184,6 +184,9 @@ service cloud.firestore {
         // referência vale; sem ela, bastaria apontar para uma lista proibida para ganhar leitura.
         function assinouEstrutura() { return depois().estruturaPor == request.auth.uid; }
 
+        // Cada campo deixa toda leitura da lista maior. Lista que já passou do limite não fica presa: só não pode crescer.
+        function camposDemais(antes) { return depois().campos.size() > 100 && depois().campos.size() > antes; }
+
         // Quem não é organizador e está em `criadores` do espaço abre lista só para si.
         function listaSoMinha() {
           return depois().papeis.keys().hasOnly([request.auth.uid]) && depois().papeis[request.auth.uid] == 'editor'
@@ -215,6 +218,7 @@ service cloud.firestore {
         function organizadorAltera() {
           return mudouSo(['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades', 'papeis',
               'leitores', 'referencias', 'estruturaPor', 'arquivada'])
+            && !camposDemais(antes().campos.size())
             && (assinouEstrutura()
               || !depois().diff(antes()).affectedKeys().hasAny(['campos', 'referencias', 'estruturaPor']))
             // Mudar de espaço: o novo precisa existir. A consulta só acontece nesse caso.
@@ -233,7 +237,7 @@ service cloud.firestore {
         }
 
         allow read: if logado() && podeLer(resource.data);
-        allow create: if logado() && listaValida() && camposDoServidorVazios()
+        allow create: if logado() && listaValida() && !camposDemais(0) && camposDoServidorVazios()
           && depois().criadoPor == request.auth.uid && depois().criadoEm == request.time
           && (assinouEstrutura()
             || (depois().estruturaPor == null && depois().campos == [] && depois().referencias == []))
