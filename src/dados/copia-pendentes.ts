@@ -2,7 +2,7 @@
 // morre de repente, o registro some, e a pessoa nunca saberia de uma recusa. Aqui ele chega ao disco na hora.
 // Quem lê e conta continua sendo pendentes.ts, no localStorage; este arquivo só devolve, ao abrir, o que faltar lá.
 // O banco é só disto: mudar a versão do 'smartlist' poderia travar outra aba, a saída ou o service worker.
-import { comPrazo } from './controle';
+import { comPrazo, semBanco } from './controle';
 import type { Operacao } from './pendentes';
 
 /**
@@ -13,7 +13,7 @@ export type Apagada = { id: string; apagada: number }; // a hora em que foi apag
 export type Linha = Operacao | Apagada;
 
 const TABELA = 'operacoes';
-/** Folga de sobra para o localStorage chegar ao disco; depois disso, a marca não serve para mais nada. */
+/** Folga de sobra para o localStorage chegar ao disco. A marca vencida ainda vale na abertura que a encontra, e só então é apagada. */
 const UM_DIA = 86_400_000;
 
 let banco: IDBDatabase | null = null;
@@ -25,7 +25,7 @@ let pronta: Promise<void> = Promise.resolve();
 
 /** Abre a cópia. `aoAbrir` recebe tudo o que há nela e devolve o que falta gravar. */
 export function ligarCopia(aoAbrir: typeof juntar): void {
-  if (typeof indexedDB === 'undefined' || !indexedDB) return;
+  if (semBanco()) return;
   juntar = aoAbrir;
   ligada = true;
   pronta = abrir();
@@ -65,7 +65,7 @@ function abrir(): Promise<void> {
               for (const linha of pedidoTudo.result) if ('apagada' in linha && Math.abs(Date.now() - linha.apagada) > UM_DIA) tabela.delete(linha.id);
               for (const linha of juntar(pedidoTudo.result)) tabela.put(linha);
             };
-          }).then(pronto);
+          }).then(() => pronto());
           terminar();
         } catch (erro) { desistir(erro); }
       };
@@ -73,34 +73,40 @@ function abrir(): Promise<void> {
   });
 }
 
-/** Termina quando está no disco, ou quando não deu. Pode lançar erro na hora, se o banco foi fechado. */
-function transacao(usar: (tabela: IDBObjectStore) => void): Promise<void> {
+/** Termina quando está no disco, ou com false quando não deu. Pode lançar erro na hora, se o banco foi fechado. */
+function transacao(usar: (tabela: IDBObjectStore) => void): Promise<boolean> {
   const t = banco!.transaction(TABELA, 'readwrite', { durability: 'strict' });
-  const fim = new Promise<void>((pronto) => {
-    t.oncomplete = () => pronto();
+  const fim = new Promise<boolean>((pronto) => {
+    t.oncomplete = () => pronto(true);
     t.onabort = () => {
       if (t.error?.name !== 'ConstraintError') console.error(t.error); // já existia: não é defeito, ver `porNaCopia`
-      pronto();
+      pronto(false);
     };
   });
   usar(t.objectStore(TABELA));
   return fim;
 }
 
-/** As transações do banco andam na ordem em que foram pedidas. Com ele aberto, o pedido sai antes de esta função voltar. */
-function pedir(usar: (tabela: IDBObjectStore) => void): Promise<void> {
-  if (!ligada) return Promise.resolve();
+/**
+ * As transações do banco andam na ordem em que foram pedidas. Com ele aberto, o pedido sai antes de esta função voltar.
+ * Devolve false se não deu.
+ */
+function pedir(usar: (tabela: IDBObjectStore) => void): Promise<boolean> {
+  if (!ligada) return Promise.resolve(false);
   return new Promise((pronto) => {
+    let refeito = false;
     const fazer = () => {
-      if (!ligada) return pronto();
+      if (!ligada) return pronto(false);
       try {
         void transacao(usar).then(pronto);
       } catch (erro) {
-        // O banco caiu sem avisar. Ao abrir de novo, ele é comparado com o localStorage e se acerta.
+        // O banco caiu sem avisar: abre de novo e refaz o pedido, uma vez só.
         console.error(erro);
         banco = null;
-        void abrir();
-        pronto();
+        if (refeito) return pronto(false);
+        refeito = true;
+        esperando.push(fazer);
+        if (!abrindo) void abrir();
       }
     };
     if (banco) return fazer();
@@ -125,11 +131,25 @@ export function mudarNaCopia(op: Operacao): void {
   });
 }
 
-export function apagarDaCopia(ids: string[]): void {
-  void pedir((tabela) => {
-    for (const id of ids) tabela.put({ id, apagada: Date.now() } satisfies Apagada);
+// O que já foi mandado apagar, para `copiaEmDia` conferir se saiu mesmo.
+const apagados = new Set<string>();
+const pessoasFora = new Map<string, (id: string) => boolean>(); // de quem saiu, e o que poupar
+let apagando: Promise<unknown> = Promise.resolve();
+
+/** `escolher` entrega os códigos a apagar. Cada um vira uma marca; se ela não couber no disco, o registro sai sem deixar marca. */
+function apagar(escolher: (tabela: IDBObjectStore, entregar: (ids: string[]) => void) => void) {
+  const tentar = (tirar: (tabela: IDBObjectStore, id: string) => void) => pedir((tabela) => escolher(tabela, (ids) => {
+    for (const id of ids) tirar(tabela, id);
     tabela.transaction.commit?.();
-  });
+  }));
+  const fim = tentar((tabela, id) => void tabela.put({ id, apagada: Date.now() } satisfies Apagada))
+    .then((coube) => coube || tentar((tabela, id) => void tabela.delete(id)));
+  apagando = Promise.all([apagando, fim]);
+}
+
+export function apagarDaCopia(ids: string[]): void {
+  for (const id of ids) apagados.add(id);
+  apagar((_, entregar) => entregar(ids));
 }
 
 /**
@@ -137,15 +157,32 @@ export function apagarDaCopia(ids: string[]): void {
  * Espere por `copiaEmDia` para saber que terminou.
  */
 export function apagarPessoaDaCopia(uid: string, ids: string[], poupar: (id: string) => boolean, aoAchar: (ids: string[]) => void): void {
-  void pedir((tabela) => {
+  for (const id of ids) apagados.add(id);
+  pessoasFora.set(uid, poupar);
+  apagar((tabela, entregar) => {
     const tudo = tabela.getAll() as IDBRequest<Linha[]>;
     tudo.onsuccess = () => {
       const achados = tudo.result.filter((l) => 'uid' in l && l.uid === uid && !poupar(l.id)).map((l) => l.id);
-      for (const id of new Set([...ids, ...achados])) tabela.put({ id, apagada: Date.now() } satisfies Apagada);
+      entregar([...new Set([...ids, ...achados])]);
       aoAchar(achados);
     };
   });
 }
 
-/** Espera o que já foi pedido chegar ao disco. Devolve false se passar do prazo: uma cópia travada não pode prender quem sai. */
-export const copiaEmDia = (prazoMs: number): Promise<boolean> => comPrazo(pedir((tabela) => void tabela.count()), prazoMs);
+/**
+ * Espera o que já foi pedido chegar ao disco. Devolve true só se conferiu que nada do que foi mandado apagar ficou.
+ * Passado o prazo, devolve false: uma cópia travada não pode prender quem sai.
+ */
+export function copiaEmDia(prazoMs: number): Promise<boolean> {
+  if (semBanco()) return Promise.resolve(true);
+  const ficou = (l: Linha) => 'uid' in l && (apagados.has(l.id) || pessoasFora.get(l.uid)?.(l.id) === false);
+  return comPrazo((async () => {
+    await apagando;
+    let limpa = false;
+    const leu = await pedir((tabela) => {
+      const tudo = tabela.getAll() as IDBRequest<Linha[]>;
+      tudo.onsuccess = () => { limpa = !tudo.result.some(ficou); };
+    });
+    return leu && limpa;
+  })(), prazoMs);
+}

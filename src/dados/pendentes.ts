@@ -3,7 +3,7 @@
 // recusa que aconteceu depois de o app ser fechado. Por isso cada gravação deixa aqui um registro.
 import { doc, getDocFromServer, waitForPendingWrites, type DocumentSnapshot } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
-import { apagarDaCopia, apagarPessoaDaCopia, esperarCopia, ligarCopia, mudarNaCopia, porNaCopia, type Linha } from './copia-pendentes';
+import { apagarDaCopia, apagarPessoaDaCopia, copiaPronta, esperarCopia, ligarCopia, mudarNaCopia, porNaCopia, type Linha } from './copia-pendentes';
 import { auth, db } from './firebase';
 
 export type Json = string | number | boolean | null | Json[] | { [chave: string]: Json };
@@ -151,7 +151,7 @@ function juntar(daCopia: Linha[]): Linha[] {
 }
 
 // Outra aba mexeu num registro. Pode ser de uma versão antiga do app, que só conhece o localStorage.
-globalThis.addEventListener?.('storage', ({ key, newValue }: StorageEvent) => {
+globalThis.addEventListener?.('storage', ({ key, newValue, oldValue }: StorageEvent) => {
   if (!key?.startsWith(PREFIXO)) return;
   const id = key.slice(PREFIXO.length);
   if (newValue !== null) {
@@ -161,7 +161,9 @@ globalThis.addEventListener?.('storage', ({ key, newValue }: StorageEvent) => {
   }
   const minha = daAba.get(id);
   if (minha && !minha.recusada) return; // ainda espera resposta nesta aba
-  // A pessoa tocou em "Entendi" na outra aba: a recusa some daqui também.
+  // A pessoa tocou em "Entendi" na outra aba: a recusa some daqui também, e não volta do IndexedDB se ele ainda estiver abrindo.
+  // Só vale para a recusa: a de um pendente ainda pode chegar pela aba que o enviou, e precisa aparecer.
+  if (tentar(() => (JSON.parse(oldValue ?? 'null') as Operacao | null)?.recusada, false)) esquecidas.add(id);
   daAba.delete(id);
   reserva.delete(id);
   apagarDaCopia([id]);
@@ -394,6 +396,7 @@ export function vigiarAntigas(): () => void {
   window.addEventListener('online', aoVoltar);
   document.addEventListener('visibilitychange', aoVoltar);
   void conferirDeNovo();
+  void copiaPronta().then(aoVoltar); // a cópia pode chegar depois do prazo de `conferirAntigas`
   vigiarAbas();
   return () => {
     parar();

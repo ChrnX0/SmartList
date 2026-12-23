@@ -16,7 +16,7 @@ const TABELA = 'controle';
 const VAZIO: Controle = { dono: null, saindo: null, aparelho: null, vistos: null };
 
 // Sem IndexedDB o Firestore também não guarda cópia: não há o que controlar.
-const semBanco = () => typeof indexedDB === 'undefined' || !indexedDB;
+export const semBanco = () => typeof indexedDB === 'undefined' || !indexedDB;
 
 function abrirControle(): Promise<IDBDatabase> {
   return new Promise((sim, nao) => {

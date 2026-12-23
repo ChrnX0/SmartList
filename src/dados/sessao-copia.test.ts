@@ -103,6 +103,8 @@ test('"Sair e perder" e a saída terminada na abertura: apagam a cópia antes de
   banco.travar();
   const { useSessao } = await import('./sessao');
   renderHook(() => useSessao());
-  await passar(1100);
+  await passar(500);
+  expect(falso.passos).toEqual(['signOut']); // ainda espera a cópia ser apagada
+  await passar(600);
   expect(falso.passos).toEqual(['signOut', 'saída concluída']);
 });

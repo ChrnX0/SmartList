@@ -14,6 +14,7 @@ vi.mock('firebase/firestore', () => ({
   waitForPendingWrites: async () => {},
 }));
 
+type Conexao = ReturnType<typeof criarBancoFalso>['conexoes'][number];
 type Modulo = typeof import('./pendentes') & typeof import('./copia-pendentes');
 /** Cada importação nova é como outra aba, ou o app aberto de novo. */
 async function abrirAba(): Promise<Modulo> {
@@ -42,7 +43,14 @@ function voltar(antes: [string, string][]) {
 }
 const deAntes = (id: string, mais: object = {}) =>
   localStorage.setItem(PREFIXO + id, JSON.stringify({ ...baixa, id, uid: 'ana', em: 1, ...mais }));
-const avisoDeOutraAba = (key: string, newValue: string | null) => window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+const avisoDeOutraAba = (key: string, newValue: string | null, oldValue: string | null = null) =>
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue, oldValue }));
+/** Outra aba, que só conhece o localStorage, apaga um registro. */
+function abaAntigaApaga(id: string) {
+  const valor = localStorage.getItem(PREFIXO + id);
+  localStorage.removeItem(PREFIXO + id);
+  avisoDeOutraAba(PREFIXO + id, null, valor);
+}
 
 let banco: ReturnType<typeof criarBancoFalso>;
 beforeEach(() => {
@@ -201,6 +209,110 @@ test('a marca de apagado dura um dia, e é renovada se o localStorage voltar vel
   expect(banco.dados.size).toBe(0);
 });
 
+test('a marca com data no futuro, de um relógio que estava errado, também vence', async () => {
+  banco.dados.set('a', { id: 'a', apagada: Date.now() + 90_000_000 } as never);
+  await reabrir();
+  await banco.sossegar();
+  expect(banco.dados.size).toBe(0);
+});
+
+test.each([['a marca não cabe', 'cheio', true], ['nem apagar dá', 'gravar', false]] as const)(
+  'disco cheio, %s: copiaEmDia diz se ficou algo de quem saiu ou já dispensou', async (_nome, falha, limpo) => {
+    const p = await reabrir();
+    p.enviar(baixa, recusar);
+    p.enviar({ ...baixa, descricao: 'pendente' }, nunca);
+    await vi.waitFor(() => expect(p.haRecusas()).toBe(true));
+    await banco.sossegar();
+    banco.falhas[falha] = true;
+    p.dispensarRecusas(p.operacoesDaPessoa().filter((op) => op.recusada));
+    expect(await p.copiaEmDia(1000)).toBe(limpo);
+    expect(vivas()).toHaveLength(limpo ? 1 : 2);
+    p.esquecerPessoa('ana');
+    expect(await p.copiaEmDia(1000)).toBe(limpo);
+    expect(vivas()).toHaveLength(limpo ? 0 : 2);
+    if (limpo) expect((await reabrir()).operacoesDaPessoa()).toEqual([]);
+    banco.falhas[falha] = false;
+    p.esquecerPessoa('ana'); // com espaço de novo, a segunda tentativa apaga tudo
+    expect(await p.copiaEmDia(1000)).toBe(true);
+    expect(vivas()).toEqual([]);
+  });
+
+test('nem apagar dá, e o registro de quem saiu só está no IndexedDB: copiaEmDia também sabe dele', async () => {
+  const p = await reabrir();
+  banco.dados.set('so-na-copia', { ...baixa, id: 'so-na-copia', uid: 'ana', em: 1 } as never);
+  banco.dados.set('da-bia', { ...baixa, id: 'da-bia', uid: 'bia', em: 1 } as never);
+  banco.falhas.gravar = true;
+  p.esquecerPessoa('ana');
+  expect(await p.copiaEmDia(1000)).toBe(false);
+  banco.falhas.gravar = false;
+  p.esquecerPessoa('ana');
+  expect(await p.copiaEmDia(1000)).toBe(true); // o da Bia fica, e não conta
+  expect(vivas()).toMatchObject([{ id: 'da-bia' }]);
+});
+
+test('copiaEmDia sem IndexedDB: não há o que ficar. Se ele não abre, não dá para garantir', async () => {
+  banco.falhas.abrir = true;
+  expect(await (await reabrir()).copiaEmDia(1000)).toBe(false);
+  vi.stubGlobal('indexedDB', undefined);
+  expect(await (await reabrir()).copiaEmDia(1000)).toBe(true);
+});
+
+// ---------- O banco cai ----------
+
+test.each([
+  ['o navegador fecha o banco', (c: Conexao) => { c.fechada = true; c.onclose?.(); }],
+  ['alguém pede para apagar o banco', (c: Conexao) => { c.onversionchange?.(); }],
+])('%s: esta aba o larga, e o próximo registro abre de novo sem erro', async (_nome, cair) => {
+  const p = await reabrir();
+  cair(banco.conexoes[0]!);
+  expect(banco.conexoes[0]!.fechada).toBe(true); // se ficasse aberto, prenderia quem quer apagar
+  p.enviar(baixa, nunca);
+  await banco.sossegar();
+  expect(vivas()).toHaveLength(1);
+  expect(banco.conexoes).toHaveLength(2);
+  expect(console.error).not.toHaveBeenCalled();
+});
+
+test('o banco cai sem avisar: o registro novo e a saída são refeitos depois de abrir', async () => {
+  const p = await reabrir();
+  banco.conexoes[0]!.fechada = true;
+  p.enviar(baixa, nunca);
+  await banco.sossegar();
+  expect(vivas()).toHaveLength(1);
+  banco.dados.set('so-na-copia', { ...baixa, id: 'so-na-copia', uid: 'ana', em: 1 } as never);
+  banco.conexoes[1]!.fechada = true;
+  p.esquecerPessoa('ana');
+  expect(await p.copiaEmDia(1000)).toBe(true);
+  expect(banco.dados.get('so-na-copia')).toMatchObject({ apagada: expect.any(Number) }); // com a marca, não só apagado
+  expect(vivas()).toEqual([]);
+  expect(p.operacoesDaPessoa()).toEqual([]);
+});
+
+test('o banco cai toda vez que abre: tenta de novo uma vez por pedido, desiste e diz que não garante', async () => {
+  const p = await reabrir();
+  banco.falhas.cair = true;
+  banco.conexoes[0]!.fechada = true;
+  p.apagarDaCopia(['a']);
+  expect(await p.copiaEmDia(1000)).toBe(false);
+  expect(banco.conexoes.length).toBeLessThan(8);
+});
+
+test('registrar e apagar pedem ao navegador para gravar no disco já, sem esperar mais nada', async () => {
+  const p = await reabrir();
+  banco.transacoes.length = 0;
+  p.enviar(baixa, nunca);
+  p.apagarDaCopia(['a']);
+  expect(banco.transacoes).toEqual([1, 2].map(() => ({ opcoes: { durability: 'strict' }, commit: true })));
+});
+
+test('o registro é pedido nos dois lugares antes de o Firestore receber a gravação', async () => {
+  const p = await reabrir();
+  banco.transacoes.length = 0;
+  const visto = vi.fn();
+  p.enviar(baixa, () => { visto(chaves().length, banco.transacoes.length); return nunca(); });
+  expect(visto).toHaveBeenCalledWith(1, 1);
+});
+
 // ---------- Sair ----------
 
 test('a saída terminada na abertura apaga também o que só estava no IndexedDB, e só o desta pessoa', async () => {
@@ -249,8 +361,7 @@ test('uma aba antiga apaga só do localStorage: esta, aberta, apaga a cópia', a
   deAntes('a', { recusada: true });
   const p = await reabrir();
   await banco.sossegar();
-  localStorage.removeItem(`${PREFIXO}a`);
-  avisoDeOutraAba(`${PREFIXO}a`, null);
+  abaAntigaApaga('a');
   await banco.sossegar();
   expect(p.haRecusas()).toBe(false);
   expect(vivas()).toEqual([]);
@@ -259,11 +370,45 @@ test('uma aba antiga apaga só do localStorage: esta, aberta, apaga a cópia', a
 test('uma aba antiga apaga o que esta ainda está enviando: a cópia fica, para a recusa não se perder', async () => {
   const p = await reabrir();
   p.enviar(baixa, nunca);
-  const [chave] = chaves();
-  localStorage.removeItem(chave!);
-  avisoDeOutraAba(chave!, null);
+  abaAntigaApaga(p.operacoesDaPessoa()[0]!.id);
   await banco.sossegar();
   expect(vivas()).toHaveLength(1);
+});
+
+test.each([
+  ['enquanto esta ainda abre o banco', async () => {
+    const soltar = banco.travar();
+    const p = await abrirAba();
+    return { p, seguir: soltar };
+  }],
+  ['e o banco cai no mesmo instante', async () => {
+    const p = await reabrir();
+    banco.conexoes.at(-1)!.fechada = true;
+    return { p, seguir: () => {} };
+  }],
+])('uma aba antiga dispensa a recusa %s: ela não volta', async (_nome, preparar) => {
+  // Direto no disco: outra aba nova aberta neste teste também ouviria o aviso e apagaria a cópia.
+  deAntes('a', { recusada: true });
+  banco.dados.set('a', JSON.parse(localStorage.getItem(`${PREFIXO}a`)!) as never);
+  const { p, seguir } = await preparar();
+  abaAntigaApaga('a');
+  seguir();
+  await p.copiaPronta();
+  await banco.sossegar();
+  expect(p.haRecusas()).toBe(false);
+  expect(chaves()).toEqual([]);
+  expect(vivas()).toEqual([]);
+});
+
+test('outra aba apaga um pendente e a dona recebe a recusa depois: a recusa aparece aqui', async () => {
+  // Código só deste teste: as abas dos testes anteriores continuam ouvindo, e já esqueceram o 'a'.
+  deAntes('com-dona');
+  const p = await reabrir();
+  abaAntigaApaga('com-dona');
+  deAntes('com-dona', { recusada: true });
+  avisoDeOutraAba(`${PREFIXO}com-dona`, localStorage.getItem(`${PREFIXO}com-dona`));
+  await banco.sossegar();
+  expect(p.haRecusas()).toBe(true);
 });
 
 // ---------- Sem IndexedDB ----------
@@ -312,4 +457,18 @@ test('conferir espera a cópia: a gravação mais nova, que só está nela, expl
   soltar();
   expect(await resultado).toEqual([]);
   expect(depois.contarPendentes()).toBe(0);
+});
+
+test('sem navigator.locks e com a cópia lenta: a pendência é conferida assim que a cópia chega', async () => {
+  banco.dados.set('a', { ...baixa, id: 'a', uid: 'ana', em: 1 } as never);
+  const soltar = banco.travar();
+  const p = await abrirAba();
+  vi.useFakeTimers();
+  const parar = p.vigiarAntigas();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(p.contarPendentes()).toBe(0);
+  vi.useRealTimers();
+  soltar();
+  await vi.waitFor(() => expect(p.haRecusas()).toBe(true));
+  parar();
 });
