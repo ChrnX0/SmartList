@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from '../../servidor/src/acessos';
+import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista, somarConvite } from '../../servidor/src/acessos';
 import { FieldValue } from '../../servidor/src/banco';
 import { versoesQueValem as noServidor } from '../../servidor/src/conferir';
 import { versoesQueValem as noApp } from '../../src/dominio/estrutura';
@@ -778,6 +778,221 @@ describe('entrar e sair da empresa', () => {
     // O aviso da saída repetido não tira o que o convite deu.
     await limparMembro(db, e.id, 'bia');
     expect((await e.ler('listas/l2')).leitores).toEqual(['bia']);
+  });
+});
+
+describe('convite para quem já entrou', () => {
+  const BIA = 'convites/bia@teste.com';
+  const entrouEm = async (e: Empresa, uid: string) => (await db.doc(`${e.caminho}/membros/${uid}`).get()).createTime;
+
+  test('soma: nunca baixa um papel, nunca tira nada, ignora o que não existe, e apaga o convite', async () => {
+    const e = await novaEmpresa(db);
+    await e.mudar('espacos/s1', { papeis: { bia: 'baixa', ana: 'leitor' }, criadores: ['bia', 'caio'] });
+    await e.gravar('espacos/s2', espaco());
+    await e.gravar('listas/forte', lista({ espacoId: 's3', papeis: { bia: 'editor', ana: 'leitor' } }));
+    await e.gravar('listas/fraca', lista({ espacoId: 's3', papeis: { bia: 'leitor' } }));
+    await e.gravar('listas/nova', lista({ espacoId: 's3' }));
+    await e.gravar('listas/fora', lista({ espacoId: 's3', papeis: { bia: 'baixa' } }));
+    await e.gravar('listas/doEspaco', lista({ espacoId: 's2' }));
+    await recalcular(e, 'forte', 'fraca', 'nova', 'fora', 'doEspaco');
+    await e.gravar(BIA, convite('bia', {
+      papeisEspaco: { s1: 'leitor', s2: 'baixa', sumido: 'editor' }, papeisLista: { forte: 'leitor', fraca: 'baixa', nova: 'editor', sumida: 'editor' },
+    }));
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect(await e.ler('espacos/s1')).toMatchObject({ papeis: { bia: 'baixa', ana: 'leitor' }, criadores: ['bia', 'caio'] });
+    expect((await e.ler('espacos/s2')).papeis).toEqual({ bia: 'baixa' });
+    expect(await e.ler('listas/forte')).toMatchObject({ papeis: { bia: 'editor', ana: 'leitor' }, leitores: ['ana', 'bia'] });
+    expect(await e.ler('listas/fraca')).toMatchObject({ papeis: { bia: 'baixa' }, leitores: ['bia'] });
+    expect(await e.ler('listas/nova')).toMatchObject({ papeis: { bia: 'editor' }, leitores: ['bia'] });
+    expect(await e.ler('listas/fora')).toMatchObject({ papeis: { bia: 'baixa' }, leitores: ['bia'] });
+    expect(await e.ler('listas/doEspaco')).toMatchObject({ papeisEspaco: { bia: 'baixa' }, leitores: ['bia'] });
+    expect(await e.existe(BIA)).toBe(false);
+    for (const c of ['listas/sumida', 'espacos/sumido']) expect(await e.existe(c)).toBe(false);
+  });
+
+  test('e-mail do cadastro com maiúsculas também é achado', async () => {
+    const e = await novaEmpresa(db);
+    await e.mudar('membros/bia', { email: 'Bia@Teste.com' });
+    await e.gravar('listas/l1', lista());
+    await e.gravar(BIA, convite('bia', { papeisLista: { l1: 'baixa' } }));
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect((await e.ler('listas/l1')).papeis).toEqual({ bia: 'baixa' });
+  });
+
+  test('ninguém com aquele e-mail: o convite espera a pessoa entrar', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/l1', lista());
+    await e.gravar('convites/nina@teste.com', convite('nina', { papeisLista: { l1: 'baixa' } }));
+    await somarConvite(db, e.id, 'nina@teste.com');
+    expect(await e.existe('convites/nina@teste.com')).toBe(true);
+    expect((await e.ler('listas/l1')).papeis).toEqual({});
+  });
+
+  test('convite de organizador: comum recebe os papéis e o convite fica vazio; quem já organiza, sai', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/l1', lista());
+    await e.gravar(BIA, convite('bia', { organizador: true, papeisLista: { l1: 'baixa' }, papeisEspaco: { s1: 'leitor' } }));
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect((await e.ler('listas/l1')).papeis).toEqual({ bia: 'baixa' });
+    expect((await e.ler('espacos/s1')).papeis).toEqual({ bia: 'leitor' });
+    expect(await e.ler(BIA)).toEqual(convite('bia', { organizador: true }));
+    expect((await e.ler('membros/bia')).organizador).toBe(false);
+    // O aviso dessa última gravação não grava nada: senão giraria sem fim.
+    const antes = await gravadoEm(db, `${e.caminho}/${BIA}`);
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect(await gravadoEm(db, `${e.caminho}/${BIA}`)).toBe(antes);
+
+    await e.gravar('convites/olga@teste.com', convite('olga', { organizador: true }));
+    await somarConvite(db, e.id, 'olga@teste.com');
+    expect(await e.existe('convites/olga@teste.com')).toBe(false);
+  });
+
+  test('aviso repetido depois não devolve o papel que alguém tirou', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/l1', lista());
+    await e.gravar(BIA, convite('bia', { papeisLista: { l1: 'baixa' } }));
+    await somarConvite(db, e.id, 'bia@teste.com');
+    await e.mudar('listas/l1', { papeis: {} });
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect((await e.ler('listas/l1')).papeis).toEqual({});
+  });
+
+  test('falha no meio: o convite continua lá e repetir completa', async () => {
+    const e = await novaEmpresa(db);
+    for (const l of ['l1', 'l2']) await e.gravar(`listas/${l}`, lista());
+    await e.gravar(BIA, convite('bia', { papeisLista: { l1: 'baixa', l2: 'baixa' } }));
+    await expect(somarConvite(comFalha(db, 1), e.id, 'bia@teste.com')).rejects.toThrow();
+    expect(await e.existe(BIA)).toBe(true);
+    await somarConvite(db, e.id, 'bia@teste.com');
+    for (const l of ['l1', 'l2']) expect((await e.ler(`listas/${l}`)).papeis).toEqual({ bia: 'baixa' });
+    expect(await e.existe(BIA)).toBe(false);
+  });
+
+  test('quem acabou de entrar fica com `aplicarConvite`: a soma não mexe', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/l1', lista());
+    await e.gravar('convites/nina@teste.com', convite('nina', { papeisLista: { l1: 'baixa' } }));
+    await e.gravar('membros/nina', membro('nina'));
+    await somarConvite(db, e.id, 'nina@teste.com');
+    expect((await e.ler('listas/l1')).papeis).toEqual({});
+    expect(await e.existe('convites/nina@teste.com')).toBe(true);
+    await aplicarConvite(db, e.id, 'nina', 'nina@teste.com', await entrouEm(e, 'nina'));
+    expect((await e.ler('listas/l1')).papeis).toEqual({ nina: 'baixa' });
+    expect(await e.existe('convites/nina@teste.com')).toBe(false);
+  });
+
+  test('aviso de entrada repetido com um convite novo na mesa: o acesso atual não é zerado', async () => {
+    const e = await novaEmpresa(db);
+    await e.mudar('espacos/s1', { papeis: { bia: 'editor' }, criadores: ['bia'] });
+    await e.gravar('listas/l1', lista({ papeis: { bia: 'editor' } }));
+    await e.gravar('listas/l2', lista());
+    await recalcular(e, 'l1', 'l2');
+    await e.gravar(BIA, convite('bia', { papeisLista: { l2: 'baixa' } }));
+    await aplicarConvite(db, e.id, 'bia', 'bia@teste.com', await entrouEm(e, 'bia'));
+    expect((await e.ler('listas/l1')).papeis).toEqual({ bia: 'editor' });
+    expect(await e.ler('espacos/s1')).toMatchObject({ papeis: { bia: 'editor' }, criadores: ['bia'] });
+    expect(await e.existe(BIA)).toBe(true);
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect((await e.ler('listas/l2')).papeis).toEqual({ bia: 'baixa' });
+  });
+
+  test('o mesmo aviso duas vezes ao mesmo tempo, na soma e na entrada: ninguém perde acesso', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/l1', lista({ espacoId: 's2' }));
+    await e.gravar('listas/l2', lista({ papeis: { bia: 'editor' } }));
+    await e.gravar(BIA, convite('bia', { papeisLista: { l1: 'baixa' }, papeisEspaco: { s1: 'baixa' } }));
+    await Promise.allSettled([1, 2, 3].map(() => somarConvite(db, e.id, 'bia@teste.com')));
+    expect((await e.ler('listas/l1')).papeis).toEqual({ bia: 'baixa' });
+    expect(await e.ler('listas/l2')).toMatchObject({ papeis: { bia: 'editor' }, papeisEspaco: { bia: 'baixa' } });
+    expect(await e.existe(BIA)).toBe(false);
+
+    await e.gravar('convites/nina@teste.com', convite('nina', { papeisLista: { l1: 'baixa' } }));
+    await e.gravar('membros/nina', membro('nina'));
+    const quando = await entrouEm(e, 'nina');
+    const { pausado, leu, soltar } = comPausa(db);
+    // O atrasado já leu o convite; o outro termina e o apaga antes de ele gravar.
+    const atrasado = aplicarConvite(pausado, e.id, 'nina', 'nina@teste.com', quando).catch(() => {});
+    await leu;
+    const outro = aplicarConvite(db, e.id, 'nina', 'nina@teste.com', quando).catch(() => {});
+    await new Promise((r) => setTimeout(r, 300));
+    soltar();
+    await Promise.all([atrasado, outro]);
+    expect((await e.ler('listas/l1')).papeis).toEqual({ bia: 'baixa', nina: 'baixa' });
+  }, 60_000);
+
+  test('entrada atrasada, com o convite já usado pelo outro aviso, não tira o papel', async () => {
+    const e = await novaEmpresa(db);
+    for (const l of ['l1', 'l2']) await e.gravar(`listas/${l}`, lista({ espacoId: 's2' }));
+    await e.gravar('convites/nina@teste.com', convite('nina', { papeisLista: { l1: 'baixa', l2: 'baixa' }, papeisEspaco: { s1: 'leitor' } }));
+    await e.gravar('membros/nina', membro('nina'));
+    // Para logo antes da primeira transação, já com o convite lido.
+    let continuar = () => {};
+    const espera = new Promise<void>((r) => { continuar = r; });
+    let chegou = () => {};
+    const parado = new Promise<void>((r) => { chegou = r; });
+    const lento = new Proxy(db, {
+      get(alvo, nome) {
+        if (nome === 'runTransaction') return async (fn: never) => { chegou(); await espera; return alvo.runTransaction(fn); };
+        const valor = Reflect.get(alvo, nome, alvo) as unknown;
+        return typeof valor === 'function' ? valor.bind(alvo) : valor;
+      },
+    });
+    const atrasado = aplicarConvite(lento, e.id, 'nina', 'nina@teste.com').catch(() => {});
+    await parado;
+    await aplicarConvite(db, e.id, 'nina', 'nina@teste.com');
+    continuar();
+    await atrasado;
+    for (const l of ['l1', 'l2']) expect((await e.ler(`listas/${l}`)).papeis).toEqual({ nina: 'baixa' });
+    expect((await e.ler('espacos/s1')).papeis).toEqual({ nina: 'leitor' });
+  }, 60_000);
+
+  test('convite mudado, ou pessoa removida, no meio da soma: vale o fim', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/l1', lista({ espacoId: 's2' }));
+    await e.gravar('listas/l2', lista({ espacoId: 's2' }));
+    await e.gravar(BIA, convite('bia', { papeisLista: { l1: 'baixa' } }));
+    const { pausado, leu, soltar } = comPausa(db);
+    const velha = somarConvite(pausado, e.id, 'bia@teste.com').catch(() => {});
+    await leu;
+    const mudanca = e.gravar(BIA, convite('bia', { papeisLista: { l2: 'leitor' } }));
+    await new Promise((r) => setTimeout(r, 300));
+    soltar();
+    await Promise.all([velha, mudanca]);
+    expect(await e.existe(BIA)).toBe(true); // a versão nova não foi apagada sem ser usada
+    await somarConvite(db, e.id, 'bia@teste.com');
+    expect((await e.ler('listas/l2')).papeis).toEqual({ bia: 'leitor' });
+    expect(await e.existe(BIA)).toBe(false);
+
+    await e.gravar('convites/ana@teste.com', convite('ana', { papeisLista: { l1: 'editor' } }));
+    const p = comPausa(db);
+    const soma = somarConvite(p.pausado, e.id, 'ana@teste.com').catch(() => {});
+    await p.leu;
+    const lote = db.batch();
+    lote.delete(db.doc(`${e.caminho}/membros/ana`));
+    lote.delete(db.doc(`${e.caminho}/convites/ana@teste.com`));
+    const saida = lote.commit().then(() => limparMembro(db, e.id, 'ana'));
+    await new Promise((r) => setTimeout(r, 300));
+    p.soltar();
+    await Promise.all([soma, saida]);
+    expect((await e.ler('listas/l1')).papeis).not.toHaveProperty('ana');
+  }, 60_000);
+
+  test('referência que esperava é decidida pela soma, e convite sem papéis não a deixa esperando', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista());
+    await e.gravar('convites/caio@teste.com', convite('caio', { papeisLista: { produtos: 'leitor' } }));
+    await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('produtos')] }));
+    await recalcular(e, 'c1');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+    await somarConvite(db, e.id, 'caio@teste.com');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['caio']);
+    expect((await e.ler('listas/c1')).campos).toEqual([campoRef('produtos')]);
+
+    await e.gravar('listas/secreta', lista());
+    await e.gravar('convites/caio@teste.com', convite('caio', { organizador: true }));
+    await e.gravar('listas/c2', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('secreta')] }));
+    await recalcular(e, 'c2');
+    expect((await e.ler('listas/c2')).campos[0].removido).toBe(true);
   });
 });
 
