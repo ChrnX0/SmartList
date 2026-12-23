@@ -36,6 +36,8 @@ export interface Situacao {
   convidados: Convite[];
   /** A empresa que está na tela, mesmo enquanto os dados dela carregam. */
   aberta: string | null;
+  /** O servidor já disse de quais empresas a pessoa participa: a que não está em `empresas` não é dela. */
+  completas: boolean;
   /** A lista de pessoas veio da cópia do aparelho, sem o servidor confirmar: pode faltar alguém. */
   daCopia: boolean;
   /**
@@ -75,7 +77,7 @@ const vazio = () => ({
 });
 let d = vazio();
 
-const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, daCopia: false, entrando: new Map(), faltamConvites: null };
+const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, completas: false, daCopia: false, entrando: new Map(), faltamConvites: null };
 let situacao = PROCURANDO;
 const observadores = new Set<() => void>();
 
@@ -159,6 +161,7 @@ function montar(): Situacao {
     escondidos: recebidos.length - convites.length,
     convidados: (atual?.eu.organizador && d.feitos.get(atual.empresa.id) || []).filter((c) => !daCasa.has(c.email)),
     aberta: id,
+    completas: d.confirmado && !d.soContado,
     daCopia: id !== null && d.daCopia.has(id),
     entrando: new Map([...convitesEmUso()].map(([uid, chave]) => [uid, espera(chave)])),
     faltamConvites: falta === null ? null : espera(falta),
@@ -211,7 +214,9 @@ function entrou(id: string) {
 }
 
 /** Abre outra empresa da pessoa. Se ela acabou de entrar e o cadastro ainda não chegou, abre quando chegar. */
-export function abrirEmpresa(id: string): void {
+/** `null`: desiste da que estava esperando para abrir. */
+export function abrirEmpresa(id: string | null): void {
+  if (id === d.abrir) return;
   d.abrir = id;
   sincronizar();
   publicar();

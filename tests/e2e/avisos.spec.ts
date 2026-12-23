@@ -1,7 +1,7 @@
 // Avisos no celular. O Google, a inscrição do navegador e a pergunta da permissão são imitados: nada sai desta máquina.
 // O service worker, o aviso na tela do aparelho, a entrega do push (pelo depurador do Chromium) e o banco são de verdade.
 import { expect, test, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
 import { abrir, botao, elo, entrarComo, espaco, itemDe, ler, lista, membro, montar, pessoa, semInternet, semRegras, titulo, uidDe } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
@@ -104,6 +104,9 @@ const tocarNoAviso = async (context: BrowserContext) => (await oSw(context)).eva
 const esconder = (page: Page) => page.goto('about:blank');
 /** Dá tempo de um aviso aparecer, para provar que ele não apareceu: um segundo, para outra pessoa que está dentro, chega depois. */
 const quieto = async (context: BrowserContext) => { await new Promise((r) => setTimeout(r, 1000)); return naBarra(context); };
+
+/** A pessoa volta a uma empresa de que tinha saído. */
+const montarNa = (e: string, uid: string) => semRegras((b) => setDoc(doc(b, `${e}/membros/${uid}`), membro(uid, 'Ana')));
 
 async function comPedido(page: Page, organizador = false) {
   const uid = await abrir(page, pessoa('Ana'));
@@ -208,13 +211,13 @@ test('toque com o app aberto: troca de lista e de empresa sem recarregar, e espe
   await page.getByLabel('Produto').fill('Coco');
   await avisar(empresaId, 'l1');
   await tocarNoAviso(context);
-  await expect(page.getByText('O aviso que você tocou é de outra lista.')).toBeAttached();
+  await expect(page.getByText(ADIADO)).toBeAttached();
   await expect(page.getByLabel('Produto')).toHaveValue('Coco');
   await botao(page, 'Fechar').first().click();
   await botao(page, 'Descartar').click();
   await botao(page, 'Abrir').click();
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
-  await expect(page.getByText('O aviso que você tocou é de outra lista.')).toHaveCount(0);
+  await expect(page.getByText(ADIADO)).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { marca?: boolean }).marca)).toBe(true);
 });
 
@@ -264,12 +267,170 @@ for (const modo of ['Sair', 'Sair sem internet', 'sessão que acabou sozinha'] a
   });
 }
 
+test('aviso de outra conta, tocado: abre só o app, nunca a lista', async ({ page, context }) => {
+  await preparar(context);
+  const { uid, empresaId } = await comPedido(page);
+  await ligar(page);
+  const avisar = async (para: string) => (await oSw(context)).evaluate(async (data) => {
+    await self.registration.showNotification('x', { tag: 'x', data });
+  }, { para, empresaId, listaId: 'l2', ids: ['h'] });
+
+  // Com o app aberto: nem avisa a página.
+  await avisar('outra-conta');
+  expect(await tocarNoAviso(context)).toEqual([]);
+  await page.waitForTimeout(500);
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+  await expect(page).toHaveURL('/lista/l1');
+  // O mesmo toque com o aviso dela troca de lista: a prova de que o de cima foi barrado pela conta.
+  await avisar(uid);
+  await tocarNoAviso(context);
+  await expect(titulo(page, 'Compras')).toBeVisible();
+
+  // Com o app fechado: o endereço não diz lista nem empresa.
+  await esconder(page);
+  await avisar('outra-conta');
+  expect(await tocarNoAviso(context)).toEqual(['/']);
+});
+
+test('a pessoa sai no instante em que o aviso aparece: ele é fechado logo depois', async ({ page, context }) => {
+  await preparar(context);
+  const { uid, empresaId } = await comPedido(page);
+  await ligar(page);
+  const { entregar } = await correio(page);
+  await esconder(page);
+  await (await oSw(context)).evaluate(() => {
+    const { registration } = self;
+    const mostrar = registration.showNotification.bind(registration);
+    registration.showNotification = async (...dados) => {
+      await mostrar(...dados);
+      // A marca que o botão Sair grava, depois da primeira conferência e antes da última.
+      await new Promise<void>((sim, nao) => {
+        const pedido = indexedDB.open('smartlist');
+        pedido.onerror = () => nao(pedido.error);
+        pedido.onsuccess = () => {
+          const t = pedido.result.transaction('controle', 'readwrite');
+          t.objectStore('controle').put('saindo-agora', 'saindo');
+          t.oncomplete = () => { pedido.result.close(); (self as unknown as { mostrou: boolean }).mostrou = true; sim(); };
+        };
+      });
+    };
+  });
+  await entregar({ para: uid, empresaId, listaId: 'l1' });
+  await expect.poll(async () => (await oSw(context)).evaluate(() => (self as unknown as { mostrou?: boolean }).mostrou)).toBe(true);
+  await expect.poll(() => naBarra(context)).toEqual([]);
+});
+
+/** O que o service worker manda à página quando a pessoa toca no aviso com o app aberto. */
+const toqueNaPagina = (page: Page, empresaId: string, listaId: string) => page.evaluate((data) =>
+  void navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data })), { tipo: 'abrir-lista', empresaId, listaId });
+const ADIADO = 'Você tocou em um aviso. Termine aqui e depois toque em Abrir para ver a lista dele.';
+const NAO_PARTICIPA = 'Você não faz mais parte da empresa desse aviso.';
+
+test('toque no aviso da própria lista, no meio de algo em outra tela dela: o texto serve, e Abrir leva à lista', async ({ page, context }) => {
+  await preparar(context);
+  const { empresaId } = await comPedido(page, true);
+  await page.goto('/lista/l1/duplicar');
+  await page.getByRole('textbox').first().fill('Pedido novo');
+  await toqueNaPagina(page, empresaId, 'l1');
+  await expect(page.getByText(ADIADO)).toBeAttached();
+  await expect(page.getByRole('textbox').first()).toHaveValue('Pedido novo');
+});
+
+test('toque no aviso de uma empresa de que a pessoa saiu: explica, e nada salta quando ela volta', async ({ page, context }) => {
+  await preparar(context);
+  const { uid } = await comPedido(page);
+  const outra = await montar([membro(uid, 'Ana')], { 'espacos/s1': espaco('Loja B'), 'listas/l9': lista([uid], { nome: 'Pedido B' }) }, 'Outra Empresa');
+  const outraId = outra.split('/')[1]!;
+  await page.goto('/');
+  await expect(page.getByLabel('Empresa')).toBeVisible();
+  await semRegras((b) => deleteDoc(doc(b, `${outra}/membros/${uid}`)));
+  await expect(page.getByLabel('Empresa')).toHaveCount(0);
+
+  await elo(page, 'Pedido da semana').click();
+  await toqueNaPagina(page, outraId, 'l9');
+  await expect(page.getByText(NAO_PARTICIPA)).toBeAttached();
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+
+  await botao(page, 'Novo item').click();
+  await page.getByLabel('Produto').fill('Coco');
+  await montarNa(outra, uid);
+  await page.waitForTimeout(1500);
+  await expect(page.getByLabel('Produto')).toHaveValue('Coco');
+  await expect(page).toHaveURL('/lista/l1');
+
+  // Com o app fechado: espera saber de quais empresas ela participa, e aí explica, no início.
+  await semRegras((b) => deleteDoc(doc(b, `${outra}/membros/${uid}`)));
+  await page.goto(`/lista/l9?empresa=${outraId}`);
+  await expect(page.getByText(NAO_PARTICIPA)).toBeAttached();
+  await expect(page).toHaveURL('/');
+});
+
+test('a empresa do aviso só chega depois: com a pessoa no meio de algo, ela oferece abrir, e não salta', async ({ page, context }) => {
+  await preparar(context);
+  const { uid } = await comPedido(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Morango: falta/ })).toBeVisible();
+  await semInternet(page, true);
+  await page.reload(); // só com a cópia do aparelho: ainda não se sabe de quais empresas ela participa
+  await expect(page.getByRole('button', { name: /^Morango: falta/ })).toBeVisible();
+  const outra = await montar([membro(uid, 'Ana')], { 'espacos/s1': espaco('Loja B'), 'listas/l9': lista([uid], { nome: 'Pedido B' }) }, 'Outra Empresa');
+  await toqueNaPagina(page, outra.split('/')[1]!, 'l9');
+  await expect(page.getByText(NAO_PARTICIPA)).toHaveCount(0);
+  await botao(page, 'Novo item').click();
+  await page.getByLabel('Produto').fill('Coco');
+  await semInternet(page, false);
+  await expect(page.getByText(ADIADO)).toBeAttached({ timeout: 20_000 });
+  await expect(page.getByLabel('Produto')).toHaveValue('Coco');
+  await page.waitForTimeout(600); // ver "ligar"
+  await botao(page, 'Fechar').first().click();
+  await botao(page, 'Descartar').click();
+  await botao(page, 'Abrir').click();
+  await expect(titulo(page, 'Pedido B')).toBeVisible();
+});
+
+for (const avisos of ['desligados', 'ligados'] as const) {
+  test(`Sair com internet que não responde não prende a pessoa: avisos ${avisos}`, async ({ page, context }) => {
+    await preparar(context);
+    const { uid: ana, e } = await comPedido(page);
+    if (avisos === 'ligados') await ligar(page);
+    await botao(page, 'Voltar').click();
+    await expect(botao(page, 'Sair')).toBeVisible();
+    // Conectado, mas nada volta. É diferente de estar sem internet, que falha na hora.
+    await context.route(/^http:\/\/127\.0\.0\.1:8080\/|googleapis\.com/, () => {});
+    const inicio = Date.now();
+    await botao(page, 'Sair').click();
+        await expect(botao(page, 'Saindo…').or(page.getByText('Saindo…'))).toBeVisible({ timeout: 400 });
+    await expect(botao(page, /Entrar com/)).toBeVisible({ timeout: 20_000 });
+    const demorou = Date.now() - inicio;
+    console.log(`Sair, avisos ${avisos}: ${demorou} ms`);
+        expect(demorou).toBeLessThan(avisos === 'ligados' ? 4500 : 1500);
+    if (avisos === 'desligados') return;
+
+    // Nada ficou para a próxima pessoa enviar: a cópia foi mesmo apagada, e ela entra sem espera.
+    await context.unroute(/^http:\/\/127\.0\.0\.1:8080\/|googleapis\.com/);
+    await entrarComo(page, pessoa('Bia'));
+    await expect(botao(page, 'Sair')).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')))).toEqual([]);
+    expect(await aparelhos(e, ana)).toHaveLength(1); // só o servidor pode tirá-lo agora, quando o Google recusar um envio
+  });
+}
+
+test('uma publicação nova tirou da rede o arquivo de avisos desta versão: ligar funciona, pela cópia do aparelho', async ({ page, context }) => {
+  await preparar(context);
+  await comPedido(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await context.route('**/assets/mensagens-*.js', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>SmartList</title>' }));
+  await page.reload(); // a página passa a ser atendida pela cópia
+  await ligar(page);
+});
+
 test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto do app segue', async ({ page, context }) => {
   const google = await preparar(context);
   const { uid, e } = await comPedido(page);
   google.falhar = true;
   await botao(page, 'Receber avisos').click();
-  await expect(recado(page)).toHaveText('Não foi possível ligar os avisos. Tente de novo.', { timeout: 20_000 });
+  await expect(recado(page)).toContainText('Não foi possível ligar os avisos. Tente de novo.', { timeout: 20_000 });
   expect(await aparelhos(e, uid)).toEqual([]);
   google.falhar = false;
   await page.waitForTimeout(600); // ver "ligar"

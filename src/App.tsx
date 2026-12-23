@@ -119,20 +119,40 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const toque = useToque();
   const destino = useRef<Toque | null>(null);
   const [adiado, setAdiado] = useState<Toque | null>(null); // chegou no meio de algo que a pessoa perderia
+  const participa = (t: Toque) => empresas.some((e) => e.id === t.empresaId);
   const irPeloToque = (t: Toque) => {
     setAdiado(null);
+    if (!participa(t)) return setAviso({ texto: 'Você não faz mais parte da empresa desse aviso.' });
     if (t.empresaId === situacao.aberta) return irPara(`/lista/${t.listaId}`);
     destino.current = t;
     abrirEmpresa(t.empresaId);
   };
   useEffect(() => {
     if (!toque) return;
+    if (!participa(toque)) {
+      // O app ainda está abrindo: já pede a empresa certa, para não mostrar outra antes. Com uma na tela, só espera:
+      // trocar sozinho depois poderia pegar a pessoa no meio de algo.
+      if (!situacao.completas) return abrirEmpresa(situacao.aberta === null ? toque.empresaId : null);
+      esquecerToque();
+      abrirEmpresa(null);
+      irPeloToque(toque);
+      // O endereço veio do aviso, e na empresa aberta esta lista não existe.
+      if (rota === `/lista/${toque.listaId}`) irPara('/', true);
+      return;
+    }
     esquecerToque();
     if (toque.empresaId === situacao.aberta && rota === `/lista/${toque.listaId}`) return; // já está nela
     if (noMeioDeAlgo()) setAdiado(toque);
     else irPeloToque(toque);
-  }, [toque]);
-  useEffect(() => { setAdiado(null); }, [rota]); // foi para outro lugar por conta própria
+  }, [toque, empresas, situacao.completas, situacao.aberta]);
+  // Foi para outro lugar por conta própria: o toque ficou para trás.
+  const rotaAntes = useRef(rota);
+  useEffect(() => {
+    if (rotaAntes.current === rota) return;
+    rotaAntes.current = rota;
+    setAdiado(null);
+    esquecerToque();
+  }, [rota]);
 
   // A lista do endereço é da empresa que estava aberta: trocar de empresa, ou sair dela, leva ao início.
   const abertaAntes = useRef(situacao.aberta);
@@ -209,7 +229,7 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
           </Bloco>
         </>
       )}
-      <Aviso texto={adiado && 'O aviso que você tocou é de outra lista. Termine aqui e depois toque em Abrir.'}
+      <Aviso texto={adiado && 'Você tocou em um aviso. Termine aqui e depois toque em Abrir para ver a lista dele.'}
         acao={{ rotulo: 'Abrir', aoTocar: () => { if (adiado && podeSair()) irPeloToque(adiado); } }} />
       <Aviso texto={aviso?.texto ?? null} acao={{ rotulo: 'Fechar', aoTocar: () => { setAviso(null); document.getElementById('titulo')?.focus(); } }} />
     </>
