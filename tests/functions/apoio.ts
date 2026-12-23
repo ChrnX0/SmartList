@@ -5,6 +5,8 @@ const app = initializeApp({ projectId: 'demo-smartlist' });
 
 /** Banco sem gatilhos: aqui o teste chama cada função direto e nada mais mexe nos dados. */
 export const direto: Firestore = getFirestore(app, 'direto');
+/** Outro sem gatilhos, só para a rotina da madrugada: ela passa por todas as empresas, também as dos outros testes. */
+export const daRotina: Firestore = getFirestore(app, 'rotina');
 /** Banco principal: aqui os gatilhos de verdade rodam no emulador a cada gravação. */
 export const comGatilhos: Firestore = getFirestore(app);
 

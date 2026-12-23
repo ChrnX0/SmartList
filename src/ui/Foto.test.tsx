@@ -13,7 +13,7 @@ test.each([
   ['', '?'],
 ])('sem foto, "%s" vira "%s"', (nome, iniciais) => {
   const { container } = render(<Foto membro={{ nome, fotoUrl: '' }} />);
-  expect(container.textContent).toBe(iniciais);
+  expect(container.firstElementChild!.getAttribute('data-iniciais')).toBe(iniciais);
   expect(container.querySelector('img')).toBeNull();
   expect(screen.getByRole('img', { name: nome.trim().replace(/ +/g, ' ') || 'Pessoa sem nome' })).toBeTruthy();
 });
@@ -27,7 +27,7 @@ test('foto que não carrega vira iniciais; uma foto nova é tentada de novo', ()
   const { container, rerender } = render(<Foto membro={{ nome: 'Bia', fotoUrl: 'https://exemplo.test/velha.jpg' }} />);
   fireEvent.error(container.querySelector('img')!);
   expect(container.querySelector('img')).toBeNull();
-  expect(container.textContent).toBe('B');
+  expect(container.firstElementChild!.getAttribute('data-iniciais')).toBe('B');
 
   rerender(<Foto membro={{ nome: 'Bia', fotoUrl: 'https://exemplo.test/nova.jpg' }} />);
   expect(container.querySelector('img')?.getAttribute('src')).toBe('https://exemplo.test/nova.jpg');

@@ -247,9 +247,9 @@ test('[−] que conclui o item avisa, não perde o foco, e desfazer soma de volt
 
 test('"falta 1" e "faltam 2"', () => {
   abrir();
-  expect(falta('Morango').getAttribute('aria-label')).toContain('faltam 2,');
+  expect(falta('Morango').getAttribute('aria-label')).toContain('faltam 2.');
   fireEvent.click(menos('Morango'));
-  expect(falta('Morango').getAttribute('aria-label')).toContain('falta 1,');
+  expect(falta('Morango').getAttribute('aria-label')).toContain('falta 1.');
 });
 
 // ---------- Toque duplo ----------
@@ -919,7 +919,7 @@ test('baixa com toques por gravar: grava o pedido antes, dá baixa no total novo
   expect(banco.gravou).toHaveLength(2);
   tocar(desfazer());
   passar();
-  expect(falta('Morango').getAttribute('aria-label')).toContain('faltam 3,');
+  expect(falta('Morango').getAttribute('aria-label')).toContain('faltam 3.');
 });
 
 test('item que some com toques por gravar: não grava nele', () => {

@@ -7,10 +7,10 @@ import { lista, membro } from '../../dominio/exemplos';
 import type { Espaco, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
-  listas: [] as unknown[], espacos: [] as unknown[], situacao: { confirmado: true, falhou: false }, salvar: vi.fn(), criarEspaco: vi.fn(), criarLista: vi.fn(),
+  listas: [] as unknown[], espacos: [] as unknown[], situacao: { confirmado: true, falhou: false }, salvar: vi.fn(), criarEspaco: vi.fn(), criarLista: vi.fn(), repetidos: 0,
 }));
 vi.mock('../../dados/listas', () => ({
-  NOME_MAXIMO: 80, salvarEstrutura: banco.salvar, criarEspaco: banco.criarEspaco, criarLista: banco.criarLista,
+  NOME_MAXIMO: 80, repetidosNoBanco: () => banco.repetidos, salvarEstrutura: banco.salvar, criarEspaco: banco.criarEspaco, criarLista: banco.criarLista,
   useListas: () => banco.listas, useEspacos: () => banco.espacos, useSituacaoListas: () => banco.situacao,
   useListasRef: () => ({ listas: new Map(), negadas: new Set() }),
 }));
@@ -45,9 +45,35 @@ beforeEach(() => {
   // O jsdom não abre janelas `dialog` sozinho.
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
   HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
-  Object.assign(banco, { listas: [PEDIDO, PRODUTOS], espacos: [FABRICA], situacao: { confirmado: true, falhou: false } });
+  Object.assign(banco, { listas: [PEDIDO, PRODUTOS], espacos: [FABRICA], situacao: { confirmado: true, falhou: false }, repetidos: 0 });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
+
+// ---------- Limite de campos ----------
+
+test('com 100 campos a tela não oferece outro e diz o motivo; ao incluir o centésimo, o foco não se perde', async () => {
+  const campos = Array.from({ length: 99 }, (_, i) => ({ id: `c${i}`, nome: `Campo ${i}`, tipo: 'texto' as const, ordem: i, ...(i > 3 && { removido: true }) }));
+  banco.listas = [arrumarLista({ ...PEDIDO, campos }), PRODUTOS];
+  abrirEditor();
+  expect(screen.queryByText(/já chegou a 100 campos/)).toBeNull();
+  tocar('Novo campo');
+  escrever('Nome do campo', 'Último');
+  tocar('Incluir campo');
+  expect(screen.getByText(/já chegou a 100 campos, contando os removidos/)).toBeTruthy();
+  for (const nome of ['Novo campo', 'Puxar produtos de outra lista']) expect(screen.queryByRole('button', { name: nome })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe('titulo'));
+  expect(salvo().campos).toHaveLength(100);
+});
+
+test('99 campos e um deles em duas versões no banco: não oferece outro até o servidor juntar as versões', () => {
+  const campos = Array.from({ length: 99 }, (_, i) => ({ id: `c${i}`, nome: `Campo ${i}`, tipo: 'texto' as const, ordem: i, ...(i > 3 && { removido: true }) }));
+  Object.assign(banco, { listas: [arrumarLista({ ...PEDIDO, campos }), PRODUTOS], repetidos: 1 });
+  abrirEditor();
+  expect(screen.getByText(/já chegou a 100 campos/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Novo campo' })).toBeNull();
+  chega({ repetidos: 0 });
+  expect(screen.getByRole('button', { name: 'Novo campo' })).toBeTruthy();
+});
 
 // ---------- Folha aberta enquanto outra pessoa muda ----------
 

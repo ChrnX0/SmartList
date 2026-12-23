@@ -65,6 +65,11 @@ export function EditorItem({ item, rascunho, nomes, membros, semAcesso, faltando
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { if (Object.keys(erros).length > 0) form.current!.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [erros]);
 
+  // De volta da pergunta "Descartar?", o botão tocado saiu da tela e levou o foco. Ao abrir, quem põe o foco é a folha.
+  useEffect(() => {
+    if (document.activeElement === document.body) form.current!.querySelector<HTMLElement>('[data-foco-inicial], input, select')?.focus();
+  }, []);
+
   const atuais: Record<string, string> = {
     [PEDIDA!]: item ? mostrarQuantidade(item.pedida) : '1',
     [UNIDADE!]: item ? item.unidade : lista.unidades[0] ?? '',

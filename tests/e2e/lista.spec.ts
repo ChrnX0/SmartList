@@ -4,7 +4,7 @@ import { collection, doc, getDocs, query, setDoc, where, type DocumentData } fro
 import { abrir, botao, elo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, TEXTO, titulo, tudoEnviado } from './apoio';
 
 const linha = (page: Page, nome: string) => page.getByRole('listitem', { name: nome, exact: true });
-const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}: falta`) });
+const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}[,:.].*falta`) });
 const concluir = (page: Page, nome: string) => botao(page, new RegExp(`^Baixa de tudo: ${nome}`));
 const grupo = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}`) });
 /** Depois de uma baixa. A seção aparece quando a linha concluída sai, e por 0,3 s a tela ignora toques no que acabou de mudar de lugar. */
@@ -42,24 +42,24 @@ async function baixar(page: Page, nome: string, quanto: string) {
 test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu, e o histórico fica inteiro', async ({ page }) => {
   const { e, uid } = await comLista(page, { i1: produto('Morango', 6) });
   await baixar(page, 'Morango', '2');
-  await expect(botao(page, /^Morango: faltam 4 de 6/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 4 de 6/)).toBeVisible();
   await expect(aviso(page)).toContainText('Baixa de 2 em Morango');
 
   await concluir(page, 'Morango').click();
   await expect(aviso(page)).toContainText('Morango concluído');
-  await expect(botao(page, /^Morango: falta/)).toBeHidden();
+  await expect(botao(page, /^Morango(, [^:]+)?: falta/)).toBeHidden();
   await abrirConcluidos(page);
   await expect(linha(page, 'Morango')).toBeVisible();
 
   await botao(page, 'Desfazer').click();
-  await expect(botao(page, /^Morango: faltam 4 de 6/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 4 de 6/)).toBeVisible();
   await tudoEnviado(page);
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 2000 });
 
   await concluir(page, 'Morango').click();
   await abrirConcluidos(page); // recolhido de novo: a seção saiu da tela quando ficou vazia
   await botao(page, 'Restaurar Morango').click();
-  await expect(botao(page, /^Morango: faltam 6,/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 6\./)).toBeVisible();
   await tudoEnviado(page);
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 0 });
   const tipos = (await historicoDe(e)).map((h) => `${h.tipo} ${h.quantidade ?? ''} ${h.uid === uid}`).sort();
@@ -85,12 +85,12 @@ test('excluir mostra "Desfazer", o item fica em Excluídos e volta de lá', asyn
   };
   await excluir();
   await botao(page, 'Desfazer').click();
-  await expect(botao(page, /^Morango: faltam 4 de 6/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 4 de 6/)).toBeVisible();
   await excluir();
   await grupo(page, 'Excluídos').click();
   await expect(linha(page, 'Morango')).toBeVisible();
   await botao(page, 'Recuperar Morango').click();
-  await expect(botao(page, /^Morango: faltam 4 de 6/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 4 de 6/)).toBeVisible();
   await expect(page.getByText('Nenhum item excluído.')).toBeVisible();
   await tudoEnviado(page);
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 2000, excluidoEm: null });
@@ -100,9 +100,9 @@ test('mudar o pedido depois de uma baixa e tocar em Desfazer reverte só a baixa
   const { e } = await comLista(page, { i1: produto('Morango', 6) });
   await baixar(page, 'Morango', '2');
   await botao(page, 'Aumentar o pedido de Morango').click();
-  await expect(botao(page, /^Morango: faltam 5 de 7/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 5 de 7/)).toBeVisible();
   await botao(page, 'Desfazer').click();
-  await expect(botao(page, /^Morango: faltam 7,/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 7\./)).toBeVisible();
   await tudoEnviado(page);
   await expect.poll(() => itemNoBanco(e)).toMatchObject({ pedida: 7000, baixada: 0 });
 });
@@ -236,7 +236,7 @@ test.describe('com o dedo', () => {
     await botao(page, 'Editar item').tap();
     await page.getByRole('textbox', { name: 'Quantidade' }).fill('7');
     await duplo('Salvar');
-    await expect(botao(page, /^Produto 00: faltam 7/)).toBeVisible();
+    await expect(botao(page, /^Produto 00(, [^:]+)?: faltam 7/)).toBeVisible();
     await page.waitForTimeout(500);
     await numero(page, 'Produto 00').tap();
     await botao(page, 'Editar item').tap();
@@ -253,7 +253,7 @@ test.describe('com o dedo', () => {
     const { e } = await comLista(page, { i1: produto('Morango', 6) });
     const mais = botao(page, 'Aumentar o pedido de Morango');
     for (let i = 0; i < 5; i++) await mais.tap();
-    await expect(botao(page, /^Morango: faltam 11,/)).toBeVisible();
+    await expect(botao(page, /^Morango(, [^:]+)?: faltam 11\./)).toBeVisible();
     await expect.poll(async () => (await itemNoBanco(e))!.pedida).toBe(11000);
     expect(await historicoDe(e)).toHaveLength(1);
 
@@ -291,9 +291,9 @@ test('lista sem itens explica como incluir; o primeiro item criado sem internet 
   await page.getByRole('textbox', { name: 'Quantidade' }).fill('2,5');
   await page.getByRole('combobox', { name: 'Unidade' }).selectOption('caixa A');
   await botao(page, 'Incluir item').click();
-  await expect(botao(page, /^Morango: faltam 2,5, caixa A/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 2,5\./)).toBeVisible();
   await page.reload();
-  await expect(botao(page, /^Morango: faltam 2,5/)).toBeVisible();
+  await expect(botao(page, /^Morango(, [^:]+)?: faltam 2,5/)).toBeVisible();
   await semInternet(page, false);
   await tudoEnviado(page);
   await expect(page.getByText(/não foi aceita/)).toBeHidden();
@@ -373,17 +373,17 @@ test('Ana e Bia, sem internet, dão baixa de 1 e 3: ao voltar, as duas veem 4 ba
   });
   for (const p of [ana, bia]) {
     await elo(p, 'Pedido da semana').click();
-    await expect(botao(p, /^Morango: faltam 6,/)).toBeVisible();
+    await expect(botao(p, /^Morango(, [^:]+)?: faltam 6\./)).toBeVisible();
     await semInternet(p, true);
   }
   await baixar(ana, 'Morango', '1');
   await baixar(bia, 'Morango', '3');
-  await expect(botao(ana, /^Morango: faltam 5 de 6/)).toBeVisible();
-  await expect(botao(bia, /^Morango: faltam 3 de 6/)).toBeVisible();
+  await expect(botao(ana, /^Morango(, [^:]+)?: faltam 5 de 6/)).toBeVisible();
+  await expect(botao(bia, /^Morango(, [^:]+)?: faltam 3 de 6/)).toBeVisible();
   for (const p of [ana, bia]) await semInternet(p, false);
   for (const p of [ana, bia]) {
     await tudoEnviado(p);
-    await expect(botao(p, /^Morango: faltam 2 de 6/)).toBeVisible({ timeout: 20_000 });
+    await expect(botao(p, /^Morango(, [^:]+)?: faltam 2 de 6/)).toBeVisible({ timeout: 20_000 });
   }
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 4000 });
   await bia.context().close();

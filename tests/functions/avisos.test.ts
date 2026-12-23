@@ -265,6 +265,44 @@ describe('o envio', () => {
     expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
   });
 
+  test('nome que passa por duas listas: quem só lê a do meio recebe sem o nome', async () => {
+    // O pedido puxa de Produtos, e o nome de Produtos vem de Sabores. As ligações ainda não foram conferidas.
+    const e = await pedido({ campos: [campoRef('produtos'), campoRef('sabores', 'outra', { ordem: 9 }), QUANTIDADE], referencias: ['produtos', 'sabores'] });
+    await e.gravar('listas/produtos', lista({ papeis: { bia: 'leitor' }, campos: [campoRef('sabores', 'n')], referencias: ['sabores'] }));
+    await e.gravar('listas/produtos/itens/p1', item({ valores: { n: 's1' } }));
+    await e.gravar('listas/sabores', lista({ campos: [{ id: 'n', nome: 'Nome', tipo: 'texto' }] }));
+    await e.gravar('listas/sabores/itens/s1', item({ valores: { n: 'Receita secreta' } }));
+    await e.mudar('listas/l1/itens/i1', { valores: { produto: 'p1' } });
+    const paraBia = async () => {
+      const c = correio();
+      await mandar(e, c);
+      return c.enviadas.map((m) => [m.data!.para, m.data!.corpo]);
+    };
+    expect(await paraBia()).toEqual([['bia', 'Ana deu baixa de 2 em um item']]);
+    // Só com as duas o nome aparece; só com a última, também não.
+    await e.mudar('listas/sabores', { papeis: { bia: 'leitor' } });
+    expect(await paraBia()).toEqual([['bia', 'Ana deu baixa de 2 em Receita secreta']]);
+    await e.mudar('listas/produtos', { papeis: {} });
+    expect(await paraBia()).toEqual([['bia', 'Ana deu baixa de 2 em um item']]);
+  });
+
+  test('quem organizava e foi rebaixado para de receber, mesmo tendo pedido os avisos', async () => {
+    const e = await pedido({ leitores: ['ana', 'bia', 'olga'] }); // `leitores` atrasado não pode valer
+    await e.mudar('membros/olga', { avisos: { l1: true } });
+    const antes = correio();
+    await mandar(e, antes);
+    expect(antes.para()).toEqual(['bia', 'olga']);
+    await e.mudar('membros/olga', { organizador: false });
+    const depois = correio();
+    await mandar(e, depois);
+    expect(depois.para()).toEqual(['bia']);
+    // Com papel na lista ela volta a receber, como qualquer pessoa.
+    await e.mudar('listas/l1', { papeis: { ana: 'editor', olga: 'leitor' } });
+    const comPapel = correio();
+    await mandar(e, comPapel);
+    expect(comPapel.para()).toEqual(['olga']);
+  });
+
   test('lista, item ou espaço que sumiu não derruba o envio', async () => {
     const e = await pedido();
     const c = correio();

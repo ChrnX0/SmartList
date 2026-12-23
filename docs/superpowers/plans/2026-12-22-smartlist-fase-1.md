@@ -4,7 +4,7 @@
 
 **Goal:** colocar no ar o app de listas compartilhadas da fase 1: login Google, listas com campos, agrupamento, quantidade com baixa parcial, permissões, offline e avisos.
 
-**Architecture:** um app web instalável (PWA) em React fala direto com o Firestore, que guarda uma cópia no aparelho e sincroniza sozinho. As regras do Firestore, no servidor, decidem quem pode o quê. Quatro Cloud Functions fazem só o que o aparelho não pode fazer com segurança: propagar acessos, datar conclusões e enviar avisos.
+**Architecture:** um app web instalável (PWA) em React fala direto com o Firestore, que guarda uma cópia no aparelho e sincroniza sozinho. As regras do Firestore, no servidor, decidem quem pode o quê. Sete Cloud Functions fazem só o que o aparelho não pode fazer com segurança: propagar acessos, consertá-los toda madrugada, datar conclusões e enviar avisos.
 
 **Tech Stack:** React 19, TypeScript 7, Vite 8, vite-plugin-pwa 2, React Router 8, Firebase JS 13, firebase-functions 7, firebase-admin 14, Vitest 5, Playwright 1.66, Cloudflare Pages.
 
@@ -565,12 +565,38 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 **Files:**
 - Create: `tests/e2e/dia-real.spec.ts`, `docs/guias/ensaio.md`, `docs/guias/dominio.md`, `docs/guias/primeiros-passos.md`
 
-- [ ] **Step 1: teste `dia-real`.** Organizador cria Produtos e "Pedido · Loja A" que o referencia; libera Loja A como Editor e Fábrica como "Só dá baixa"; Loja A pede 3 sabores offline e reconecta; Fábrica baixa um parcial e um com excedente; renomear o sabor em Produtos aparece no pedido; concluir tudo data a lista; duplicar abre o pedido seguinte. Um quarto membro não vê nada disso.
-- [ ] **Step 2:** acessibilidade: `@axe-core/playwright` sem falhas sérias em início, lista e compartilhar; lista utilizável só com teclado.
+- [x] **Step 1: teste `dia-real`.** Organizador cria Produtos e "Pedido · Loja A" que o referencia; libera Loja A como Editor e Fábrica como "Só dá baixa"; Loja A pede 3 sabores offline e reconecta; Fábrica baixa um parcial e um com excedente; renomear o sabor em Produtos aparece no pedido; concluir tudo data a lista; duplicar abre o pedido seguinte. Um quarto membro não vê nada disso.
+- [x] **Step 2:** acessibilidade: `@axe-core/playwright` sem falhas sérias em início, lista e compartilhar; lista utilizável só com teclado.
 - [ ] **Step 3: no projeto real**, com empresa de teste: duplicar uma lista com 20 itens pelo app. Os limites das regras (20 consultas por lote e 1.000 expressões) já foram conferidos na Tarefa 7; aqui se confirma o caminho completo.
 - [ ] **Step 4:** depois de um dia de uso, comparar leituras e gravações no console com as cotas gratuitas: 50 mil leituras e 20 mil gravações por dia. Anotar no `ensaio.md`.
 - [ ] **Step 5:** domínio: comprar, ligar ao Pages, incluir nos domínios autorizados do Auth. Quem instalou pelo `pages.dev` precisa instalar de novo e entrar outra vez: fazer isto **antes** de distribuir à equipe. Conferir antes que ninguém tem alterações pendentes no endereço antigo.
 - [ ] **Step 6: ensaio do dono** com 3 celulares, seguindo `ensaio.md`, incluindo modo avião. Commit `docs: guias de estreia`.
+
+Os passos 3 a 6 são do dono. Os guias estão prontos: `ensaio.md`, `dominio.md` e `primeiros-passos.md`.
+
+**Medido (no emulador):**
+- Rotina da madrugada com 1 empresa, 10 pessoas e 100 listas: tudo certo, 1.519 leituras (3% das 50 mil grátis por dia), nenhuma gravação, 7,7 s; tudo errado, 2.796 leituras, 303 gravações, 15,4 s.
+- Regras com o limite de campos: ainda sobram mais de 64 expressões dobradas numa gravação de lista antes do teto de 1.000.
+- `dia-real` leva de 14 a 17 s.
+
+**Decisões da Tarefa 13:**
+- **`dia-real` chama as funções de verdade.** O teste escuta o banco e entrega cada mudança às funções exportadas por `servidor/src/index.ts`. Só a entrega do evento é imitada; o CI não mudou. `aoCriarHistorico`, que envia avisos, ficou de fora: falaria com o Google.
+- **Rotina `refazerAcessos`**, às 3h30 de São Paulo, uma empresa e uma lista por vez: em paralelo, as transações brigavam. Grava só o que difere. Erro em uma não para as outras.
+- **A rotina só soma convites**, com `somarConvite`; nunca usa `aplicarConvite`, que começa os papéis do zero. Convite mais antigo que a entrada da pessoa só conta depois de 25 horas, porque o Google repete um aviso por até 24.
+- **Limite de 100 campos por lista**, contando os removidos. Uma lista que já passe disso pode ser editada e diminuída, só não pode crescer. No limite, o app troca "Novo campo" por uma explicação.
+- **O nome lido de cada linha contém o que está à vista, na mesma ordem.** Isso mudou o nome do botão de "Morango: faltam 6, caixa A" para "Morango, caixa A: faltam 6". As iniciais da foto passaram para o CSS.
+- **Voltar de "Descartar o que você mudou?"** devolve o foco ao formulário. O teste só com teclado mostrou que ele se perdia.
+
+**Limites conhecidos:**
+- A rotina não refaz datas de conclusão: seria preciso ler todos os itens abertos todo dia. O item continua concluído; só a data falta.
+- Se os avisos de saída e de volta de uma pessoa se perderem os dois, o acesso da primeira passagem não é retirado.
+- Um papel tirado à mão enquanto um convite está aplicado pela metade pode voltar uma vez, na madrugada. Tirar de novo resolve, porque o convite sai assim que todos os papéis são dados. Exceção: se a gravação do próprio papel falhar sempre em uma das listas, o convite fica, e o papel volta a cada noite até isso ser corrigido.
+- Convite de quem entrou há mais de um dia, se editado depois, é tratado como já usado.
+- Lista com mais de 100 campos (só existe se foi criada antes do limite): editar funciona, mesmo quando o app faz duas gravações; renomear com 130 campos foi aceito. Duplicar é recusado, porque a cópia é uma lista nova.
+- Lista no limite: se dois organizadores mudam o mesmo campo sem internet, a segunda mudança é recusada, porque o campo ficaria em duas versões e a lista cresceria.
+- Um campo guardado em duas versões ocupa duas vagas, no app e na regra, até o servidor juntar as versões.
+- Se o aviso de criação de uma cópia se perder, ela ganha os papéis que a original tem na noite da rotina, não os do dia em que foi feita.
+- O emulador não dispara agendamentos: o teste confere o horário configurado e chama o código, mas o relógio do Google nunca foi exercitado.
 
 ---
 
@@ -589,21 +615,28 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 
 ## Pendências das revisões
 
-Nenhuma impede as telas. As marcadas com **antes do uso real** entram na Tarefa 13; as outras, na revisão final.
+Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e `listaId` nos registros de erro, `PRONTO` ou `FALTOU` no bloco do Cloud Shell.
 
-- **Antes do uso real:** rotina "refazer tudo" (espaços, listas, convites aceitos, membros sem dono). O Google repete um aviso perdido só por 24 horas; depois disso nada conserta o acesso.
-- **Antes do uso real:** no projeto de verdade, conferir os limites das regras (20 consultas e 1.000 expressões por lote) e o tempo de criação dos índices.
-- `servidor/src/acessos.ts`: a posse de uma referência só passa a quem assinou se `assinante === lista.criadoPor`. ~~Ao remover um membro, apagar os aparelhos primeiro~~: feito na Tarefa 12.
-- `firestore.rules`: limite de 100 campos por lista.
-- `servidor/src/conclusao.ts`: data de conclusão depois de restaurar com relógio atrasado, e depois de desfazer e baixar em seguida.
-- Registro de erros do servidor: incluir `empresaId` e `listaId`, nunca nomes ou e-mails.
-- Guia das contas: o bloco do Cloud Shell termina em `PRONTO` ou `FALTOU`, conforme o resultado.
-- `src/dados/sessao.ts`: sem dono registrado e sem ninguém logado, limpar a cópia antes de aceitar pessoa nova; terminar a marca `saindo` antes de `'pronto'`.
-- `src/dados/pendentes.ts`: guardar os envios pendentes em IndexedDB. Hoje, se o navegador morrer logo depois da baixa e a permissão for retirada, a recusa não é avisada.
-- `BotaoSair`: conferir se um Enter rápido depois de fechar se perde, como acontecia na `Folha`.
+**Antes do uso real, em tarefa própria, logo depois da 13:**
+- [ ] **(a) `pendentes.ts` em IndexedDB.** Hoje, se o navegador morre de repente, o registro do envio se perde: a baixa é enviada, mas o app não conta a pendência nem avisa se ela for recusada.
+- [ ] **(b) Posse da referência em `acessos.ts`.** Quando quem assinou a referência perde a leitura da origem, a posse volta a quem criou a lista, **só se essa pessoa lê a origem agora**, conferido na mesma transação.
+
+**Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
+
+**Avaliadas na Tarefa 13, com prova, sem mudar o código:**
+
+| Onde | O defeito existe? | Consequência | Recomendação |
+|---|---|---|---|
+| `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigir antes do uso real:** item (a), acima |
+| `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigir antes do uso real:** item (b), acima |
+| `sessao.ts`, marca `saindo` | Só se a saída falhar no meio e a marca ficar | A pessoa entra e, ao reabrir, é levada de volta à tela de entrar, uma vez | Corrigir junto da próxima mudança em `sessao.ts` |
+| `sessao.ts`, cópia sem dono | Só forçando: não achei caminho no app que separe a cópia do dono | Dados da pessoa anterior ficam no aparelho; não aparecem na tela | Deixar para a revisão final |
+| `conclusao.ts` | Sim, raro: relógio do celular atrasado, ou desfazer e baixar antes de o servidor olhar | Só a data de conclusão sai errada, e ela ainda não aparece na tela | Deixar |
+| `BotaoSair` | Só com Esc e Enter ao mesmo tempo: 40 em 40 com as teclas juntas, 1 em 20 uma logo após a outra, 0 em 80 com 5 ms ou mais entre elas | A janela abre vazia; outro Esc fecha | Deixar; a correção é uma linha, no `onClose` |
 
 ## O que ainda não foi verificado
 
+- As funções publicadas, a rotina agendada pelo Google e o bloco do Cloud Shell, que só rodou com um `gcloud` de mentira (Tarefa 13).
 - Login por janela dentro do PWA instalado no Android (Tarefa 3).
 - Aviso com o app fechado no aparelho do dono (Tarefa 12).
 - Preço do Firestore em São Paulo acima da cota: a [página de preços](https://cloud.google.com/firestore/pricing) que consegui ler mostra a tabela de Iowa. Conferir no console ao criar o projeto.

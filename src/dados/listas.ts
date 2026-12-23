@@ -5,7 +5,7 @@ import {
   type DocumentSnapshot, type QueryConstraint, type QuerySnapshot,
 } from 'firebase/firestore';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
+import { arrumarCampos, arrumarLista, conferirEstrutura, conferirTamanho, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
 import { nomeOuEmail } from '../dominio/convite';
 import { tituloItem } from '../dominio/item';
 import { MODELOS } from '../dominio/modelos';
@@ -45,6 +45,11 @@ function observar(avisar: () => void) {
 
 /** As listas que a pessoa pode ver, também as arquivadas; da mais nova para a mais antiga. */
 export const useListas = (): Lista[] => useSyncExternalStore(observar, () => d.listas);
+/** Quantas versões a mais de um mesmo campo o banco guarda nesta lista. O servidor as junta em segundos, se houver conexão. */
+export function repetidosNoBanco(listaId: string): number {
+  const campos = d.crus.get(listaId)?.campos ?? [];
+  return campos.length - new Set(campos.map((c) => c.id)).size;
+}
 /** Todos os espaços da empresa, também os arquivados e os que não têm lista para esta pessoa. */
 export const useEspacos = (): Espaco[] => useSyncExternalStore(observar, () => d.espacos);
 export const useSituacaoListas = (): SituacaoListas => useSyncExternalStore(observar, () => d.situacao);
@@ -268,6 +273,7 @@ export function salvarEstrutura(lista: Lista, e: Estrutura): void {
   if (depois.temQuantidade !== cru.temQuantidade) mudou.temQuantidade = depois.temQuantidade;
   // Saem as versões conhecidas desses campos. A nova sai também: se já estava lá, volta no fim, e a última é a que vale.
   const antigas = cru.campos.filter((c) => meus.some((x) => x.id === c.id));
+  conferirTamanho(cru.campos.length, cru.campos.length - antigas.length + meus.length);
   const saem = [...antigas, ...meus.filter((c) => estavam.has(c.id))];
   const [refAntes, refDepois] = [referenciasDe(antes.campos), referenciasDe(depois.campos)];
   const refSaem = refAntes.filter((id) => !refDepois.includes(id));

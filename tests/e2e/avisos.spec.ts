@@ -113,7 +113,7 @@ async function comPedido(page: Page, organizador = false) {
   const docs = { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid]), 'listas/l2': lista([uid], { nome: 'Compras' }), 'listas/l1/itens/i1': itemDe(uid, { produto: 'Morango' }, 6) };
   const e = await montar([membro(uid, 'Ana', organizador)], docs);
   await elo(page, 'Pedido da semana').click();
-  await expect(page.getByRole('button', { name: /^Morango: falta/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
   return { uid, e, empresaId: e.split('/')[1]! };
 }
 const recado = (page: Page) => page.getByRole('main').getByRole('status').filter({ hasText: /avis|notifica/i });
@@ -370,10 +370,10 @@ test('a empresa do aviso só chega depois: com a pessoa no meio de algo, ela ofe
   const { uid } = await comPedido(page);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
-  await expect(page.getByRole('button', { name: /^Morango: falta/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
   await semInternet(page, true);
   await page.reload(); // só com a cópia do aparelho: ainda não se sabe de quais empresas ela participa
-  await expect(page.getByRole('button', { name: /^Morango: falta/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
   const outra = await montar([membro(uid, 'Ana')], { 'espacos/s1': espaco('Loja B'), 'listas/l9': lista([uid], { nome: 'Pedido B' }) }, 'Outra Empresa');
   await toqueNaPagina(page, outra.split('/')[1]!, 'l9');
   await expect(page.getByText(NAO_PARTICIPA)).toHaveCount(0);
@@ -445,7 +445,7 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
   await page.evaluate(() => { localStorage.setItem('teste:permissao', 'denied'); document.dispatchEvent(new Event('visibilitychange')); });
   await expect(recado(page)).toContainText('bloqueadas neste aparelho');
   await expect.poll(() => aparelhos(e, uid)).toEqual([]);
-  await expect(page.getByRole('button', { name: /^Morango: falta/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
 });
 
 test('quem nega vê como liberar, e o foco fica no botão', async ({ page, context }) => {

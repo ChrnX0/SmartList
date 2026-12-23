@@ -651,7 +651,7 @@ test('histórico: toque duplo em "Desfazer" desfaz só aquela baixa', async ({ p
   const e = await montar([membro(uid, 'Ana')], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid]), ...MORANGO });
   await elo(page, 'Pedido da semana').click();
   for (const n of ['1', '2']) {
-    await botao(page, /^Morango: falta/).click();
+    await botao(page, /^Morango(, [^:]+)?: falta/).click();
     await folha(page).getByRole('textbox').fill(n);
     await folha(page).getByRole('textbox').press('Enter');
     await tudoEnviado(page);

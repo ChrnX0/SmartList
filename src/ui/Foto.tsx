@@ -26,14 +26,11 @@ export function Foto({ membro }: { membro: Pick<Membro, 'nome' | 'fotoUrl'> }) {
     return () => window.removeEventListener('online', tentar);
   }, [falhou]);
   const temFoto = membro.fotoUrl !== '' && membro.fotoUrl !== falhou;
+  // As iniciais fazem as vezes de foto: vão pelo CSS, para não contarem como texto do botão em volta.
   return (
-    <span role="img" aria-label={membro.nome.trim().replace(/\s+/g, ' ') || 'Pessoa sem nome'} className={`${estilos.foto} ${cor(membro.nome)}`}>
-      {temFoto ? (
-        // As fotos do Google podem ser recusadas quando o navegador conta de que site veio o pedido.
-        <img src={membro.fotoUrl} alt="" referrerPolicy="no-referrer" onError={() => setFalhou(membro.fotoUrl)} />
-      ) : (
-        iniciais(membro.nome)
-      )}
+    <span role="img" data-iniciais={temFoto ? undefined : iniciais(membro.nome)} aria-label={membro.nome.trim().replace(/\s+/g, ' ') || 'Pessoa sem nome'} className={`${estilos.foto} ${cor(membro.nome)}`}>
+      {/* As fotos do Google podem ser recusadas quando o navegador conta de que site veio o pedido. */}
+      {temFoto && <img src={membro.fotoUrl} alt="" referrerPolicy="no-referrer" onError={() => setFalhou(membro.fotoUrl)} />}
     </span>
   );
 }

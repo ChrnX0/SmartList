@@ -12,6 +12,10 @@
   border-radius: 50%;
 }
 
+.foto[data-iniciais]::before {
+  content: attr(data-iniciais);
+}
+
 .foto img {
   width: 100%;
   height: 100%;

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  arrumarCampos, arrumarLista, conferirEstrutura, incluirCampo, juntarEstrutura, moverCampo, niveisPossiveis, podePuxarProdutos, puxarProdutos, referenciaSuspensa, referenciasDe, servemDeOrigem,
+  arrumarCampos, arrumarLista, cabeOutroCampo, conferirEstrutura, incluirCampo, juntarEstrutura, moverCampo, niveisPossiveis, podePuxarProdutos, puxarProdutos, referenciaSuspensa, referenciasDe, servemDeOrigem,
   textoSemAcesso, trazerDeVolta, type Estrutura,
 } from './estrutura';
 import { lista } from './exemplos';
@@ -30,6 +30,16 @@ test('recusa trocar o tipo ou a lista de origem de um campo que já existe, e ca
   expect(() => conferirEstrutura([ref('a', 'l1')], [ref('a', 'l2')])).toThrow('O tipo de um campo não pode mudar');
   expect(() => conferirEstrutura([], [texto('a', { nome: '  ' })])).toThrow('Todo campo precisa de um nome');
   expect(() => conferirEstrutura([texto('a')], [texto('a', { nome: 'Outro' }), texto('b')])).not.toThrow();
+});
+
+test('no máximo 100 campos, contando os removidos; quem já passou pode mudar e diminuir, mas não crescer', () => {
+  const muitos = (n: number) => Array.from({ length: n }, (_, i) => texto(`c${i}`, i % 2 ? { removido: true } : {}));
+  const CHEIA = 'Esta lista já chegou a 100 campos, contando os removidos. Traga de volta um campo removido ou crie outra lista.';
+  expect(() => conferirEstrutura(muitos(99), muitos(100))).not.toThrow();
+  expect(() => conferirEstrutura(muitos(100), muitos(101))).toThrow(new RangeError(CHEIA));
+  expect(() => conferirEstrutura(muitos(130), muitos(130).map((c) => ({ ...c, nome: 'Outro' })))).not.toThrow();
+  expect(() => conferirEstrutura(muitos(130), muitos(131))).toThrow(CHEIA);
+  expect([99, 100, 130].map((n) => cabeOutroCampo({ campos: muitos(n) }))).toEqual([true, false, false]);
 });
 
 test('referência apagada pelo servidor não volta, nem com a lista de origem de novo; só como campo novo', () => {
