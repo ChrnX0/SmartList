@@ -265,6 +265,38 @@ describe('o envio', () => {
     expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
   });
 
+  test('ligação de quem perdeu a outra lista: o nome aparece se quem criou o pedido a lê agora, como em acessos.ts', async () => {
+    const e = await pedido({ criadoPor: 'caio', campos: [campoRef('secreta'), QUANTIDADE], referencias: ['secreta'] });
+    const secreta = (papeis: DocumentData) => e.gravar('listas/secreta', lista({ papeis, campos: [{ id: 'n', nome: 'Nome', tipo: 'texto' }], leitoresRef: ['bia'] }));
+    await secreta({});
+    await e.gravar('listas/secreta/itens/s1', item({ valores: { n: 'Receita secreta' } }));
+    await e.mudar('listas/l1/itens/i1', { valores: { produto: 's1' } });
+    const aparece = async () => {
+      const c = correio();
+      await mandar(e, c);
+      return c.enviadas.find((m) => m.data!.para === 'bia')!.data!.corpo === 'Ana deu baixa de 2 em Receita secreta';
+    };
+    const ligacao = (mais: DocumentData = {}) => e.gravar('listas/l1/servidor/referencias', { aprovadas: [{ campo: 'produto', lista: 'secreta', por: 'ana', criador: 'caio', organizador: false, assinaram: [], estado: 'suspensa', ...mais }] });
+    // `vale`: Ana perdeu a secreta e a conta ainda não foi refeita. O nome não pode depender disso.
+    for (const estado of ['vale', 'suspensa', 'indecisa']) {
+      await ligacao({ estado });
+      await secreta({});
+      expect(await aparece(), estado).toBe(false);
+      await secreta({ caio: 'leitor' });
+      expect(await aparece(), estado).toBe(true);
+    }
+    await ligacao({ campo: 'outro' });
+    expect(await aparece()).toBe(false);
+    // Quem criou organiza: vale. Saiu da empresa: não sustenta nada, mesmo que o papel tenha sobrado.
+    await ligacao();
+    await secreta({});
+    await e.mudar('membros/caio', { organizador: true });
+    expect(await aparece()).toBe(true);
+    await secreta({ caio: 'leitor' });
+    await db.doc(`${e.caminho}/membros/caio`).delete();
+    expect(await aparece()).toBe(false);
+  });
+
   test('nome que passa por duas listas: quem só lê a do meio recebe sem o nome', async () => {
     // O pedido puxa de Produtos, e o nome de Produtos vem de Sabores. As ligações ainda não foram conferidas.
     const e = await pedido({ campos: [campoRef('produtos'), campoRef('sabores', 'outra', { ordem: 9 }), QUANTIDADE], referencias: ['produtos', 'sabores'] });
