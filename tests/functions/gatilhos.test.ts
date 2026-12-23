@@ -20,8 +20,25 @@ beforeAll(async () => {
     if (nome) { chamadas.push(nome); ultimaChamada = Date.now(); }
   };
   await new Promise((r) => { canal.onopen = r; });
-});
+  await acordar();
+}, 90_000);
 afterAll(() => canal.close());
+
+/**
+ * Chama cada função uma vez antes dos testes. A primeira chamada pode demorar mais que os 4 segundos de `sossego`,
+ * e a contagem começaria antes de os gatilhos da preparação chegarem.
+ */
+async function acordar(): Promise<void> {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/l1', lista());
+  await e.gravar('listas/l1/itens/i1', item());
+  const todas = ['aoMudarAcessoMembro', 'aoMudarAcessoEspaco', 'aoMudarAcessoLista', 'aoMudarItem'];
+  const inicio = Date.now();
+  while (!todas.every((nome) => chamadas.includes(nome))) {
+    if (Date.now() - inicio > 60_000) throw new Error('Nem todas as funções foram chamadas');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 
 /** Espera os gatilhos pararem: 4 segundos sem nenhuma chamada nova. Se girassem sem fim, isto estouraria o tempo. */
 async function sossego(limite = 60_000): Promise<void> {
