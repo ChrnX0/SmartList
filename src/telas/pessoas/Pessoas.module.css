@@ -104,6 +104,27 @@
   overflow-wrap: anywhere;
 }
 
+.marcar small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--letra-pequena);
+  color: var(--cor-texto-suave);
+}
+
+/* Grupo de opções: sem a moldura do navegador. */
+.opcoes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.opcoes legend {
+  padding: 0;
+  font-weight: var(--peso-forte);
+  overflow-wrap: anywhere;
+}
+
 /* O texto ocupa a linha toda; os botões vêm embaixo, um ao lado do outro se couberem. */
 .aviso {
   display: flex;

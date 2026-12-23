@@ -369,5 +369,16 @@ export function EditorLista({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) 
       </>
     );
   }
+  if (lista.arquivada) {
+    const perdeu = guardado.current && porSalvar(guardado.current);
+    return (
+      <>
+        <Topo titulo={lista.nome} aoVoltar={() => voltar(`/lista/${id}`)} />
+        <Bloco className={estilos.pilha}>
+          <p role="status">Esta lista está arquivada: só para leitura. Para mudar os campos, desarquive a lista.{perdeu && ' O que você mudou aqui não foi salvo.'}</p>
+        </Bloco>
+      </>
+    );
+  }
   return <Editor lista={lista} refs={{ listas: new Map(listas.map((l) => [l.id, l])), negadas: new Set() }} origens={servemDeOrigem(listas, id)} guardado={guardado} />;
 }

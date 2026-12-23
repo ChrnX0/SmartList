@@ -8,13 +8,16 @@ import { Campo } from '../../ui/Campo';
 import { Elo } from '../../ui/Elo';
 import { Folha } from '../../ui/Folha';
 import linhas from '../../ui/Linhas.module.css';
+import { segurarToque } from '../../ui/toqueDuplo';
 import { useConectado } from '../../ui/useConectado';
 import estilos from './Inicio.module.css';
 import { NOMES_MODELOS } from './modelos';
 
 let abertaPorUltimo: string | null = null; // para o foco voltar à lista de onde a pessoa veio, ou ao título
 
-function EspacoComListas({ espaco, listas, podeCriar }: { espaco: Pick<Espaco, 'id' | 'nome' | 'arquivado'>; listas: Lista[]; podeCriar: boolean }) {
+function EspacoComListas({ espaco, listas, podeCriar, podeCompartilhar }: {
+  espaco: Pick<Espaco, 'id' | 'nome' | 'arquivado'>; listas: Lista[]; podeCriar: boolean; podeCompartilhar: boolean;
+}) {
   const id = useId();
   return (
     <section>
@@ -31,6 +34,12 @@ function EspacoComListas({ espaco, listas, podeCriar }: { espaco: Pick<Espaco, '
         {podeCriar && (
           <Elo para={`/nova?espaco=${espaco.id}`} aria-label={`Criar lista em ${espaco.nome}`} className={`${linhas.linha} ${linhas.acao}`}>
             <span>Criar lista</span>
+          </Elo>
+        )}
+        {podeCompartilhar && (
+          <Elo id={`lista-espaco-${espaco.id}`} para={`/espaco/${espaco.id}/compartilhar`} aria-label={`Compartilhar o espaço ${espaco.nome}`} onClickCapture={segurarToque}
+            className={`${linhas.linha} ${linhas.acao}`}>
+            <span>Compartilhar</span>
           </Elo>
         )}
       </Bloco>
@@ -100,6 +109,7 @@ export function Inicio({ eu }: { eu: EmpresaAtual['eu'] }) {
   // O espaço pode ainda não ter chegado ao aparelho: a lista não pode sumir por isso.
   const soltas = abertas.filter((l) => !espacos.some((e) => e.id === l.espacoId));
   const vazio = abertas.length === 0;
+  const temArquivada = listas.length > abertas.length || (eu.organizador && espacos.some((e) => e.arquivado));
 
   useEffect(() => {
     if (abertaPorUltimo === null) return;
@@ -122,10 +132,13 @@ export function Inicio({ eu }: { eu: EmpresaAtual['eu'] }) {
       )}
       {/* Sem internet, a cópia vazia não prova que não há listas, mas criar uma continua possível. */}
       {vazio && eu.organizador && (confirmado || !conectado) && <Modelos />}
-      {visiveis.map((e) => <EspacoComListas key={e.id} espaco={e} listas={daqui(e)} podeCriar={podeCriar(e)} />)}
-      {soltas.length > 0 && <EspacoComListas espaco={{ id: '', nome: 'Outras listas', arquivado: false }} listas={soltas} podeCriar={false} />}
+      {visiveis.map((e) => <EspacoComListas key={e.id} espaco={e} listas={daqui(e)} podeCriar={podeCriar(e)} podeCompartilhar={eu.organizador} />)}
+      {soltas.length > 0 && <EspacoComListas espaco={{ id: '', nome: 'Outras listas', arquivado: false }} listas={soltas} podeCriar={false} podeCompartilhar={false} />}
       {/* Antes de os espaços chegarem, o novo repetiria a ordem de outro. */}
       {eu.organizador && (confirmado || !conectado || espacos.length > 0) && <CriarEspaco />}
+      {temArquivada && (
+        <Bloco className={estilos.criarEspaco}><Elo id="lista-arquivadas" para="/arquivadas" onClickCapture={segurarToque} className={linhas.linha}><span>Arquivadas</span></Elo></Bloco>
+      )}
     </>
   );
 }

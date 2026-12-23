@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { lista, membro } from './exemplos';
-import { papelNaLista } from './permissao';
+import { papelNaLista, podeArquivar, podeDuplicar, puxadasSemPapel } from './permissao';
+import type { Espaco, Lista, Papel } from './tipos';
 
 describe('papelNaLista', () => {
   it('organizador vence', () => {
@@ -16,5 +17,49 @@ describe('papelNaLista', () => {
 
   it('sem acesso é nulo', () => {
     expect(papelNaLista(lista({ papeis: { bia: 'editor' } }), membro())).toBeNull();
+  });
+});
+
+const espaco = (mais: Partial<Espaco> = {}): Espaco => ({ id: 's1', nome: 'Loja A', ordem: 1, papeis: {}, criadores: [], arquivado: false, ...mais });
+const bia = membro({ id: 'bia', uid: 'bia' });
+const olga = membro({ id: 'olga', uid: 'olga', organizador: true });
+
+test('duplicar: quem organiza, ou quem cria em espaço que não está arquivado', () => {
+  expect(podeDuplicar(undefined, olga)).toBe(true);
+  expect(podeDuplicar(undefined, bia)).toBe(false);
+  expect(podeDuplicar(espaco({ papeis: { bia: 'editor' } }), bia)).toBe(false);
+  expect(podeDuplicar(espaco({ criadores: ['bia'] }), bia)).toBe(true);
+  expect(podeDuplicar(espaco({ criadores: ['bia'], arquivado: true }), bia)).toBe(false);
+});
+
+test('arquivar: quem organiza, ou quem criou e ainda tem acesso', () => {
+  expect(podeArquivar(lista({ criadoPor: 'ana' }), olga)).toBe(true);
+  expect(podeArquivar(lista({ criadoPor: 'bia', leitores: ['bia'] }), bia)).toBe(true);
+  expect(podeArquivar(lista({ criadoPor: 'bia', leitores: [] }), bia)).toBe(false);
+  expect(podeArquivar(lista({ criadoPor: 'ana', leitores: ['bia'], papeis: { bia: 'editor' } }), bia)).toBe(false);
+});
+
+describe('listas puxadas em que a pessoa não tem papel', () => {
+  const puxa = (id: string, listaRef: string, nome = 'Produto', mais: Partial<Lista> = {}) =>
+    lista({ id, espacoId: 's1', campos: [{ id: `c-${id}`, nome, tipo: 'referencia', listaRef }], ...mais });
+  const produtos = (mais: Partial<Lista> = {}) => lista({ id: 'p', nome: 'Produtos', espacoId: 's2', ...mais });
+  const achar = (listas: Lista[], papelNoEspaco: Papel | null = null) => puxadasSemPapel('s1', listas, bia, papelNoEspaco).map((x) => [x.lista.nome, x.campos]);
+
+  test('uma vez só por lista, com o nome de cada campo', () => {
+    expect(achar([puxa('a', 'p'), puxa('b', 'p'), puxa('c', 'p', 'Sabor'), produtos()])).toEqual([['Produtos', ['Produto', 'Sabor']]]);
+  });
+  test('ler só por referência não conta; papel direto ou pelo espaço dela, sim', () => {
+    expect(achar([puxa('a', 'p'), produtos({ leitoresRef: ['bia'] })])).toHaveLength(1);
+    expect(achar([puxa('a', 'p'), produtos({ papeis: { bia: 'leitor' } })])).toEqual([]);
+    expect(achar([puxa('a', 'p'), produtos({ papeisEspaco: { bia: 'baixa' } })])).toEqual([]);
+  });
+  test('no mesmo espaço, vale o papel que está sendo escolhido agora, não o de antes', () => {
+    const daqui = [puxa('a', 'p'), produtos({ espacoId: 's1', papeisEspaco: { bia: 'editor' } })];
+    expect(achar(daqui, 'leitor')).toEqual([]);
+    expect(achar(daqui, null)).toHaveLength(1);
+  });
+  test('campo removido, lista arquivada, lista de outro espaço e destino que não existe não pedem nada', () => {
+    expect(achar([puxa('a', 'p', 'Produto', { arquivada: true }), puxa('b', 'p', 'Produto', { espacoId: 's3' }), puxa('c', 'sumida'),
+      puxa('d', 'p', 'Produto', { campos: [{ id: 'x', nome: 'Produto', tipo: 'referencia', listaRef: 'p', removido: true }] }), produtos()])).toEqual([]);
   });
 });

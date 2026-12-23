@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useCancelamentos } from '../../dados/cancelamentos';
 import { cancelarConvite, convidar, membroComEmail, mudarOrganizador, removerMembro, type EmpresaAtual } from '../../dados/empresa';
 import { aoRecusar } from '../../dados/pendentes';
-import { lerEmail, nomeOuEmail } from '../../dominio/convite';
+import { lerEmail } from '../../dominio/convite';
 import type { Convite, Membro } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -13,10 +13,8 @@ import { Foto } from '../../ui/Foto';
 import { useConectado } from '../../ui/useConectado';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { Cancelamentos } from './Cancelamentos';
+import { nomeDe, porNome } from './Papeis';
 import estilos from './Pessoas.module.css';
-
-const nomeDe = (m: Membro) => nomeOuEmail(m.nome, m.email);
-const porNome = (a: Membro, b: Membro) => nomeDe(a).localeCompare(nomeDe(b), 'pt-BR') || a.uid.localeCompare(b.uid);
 
 /** O que o organizador pode fazer com outra pessoa. Remover pede confirmação: a pessoa perde o acesso a tudo. */
 function Acoes({ membro, remover, aoTerminar }: { membro: Membro; remover: boolean; aoTerminar: (removeu: boolean) => void }) {
