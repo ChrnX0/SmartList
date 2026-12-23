@@ -1,4 +1,4 @@
-// Atalhos para os testes no navegador, enquanto as telas das listas não existem. Só entra na versão do emulador.
+// Atalhos para os testes no navegador: o que não dá para fazer pela tela, ou não é o que o teste quer provar. Só entra na versão do emulador.
 import { signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import type { Item } from '../dominio/tipos';

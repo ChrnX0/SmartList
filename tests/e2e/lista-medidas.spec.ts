@@ -1,6 +1,7 @@
-// A tela de exemplo confere a base visual num navegador de verdade: janela, foco e medidas não existem no jsdom.
+// A tela da lista num navegador de verdade: janela, foco e medidas não existem no jsdom.
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { abrirPedido } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
@@ -9,7 +10,7 @@ const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: fal
 const folha = (page: Page) => page.getByRole('dialog', { name: 'Baixa de Chocolate' });
 
 test('a folha recebe o foco, fecha com Esc e devolve o foco', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await numero(page).focus();
   await page.keyboard.press('Enter');
   await expect(folha(page).getByRole('textbox', { name: /Quanto/ })).toBeFocused();
@@ -25,7 +26,7 @@ test('a folha recebe o foco, fecha com Esc e devolve o foco', async ({ page }) =
 
 for (const jeito of ['Escape', 'Fechar']) {
   test(`abrir de novo no instante em que o foco volta funciona: ${jeito}`, async ({ page }) => {
-    await page.goto('/exemplo');
+    await abrirPedido(page);
     await numero(page).click();
     await expect(folha(page).getByRole('textbox')).toBeFocused();
     // Quem aperta Enter muito rápido: o toque chega assim que o foco volta, antes de qualquer outra coisa.
@@ -42,7 +43,7 @@ for (const jeito of ['Escape', 'Fechar']) {
 }
 
 test('tocar fora fecha a folha; tocar dentro ou arrastar para fora, não', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await numero(page).click();
   await folha(page).getByRole('heading').click();
   await expect(folha(page)).toBeVisible();
@@ -60,7 +61,7 @@ test('tocar fora fecha a folha; tocar dentro ou arrastar para fora, não', async
 });
 
 test('a baixa parcial mostra o resultado antes de confirmar e recusa texto inválido', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await numero(page).click();
   const campo = folha(page).getByRole('textbox');
   await expect(folha(page)).toContainText('Faltam 4 de 6, caixa A');
@@ -80,10 +81,10 @@ test('a baixa parcial mostra o resultado antes de confirmar e recusa texto invá
 });
 
 test('com letra da largura da Roboto, "1.250" fica na mesma linha do nome em 360 e 320px, como no desenho', async ({ page }) => {
+  await abrirPedido(page);
+  await usarLetra(page, 'estreita');
   for (const largura of [360, 320]) {
     await page.setViewportSize({ width: largura, height: 740 });
-    await page.goto('/exemplo');
-    await usarLetra(page, 'estreita');
     const linha = page.getByRole('listitem', { name: 'Coco queimado com castanha' });
     const nome = (await linha.getByRole('button', { name: /falta/ }).boundingBox())!;
     const pedido = (await linha.getByRole('group').boundingBox())!;
@@ -95,7 +96,7 @@ test('com letra da largura da Roboto, "1.250" fica na mesma linha do nome em 360
 
 test('com letra larga em 320px, "1.250" desce inteiro para baixo do nome', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await usarLetra(page, 'larga');
   const linha = page.getByRole('listitem', { name: 'Coco queimado com castanha' });
   const nome = (await linha.getByRole('button', { name: /falta/ }).boundingBox())!;
@@ -110,7 +111,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
   test(`entre [+] e a baixa há 8px que não fazem nada: letra ${letra}, ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
     await page.setViewportSize({ width: largura, height: 740 });
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
-    await page.goto('/exemplo?numeros=grandes');
+    await abrirPedido(page, { numerosGrandes: true });
     await expect(numero(page)).toBeVisible();
     await usarLetra(page, letra);
     const tela = () => page.locator('main').innerText();
@@ -134,9 +135,10 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
 }
 
 test('os títulos não tapam os cantos arredondados dos blocos', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await page.getByRole('button', { name: /^Concluídos/ }).click();
-  const tapados = await page.evaluate(() => {
+  const tapados = await page.evaluate(async () => {
+    await Promise.all(document.getAnimations().map((a) => a.finished)); // enquanto abre, o bloco ainda está escondido em parte
     window.scrollTo(0, 0);
     const caixa = (e: Element) => e.getBoundingClientRect();
     const titulos = [...document.querySelectorAll('h2, h3')].filter((t) => !t.closest('[inert]'));
@@ -148,7 +150,7 @@ test('os títulos não tapam os cantos arredondados dos blocos', async ({ page }
 });
 
 test('os cabeçalhos do grupo ficam no alto ao rolar', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await page.getByRole('listitem', { name: 'Uva' }).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const tipo = (await page.getByRole('button', { name: /^Picolé/ }).boundingBox())!;
   const subtipo = (await page.getByRole('button', { name: /^Tradicionais/ }).boundingBox())!;
@@ -161,7 +163,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
     await page.setViewportSize({ width: largura, height: 740 });
     // Igual a mudar o tamanho da letra nas configurações do navegador.
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
-    await page.goto(`/exemplo?papel=${papel}&numeros=grandes`);
+    await abrirPedido(page, { papel, numerosGrandes: true });
     await expect(numero(page)).toBeVisible();
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe(`${fonte}px`);
     await usarLetra(page, letra);
@@ -171,6 +173,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
 
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
     expect(await defeitos(page)).toEqual([]);
+    await page.waitForTimeout(600); // a lista ignora por meio segundo toques fora do item que acabou de mudar
     for (const item of ['Colherinha', 'Guardanapo', 'Coco queimado com cobertura de chocolate branco e castanha']) {
       await page.getByRole('button', { name: new RegExp(`^${item}: falta`) }).click();
       for (const texto of ['3', '1.000.000.000', '999.999.999,999']) {
@@ -179,11 +182,32 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
       }
       await page.keyboard.press('Escape');
     }
+
+    // O que o exemplo não tinha: histórico, editor de item, pergunta antes de descartar e excluídos.
+    await page.getByRole('listitem', { name: 'Morango' }).getByRole('button', { name: /Ver histórico$/ }).click();
+    await expect(page.getByRole('dialog').getByRole('listitem')).toHaveCount(1);
+    expect(await defeitos(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    if (papel !== 'editor') return;
+    await page.getByRole('button', { name: 'Novo item' }).click();
+    await page.getByRole('button', { name: 'Incluir item' }).click();
+    expect(await defeitos(page)).toEqual([]);
+    await page.getByRole('textbox', { name: 'Produto' }).fill('Uva');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Continuar editando' })).toBeVisible();
+    expect(await defeitos(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Descartar' }).click();
+    await page.getByRole('button', { name: /^Colherinha: falta/ }).click();
+    await page.getByRole('button', { name: 'Editar item' }).click();
+    await page.getByRole('button', { name: 'Excluir item' }).click();
+    await page.getByRole('button', { name: /^Excluídos/ }).click();
+    await expect(page.getByRole('button', { name: 'Recuperar Colherinha' })).toBeVisible();
+    expect(await defeitos(page)).toEqual([]);
   });
 }
 
 test('dois avisos ficam visíveis e tocáveis, e não cobrem a folha', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   const original = await readFile('dist-emulador/sw.js', 'utf8');
@@ -196,6 +220,7 @@ test('dois avisos ficam visíveis e tocáveis, e não cobrem a folha', async ({ 
     await expect(atualizar).toBeVisible();
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
     await expect(desfazer).toBeVisible();
+    await page.waitForTimeout(600); // a lista ignora por meio segundo toques fora do item que acabou de mudar
     // `trial` confere que o toque chegaria ao botão, sem nada por cima, mas não toca.
     await atualizar.click({ trial: true });
     await desfazer.click({ trial: true });
@@ -217,7 +242,7 @@ test('dois avisos ficam visíveis e tocáveis, e não cobrem a folha', async ({ 
 });
 
 test('voltando com o teclado, o foco não fica atrás dos cabeçalhos presos', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await page.getByRole('listitem', { name: 'Uva' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await page.getByRole('button', { name: /^Baixa de tudo: Uva/ }).focus();
   for (let i = 0; i < 12; i++) {
@@ -232,7 +257,7 @@ test('voltando com o teclado, o foco não fica atrás dos cabeçalhos presos', a
 });
 
 test('só o recolher tem animação, e ela some para quem pediu menos movimento', async ({ page }) => {
-  await page.goto('/exemplo');
+  await abrirPedido(page);
   await expect(numero(page)).toBeVisible();
   const animados = () => page.evaluate(() =>
     [...document.querySelectorAll('body *')].filter((e) => {

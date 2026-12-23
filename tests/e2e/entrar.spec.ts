@@ -64,7 +64,7 @@ test('a versão de produção não leva o atalho de teste e, sem configuração,
     globSync(`${pasta}/**/*.js`).some((arquivo) => readFileSync(arquivo, 'utf8').includes(palavra));
   // Prova de que a busca funciona: a versão do emulador tem o atalho.
   expect(temJs('dist-emulador', 'entrarComo')).toBe(true);
-  expect(temJs('dist-emulador', 'Skimos')).toBe(true);
+  expect(temJs('dist-emulador', 'bancada')).toBe(true);
 
   const pasta = await mkdtemp(join(tmpdir(), 'producao-'));
   try {
@@ -82,7 +82,7 @@ test('a versão de produção não leva o atalho de teste e, sem configuração,
     });
     expect(temJs(pasta, 'entrarComo')).toBe(false);
     expect(temJs(pasta, 'bancada')).toBe(false);
-    // A tela de exemplo, com dados de mentira, também fica de fora: nem o conteúdo, nem o endereço, nem o arquivo.
+    // A tela de exemplo, com dados de mentira, saiu do app: nem o conteúdo, nem o endereço, nem o arquivo podem voltar.
     expect(temJs(pasta, 'Skimos')).toBe(false);
     expect(temJs(pasta, '/exemplo')).toBe(false);
     expect(globSync(`${pasta}/**/*Exemplo*`)).toEqual([]);

@@ -2,53 +2,10 @@
   --altura-tipo: 3rem; /* o subtipo prende logo abaixo do tipo, então precisa saber a altura dele */
   /*
     Um número com o começo cortado parece outro número. Então a letra dele nunca passa do tamanho em que
-    todos os algarismos cabem na tela: --letras é o comprimento do texto, posto por "caber" no Exemplo.tsx.
+    todos os algarismos cabem na tela: --letras é o comprimento do texto, posto por "caber" no LinhaItem.tsx.
     Só muda algo com números enormes ou letra muito aumentada.
   */
   --letras: 1;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 44rem;
-  margin: calc(-1 * var(--espaco-medio)) auto 0;
-}
-
-.topo {
-  display: flex;
-  align-items: center;
-  min-height: var(--altura-topo);
-  margin-inline: calc(-1 * var(--espaco-medio)) -2px;
-}
-
-.topo h1 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--letra-titulo);
-  font-weight: var(--peso-forte);
-  overflow-wrap: break-word;
-}
-
-.topo button {
-  display: grid;
-  place-items: center;
-  min-width: var(--toque-minimo);
-  height: var(--toque-minimo);
-  padding: 0;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-/* Seta e título na mesma distância da beira que no desenho. */
-.topo button:first-child {
-  box-sizing: border-box;
-  padding-inline-start: var(--espaco-minimo);
-}
-
-.topo .buscar {
-  color: var(--cor-texto-suave);
 }
 
 /* ---- Grupos ---- */
@@ -90,7 +47,7 @@
 }
 
 /* Aproveita a folga embaixo dos botões do alto, para o primeiro título não ficar longe deles. */
-.topo + .grupo > .tipo {
+.tela > header + .grupo > .tipo {
   margin-top: calc(-1 * var(--espaco-minimo));
 }
 
@@ -436,4 +393,42 @@ span.nome {
 
 .confirmar {
   font-size: min(var(--letra-item), 100vw / var(--letras));
+}
+
+.segundo {
+  margin-top: var(--espaco-medio);
+}
+
+/* ---- Histórico ---- */
+
+.historico {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espaco-medio);
+}
+
+.historico > p {
+  margin: 0;
+}
+
+.historico > p:empty {
+  display: none;
+}
+
+/* A folha já tem margem. */
+.historico .registro {
+  padding-inline: 0;
+}
+
+/* Mesma conta da tela Pessoas: a foto não estica, e o texto nunca desce sozinho para baixo dela. */
+.historico .registro > [role='img'] {
+  flex: none;
+}
+
+.historico .registro > :nth-child(2) {
+  max-width: calc(100% - 1.625rem - var(--espaco-medio));
+}
+
+.frase {
+  display: block;
 }
