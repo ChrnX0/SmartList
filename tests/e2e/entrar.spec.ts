@@ -15,7 +15,7 @@ test('entra e continua dentro ao recarregar sem internet', async ({ page, contex
   await expect(page.getByRole('button', botao)).toBeVisible();
 
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', botao)).toBeHidden();
 
   await page.evaluate(() => navigator.serviceWorker.ready);
@@ -28,7 +28,7 @@ test('entra e continua dentro ao recarregar sem internet', async ({ page, contex
   });
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByText('Ana')).toBeVisible();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
   await expect(page.getByText('Sem conexão', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem('piscou'))).toBeNull();
 });

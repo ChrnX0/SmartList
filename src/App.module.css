@@ -29,3 +29,26 @@
 .conteudo button ~ p:not(:empty) {
   margin-top: var(--espaco);
 }
+
+.empresa {
+  margin: var(--espaco) var(--espaco-pequeno) 0;
+  font-size: var(--letra-grupo);
+  font-weight: var(--peso-forte);
+  overflow-wrap: anywhere;
+}
+
+/* Blocos seguidos, sem título entre eles, precisam de um espaço. */
+.tela > div + div:not(:empty) {
+  margin-top: var(--espaco-medio);
+}
+
+.tela > .conta {
+  margin-top: var(--espaco);
+}
+
+.conta small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--letra-pequena);
+  color: var(--cor-texto-suave);
+}

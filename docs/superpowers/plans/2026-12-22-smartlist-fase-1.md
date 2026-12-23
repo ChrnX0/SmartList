@@ -280,7 +280,7 @@ expect(situacao(item({ pedida: 6000, baixada: 8000 }))).toEqual({ restante: 0, e
 | empresa | membros | criar: qualquer logado, com o próprio membro organizador no mesmo lote; alterar: organizador |
 | membro | membros da empresa; o próprio, por busca em todas as empresas | criar: quem tem convite com seu e-mail verificado e o mesmo `organizador`; alterar: organizador (menos o próprio `organizador`), e a própria pessoa só `nome`, `fotoUrl` e `avisos`; remover: organizador, menos a si mesmo, e só se não sobrar convite para o e-mail da pessoa (os dois saem no mesmo lote); senão ela aceitaria e voltaria |
 | aparelho | o próprio | o próprio |
-| convite | organizador; dono do e-mail | organizador; `criadoPor` é quem cria e, ao alterar, fica como estava ou vira quem altera |
+| convite | organizador; dono do e-mail | organizador; `criadoPor` é quem cria e, ao alterar, fica como estava ou vira quem altera; `organizador` não volta de `true` para `false` (para rebaixar, apaga-se e cria-se outro) |
 | espaço | membros | organizador |
 | lista | organizador; `leitores`; `leitoresRef` | criar: organizador ou `criadores` do espaço, com `papeis == {uid: 'editor'}`, `leitores == [uid]` e campos `*` vazios, em espaço que existe (arquivado também vale, para não perder o pedido feito offline); alterar: organizador, exceto os campos `*` mas incluindo `leitores`; um novo `espacoId` precisa existir; criador só `nome` e `arquivada` |
 | item | como a lista | contrato abaixo; apagar: ninguém |

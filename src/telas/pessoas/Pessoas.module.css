@@ -1,0 +1,105 @@
+.titulo {
+  margin: var(--espaco) var(--espaco-pequeno) var(--espaco-pequeno);
+  font-size: var(--letra-titulo);
+  font-weight: var(--peso-forte);
+  overflow-wrap: anywhere;
+}
+
+.nota {
+  margin: 0 var(--espaco-pequeno) var(--espaco-pequeno);
+  font-size: var(--letra-apoio);
+  color: var(--cor-texto-suave);
+}
+
+.nota:empty {
+  display: none;
+}
+
+.lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* O botão fica ao lado do nome enquanto houver espaço; senão, desce inteiro para baixo dele. */
+.pessoa {
+  --recuo: calc(1.625rem + var(--espaco) + var(--espaco-medio)); /* onde o nome começa; a linha que separa também */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-minimo) var(--espaco-medio);
+  box-sizing: border-box;
+  min-height: var(--altura-linha);
+  padding: var(--espaco-pequeno) var(--espaco-medio) var(--espaco-pequeno) var(--espaco);
+}
+
+.pessoa + .pessoa {
+  background: linear-gradient(var(--cor-linha), var(--cor-linha)) no-repeat var(--recuo) 0 / calc(100% - var(--recuo) - 14px) 1px;
+}
+
+.semFoto {
+  --recuo: var(--espaco);
+}
+
+.nome {
+  flex: 1 1 8rem;
+  max-width: calc(100% - 1.625rem - var(--espaco-medio)); /* nunca desce sozinho para baixo da foto */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.semFoto .nome {
+  max-width: 100%;
+}
+
+.nome small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--letra-pequena);
+  color: var(--cor-texto-suave);
+}
+
+.alterar {
+  margin-inline-start: auto;
+}
+
+.pilha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espaco-medio);
+}
+
+.pilha p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pilha p:empty {
+  display: none;
+}
+
+.formulario {
+  padding: var(--espaco);
+}
+
+/* A linha toda recebe o toque, não só o quadradinho. */
+.marcar {
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-medio);
+  min-height: var(--toque-minimo);
+  cursor: pointer;
+}
+
+.marcar input {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  accent-color: var(--cor-destaque);
+}
+
+.marcar span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

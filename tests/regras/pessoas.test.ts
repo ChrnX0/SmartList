@@ -267,6 +267,23 @@ describe('convite', () => {
     await assertFails(updateDoc(otto, { criadoPor: 'olga' }));
   });
 
+  test('convite de organizador não é rebaixado por engano: quem quer rebaixar apaga e cria outro', async () => {
+    const z = emailDe('zeca');
+    const [olga, otto, ana] = ['olga', 'otto', 'ana'].map((uid) => doc(como(uid), caminho(z)));
+    await assertSucceeds(setDoc(olga!, convite(z)));
+    await assertSucceeds(updateDoc(otto!, { organizador: true })); // outro organizador promove
+    for (const quem of [olga!, otto!]) {
+      await assertFails(updateDoc(quem, { organizador: false }));
+      await assertSucceeds(updateDoc(quem, { organizador: true, 'papeisLista.l1': 'editor' }));
+    }
+    // O caso real: quem estava sem internet convida por cima, sem saber que já havia convite de organizador.
+    await assertFails(setDoc(otto!, convite(z, { criadoPor: 'otto' }), { merge: true }));
+    await assertFails(updateDoc(ana!, { 'papeisLista.l1': 'leitor' })); // membro comum continua sem mexer em nada
+    await assertSucceeds(deleteDoc(otto!));
+    await assertSucceeds(setDoc(otto!, convite(z, { criadoPor: 'otto' })));
+    await assertSucceeds(updateDoc(olga!, { organizador: false })); // já era comum: nada muda
+  });
+
   test('convite diz o nome da empresa e o de quem convidou', async () => {
     const z = emailDe('zeca');
     const olga = doc(como('olga'), caminho(z));

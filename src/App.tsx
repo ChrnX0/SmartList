@@ -1,20 +1,90 @@
 import type { User } from 'firebase/auth';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { abrirEmpresa, useSituacao, vigiarEmpresa, type Situacao } from './dados/empresa';
 import { configFaltando } from './dados/firebase';
 import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
 import { useSessao, type Sessao } from './dados/sessao';
+import { nomeOuEmail } from './dominio/convite';
 import { Entrar } from './telas/entrar/Entrar';
+import { AceitarConvite } from './telas/inicio/AceitarConvite';
+import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
+import { Pessoas } from './telas/pessoas/Pessoas';
+import { Aviso } from './ui/Aviso';
 import { AvisoRecusa } from './ui/AvisoRecusa';
 import { AvisoVersao } from './ui/AvisoVersao';
 import { BarraConexao } from './ui/BarraConexao';
 import { Bloco } from './ui/Bloco';
 import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
+import { Escolha } from './ui/Campo';
+import { useConectado } from './ui/useConectado';
 import estilos from './App.module.css';
+
+/** A empresa aberta ou, para quem não tem, como conseguir uma. */
+function MinhaEmpresa({ situacao, email, aoEntrar }: { situacao: Situacao; email: string; aoEntrar: (empresaId: string) => void }) {
+  const { estado, atual, empresas, convites, convidados, aberta, daCopia } = situacao;
+  const conectado = useConectado();
+  return (
+    <>
+      {/* Pessoa em uma empresa também pode ser convidada para outra. */}
+      {convites.map((c) => <AceitarConvite key={c.empresaId} convite={c} email={email} aoEntrar={aoEntrar} />)}
+      {estado === 'sem-empresa' && <CriarEmpresa principal={convites.length === 0} />}
+      {/* Fica na tela enquanto a outra empresa carrega: se sumisse, quem usa teclado perderia o lugar. */}
+      {aberta && empresas.length > 1 && (
+        <Bloco className={estilos.conteudo}>
+          <Escolha rotulo="Empresa" valor={aberta} aoEscolher={abrirEmpresa}
+            opcoes={empresas.map((e) => ({ id: e.id, nome: e.nome || 'Carregando…' }))} />
+        </Bloco>
+      )}
+      {atual && (
+        <>
+          <h2 className={estilos.empresa}>{atual.empresa.nome}</h2>
+          <Pessoas key={atual.empresa.id} atual={atual} convidados={convidados} incompleta={!conectado && daCopia} />
+        </>
+      )}
+      {estado === 'procurando' && (
+        <Bloco className={estilos.conteudo}>
+          {/* A cópia vazia do aparelho não prova que não há empresa: sem internet, o app diz que não sabe. */}
+          <p role="status">{conectado ? 'Procurando sua empresa…' : 'Sem internet, não dá para saber se você já está em uma empresa.'}</p>
+        </Bloco>
+      )}
+      {estado === 'falhou' && (
+        <Bloco className={estilos.conteudo}>
+          <Parado texto="Não foi possível carregar sua empresa." />
+        </Bloco>
+      )}
+    </>
+  );
+}
 
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const recusas = useRecusas();
+  const situacao = useSituacao();
+  const { estado, atual, empresas } = situacao;
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [entrouEm, setEntrouEm] = useState<string | null>(null);
+  const antes = useRef({ estado, atual });
+
+  useEffect(() => vigiarEmpresa(usuario), [usuario]);
+
+  useEffect(() => {
+    const { estado: estadoAntes, atual: era } = antes.current;
+    if (estado === 'procurando') return; // ainda pode voltar a ser a mesma
+    antes.current = { estado, atual };
+    if (era && !empresas.some((e) => e.id === era.empresa.id)) setAviso(`Você não faz mais parte de ${era.empresa.nome}.`);
+    // Trocou a tela inteira e o botão tocado sumiu com ela. Na abertura do app não há foco a recuperar.
+    const trocou = estadoAntes !== 'procurando' && era?.empresa.id !== atual?.empresa.id;
+    if (trocou && document.activeElement === document.body) document.getElementById('titulo')?.focus();
+  }, [estado, atual, empresas]);
+
+  useEffect(() => {
+    if (!atual || atual.empresa.id !== entrouEm) return;
+    setEntrouEm(null);
+    // O nome é o da própria empresa, lido agora: o do convite foi digitado por quem convidou. E as listas dependem de
+    // o servidor aplicar o convite, o que pode demorar: o texto não diz que já estão liberadas.
+    setAviso(`Você entrou em ${atual.empresa.nome}. As listas aparecem depois que o acesso for liberado.`);
+  }, [atual, entrouEm]);
 
   useEffect(() => {
     // Pede ao navegador para não apagar os dados quando faltar espaço. Se ele negar, o app funciona igual.
@@ -32,8 +102,12 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
           document.getElementById('titulo')?.focus();
         }}
       />
-      <p>{usuario.displayName || usuario.email}</p>
-      <BotaoSair pendentes={pendentes} recusas={recusas} />
+      <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm} />
+      <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
+        <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{usuario.displayName?.trim() && usuario.email && <small>{usuario.email}</small>}</p>
+        <BotaoSair pendentes={pendentes} recusas={recusas} />
+      </Bloco>
+      <Aviso texto={aviso} acao={{ rotulo: 'Fechar', aoTocar: () => setAviso(null) }} />
     </>
   );
 }
@@ -48,10 +122,8 @@ function Parado({ texto }: { texto: string }) {
   );
 }
 
-function Conteudo({ sessao, pendentes }: { sessao: Sessao; pendentes: number }) {
+function Conteudo({ sessao }: { sessao: Exclude<Sessao, { estado: 'dentro' }> }) {
   switch (sessao.estado) {
-    case 'dentro':
-      return <Dentro usuario={sessao.usuario} pendentes={pendentes} />;
     case 'fora':
       return <Entrar />;
     case 'saindo':
@@ -77,7 +149,7 @@ function Casca({ pendentes, children }: { pendentes: number; children: ReactNode
       <BarraConexao pendentes={pendentes} />
       <main className={estilos.tela}>
         <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>
-        <Bloco className={estilos.conteudo}>{children}</Bloco>
+        {children}
       </main>
       <AvisoVersao />
     </>
@@ -90,7 +162,9 @@ function AppConfigurado() {
   const pendentes = usePendentes();
   return (
     <Casca pendentes={pendentes}>
-      <Conteudo sessao={sessao} pendentes={pendentes} />
+      {sessao.estado === 'dentro'
+        ? <Dentro usuario={sessao.usuario} pendentes={pendentes} />
+        : <Bloco className={estilos.conteudo}><Conteudo sessao={sessao} /></Bloco>}
     </Casca>
   );
 }
@@ -99,7 +173,9 @@ export function App() {
   if (configFaltando.length === 0) return <AppConfigurado />;
   return (
     <Casca pendentes={0}>
-      <p role="alert">O app ainda não foi configurado. Faltam: {configFaltando.join(', ')}.</p>
+      <Bloco className={estilos.conteudo}>
+        <p role="alert">O app ainda não foi configurado. Faltam: {configFaltando.join(', ')}.</p>
+      </Bloco>
     </Casca>
   );
 }

@@ -1,0 +1,44 @@
+import { useId } from 'react';
+import { aceitarConvite, type ConviteRecebido } from '../../dados/empresa';
+import { Bloco } from '../../ui/Bloco';
+import { Botao } from '../../ui/Botao';
+import { useConectado } from '../../ui/useConectado';
+import estilos from './Inicio.module.css';
+import { faltouInternet, semResposta, useEnvio } from './useEnvio';
+
+function explicar(falha: unknown): string {
+  if (semResposta(falha)) return 'O servidor não respondeu. Recarregue o app: se você já tiver entrado, a empresa vai aparecer.';
+  if (faltouInternet(falha)) return 'Não foi possível aceitar o convite. Verifique a internet e tente de novo.';
+  if ((falha as { code?: string }).code === 'permission-denied') return 'Este convite não vale mais. Peça outro a quem convidou.';
+  return 'Não foi possível aceitar o convite. Tente de novo.';
+}
+
+interface Props { convite: ConviteRecebido; email: string; aoEntrar: (empresaId: string) => void }
+
+/** Um convite recebido. Os nomes foram digitados por quem convidou, e o texto não os trata como conferidos. */
+export function AceitarConvite({ convite, email, aoEntrar }: Props) {
+  const { estado, erro, enviar } = useEnvio(explicar);
+  const conectado = useConectado();
+  const id = useId();
+  const parado = estado === 'parado';
+  const pode = estado === 'travou' || (conectado && parado);
+  return (
+    <Bloco className={estilos.pilha}>
+      <p id={`${id}-quem`}>Quem convidou informou: {convite.convidadoPorNome}, de {convite.nomeEmpresa}</p>
+      <p className={estilos.apoio}>
+        O SmartList não confere esses nomes: aceite só se você conhece quem convidou.
+        {convite.organizador && ' Você vai entrar como organizador.'}
+      </p>
+      <p className={estilos.apoio}>Você entrou com {email}</p>
+      <Botao principal aria-disabled={!pode} aria-describedby={`${id}-quem ${id}-rede`}
+        onClick={() => {
+          if (pode) void enviar(async () => { await aceitarConvite(convite); aoEntrar(convite.empresaId); });
+        }}>
+        {parado ? 'Aceitar convite' : estado === 'travou' ? 'Recarregar o app' : 'Entrando…'}
+      </Botao>
+      <p id={`${id}-rede`}>{!conectado && 'Aceitar convite precisa de internet.'}</p>
+      <p role="status">{estado === 'demorando' && 'Está demorando mais que o normal. O app continua tentando.'}</p>
+      <p role="alert">{erro}</p>
+    </Bloco>
+  );
+}

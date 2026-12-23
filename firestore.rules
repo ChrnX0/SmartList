@@ -141,8 +141,10 @@ service cloud.firestore {
         allow read, delete: if ehOrganizador();
         allow create: if ehOrganizador() && conviteValido() && depois().criadoPor == request.auth.uid;
         // Outro organizador pode mudar o convite: a assinatura fica como estava ou passa a ser a dele.
+        // Convite de organizador não vira comum: quem estava sem internet faria isso sem saber. Para rebaixar, apaga e cria outro.
         allow update: if ehOrganizador() && conviteValido()
-          && (depois().criadoPor == antes().criadoPor || depois().criadoPor == request.auth.uid);
+          && (depois().criadoPor == antes().criadoPor || depois().criadoPor == request.auth.uid)
+          && (depois().organizador == true || antes().organizador == false);
       }
 
       // ---------- Espaços ----------
