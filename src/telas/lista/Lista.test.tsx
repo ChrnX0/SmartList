@@ -12,7 +12,7 @@ import type { Campo, Historico, Item, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
   situacaoListas: { confirmado: true, falhou: false }, itens: [] as unknown[], excluidos: [] as unknown[], extra: {} as object, historico: {} as object, listas: [] as unknown[], avisar: new Set<() => void>(), versao: 0,
-  gravou: [] as [string, ...unknown[]][], pediuExcluidos: [] as boolean[], pediuHistorico: [] as (string | null)[], refs: { listas: new Map(), negadas: new Set() } as unknown,
+  gravou: [] as [string, ...unknown[]][], recebeu: [] as unknown[], fechados: new Set<string>(), pediuExcluidos: [] as boolean[], pediuHistorico: [] as (string | null)[], refs: { listas: new Map(), negadas: new Set() } as unknown,
 }));
 const ATRASO = 20;
 const publicar = () => { banco.versao++; banco.avisar.forEach((f) => f()); };
@@ -24,6 +24,7 @@ let registros = 0;
 function gravar(nome: string, i: Item, novo: (i: Item) => Partial<Item>, ...resto: unknown[]): string {
   const id = `r${++registros}`;
   banco.gravou.push([nome, i.id, ...resto]);
+  banco.recebeu.push(i);
   setTimeout(() => {
     mudarItem(i.id, (x) => ({ ...novo(x), ultimo: { ...x.ultimo, id, tipo: nome as Historico['tipo'] } }));
     publicar();
@@ -36,7 +37,7 @@ vi.mock('../../dados/itens', () => {
     darBaixa,
     baixarTudo: (r: unknown, i: Item) => darBaixa(r, i, situacao(i).restante),
     desfazerBaixa: (_: unknown, i: Item, b: { id: string; quantidade: number }) => void gravar('estorno', i, (x) => ({ baixada: x.baixada - b.quantidade }), b.id),
-    somarPedido: (_: unknown, i: Item, d: number) => void gravar('edicao', i, (x) => ({ pedida: x.pedida + d }), d),
+    somarPedido: (_: unknown, i: Item, d: number) => gravar('edicao', i, (x) => ({ pedida: x.pedida + d }), d),
     restaurar: (_: unknown, i: Item) => void gravar('restauracao', i, () => ({ baixada: 0 })),
     editarItem: (_: unknown, i: Item, m: Partial<Item>) => void gravar('edicao', i, (x) => ({ ...m, valores: { ...x.valores, ...m.valores } }), m),
     criarItem: (_: unknown, d: Partial<Item>) => { banco.gravou.push(['criacao', d]); return 'novo'; },
@@ -63,7 +64,10 @@ vi.mock('../../dados/listas', () => ({
   useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => [],
 }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
-vi.mock('../../dados/grupos', () => ({ gruposFechados: () => () => false, lembrarGrupo: vi.fn() }));
+vi.mock('../../dados/grupos', () => ({
+  gruposFechados: () => { const eram = new Set(banco.fechados); return (chave: string) => eram.has(chave); },
+  lembrarGrupo: (_: string, chave: string, aberto: boolean) => { if (aberto) banco.fechados.delete(chave); else banco.fechados.add(chave); },
+}));
 const { TelaLista } = await import('./Lista');
 
 const PEDIDO = arrumarLista(lista({ ...(structuredClone(MODELOS.pedidoLoja) as unknown as Lista), id: 'l1', nome: 'Pedido Loja A' }));
@@ -91,15 +95,16 @@ const mais = (nome: string) => linha(nome).getByRole('button', { name: /^Aumenta
 const numero = (nome: string) => linha(nome).getByRole('group').textContent;
 const aviso = () => document.querySelector('#avisos')!.textContent;
 const desfazer = () => screen.getByRole('button', { name: 'Desfazer' });
-/** Um toque com o dedo; o do teclado vem sem contagem (`detail` 0). O foco está no botão na hora do toque. */
-function tocar(botao: HTMLElement, detail = 1) { botao.focus(); fireEvent.click(botao, { detail }); }
+/** Um toque com o dedo, na altura `y` da tela; o do teclado vem sem contagem (`detail` 0). O foco está no botão na hora do toque. */
+function tocar(botao: HTMLElement, detail = 1, y = 100) { botao.focus(); fireEvent.click(botao, { detail, clientX: detail && 340, clientY: detail && y }); }
+const LINHA = 62; // altura de uma linha: a distância entre dois ✓ vizinhos
 const gravou = () => banco.gravou.map((g) => g.slice(0, 2).join(' '));
 
 beforeEach(() => {
   vi.useFakeTimers();
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
   HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
-  Object.assign(banco, { situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
+  Object.assign(banco, { situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], recebeu: [], fechados: new Set(), pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
   // Dentro do grupo, os itens ficam em ordem alfabética.
   banco.itens = [
     linhaDe('Picolé', 'Limão', 8, 5), linhaDe('Picolé', 'Chocolate', 6, 2), linhaDe('Picolé', 'Morango', 2, 0, 'caixa B'), linhaDe('Picolé', 'Coco', 1250),
@@ -271,6 +276,118 @@ test('o segundo toque que cai em um título não recolhe o grupo; pelo teclado, 
   expect(tipo.getAttribute('aria-expanded')).toBe('false');
 });
 
+test('dois ✓ rápidos em itens distantes dão as duas baixas', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  passar();
+  tocar(baixar('Flocos'), 1, 500);
+  expect(gravou()).toEqual(['baixa Chocolate', 'baixa Flocos']);
+});
+
+test('dois ✓ rápidos em linhas vizinhas dão as duas baixas, antes ou depois de a primeira sair da tela', () => {
+  abrir();
+  tocar(baixar('Limão'), 1, 100 + LINHA);
+  tocar(baixar('Morango'), 1, 100 + 2 * LINHA);
+  passar();
+  tocar(baixar('Coco'), 1, 100 + 14); // a de cima não saiu do lugar; o dedo caiu fora do centro
+  expect(gravou()).toEqual(['baixa Limão', 'baixa Morango', 'baixa Coco']);
+});
+
+test('baixa em parte não segura o [+] de outro item', () => {
+  abrir();
+  tocar(falta('Chocolate'));
+  fireEvent.change(screen.getByRole('textbox', { name: /Quanto/ }), { target: { value: '3' } });
+  tocar(screen.getByRole('button', { name: 'Dar baixa de 3' }), 1, 700);
+  passar();
+  tocar(mais('Coco'), 1, 162);
+  expect(numero('Coco')).toBe('1.251');
+});
+
+test('o segundo toque em "Dar baixa" não cai no item que estava atrás da folha', () => {
+  abrir();
+  tocar(falta('Chocolate'));
+  fireEvent.change(screen.getByRole('textbox', { name: /Quanto/ }), { target: { value: '3' } });
+  tocar(screen.getByRole('button', { name: 'Dar baixa de 3' }), 1, 700);
+  tocar(baixar('Flocos'), 1, 705);
+  expect(gravou()).toEqual(['baixa Chocolate']);
+});
+
+test('o segundo toque em "Salvar", quando a edição conclui o item, não cai no que estava atrás da folha', () => {
+  abrir();
+  tocar(falta('Limão'));
+  tocar(screen.getByRole('button', { name: 'Editar item' }));
+  fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '5' } });
+  tocar(screen.getByRole('button', { name: 'Salvar' }), 1, 700);
+  tocar(baixar('Flocos'), 1, 700);
+  expect(gravou()).toEqual(['edicao Limão']);
+});
+
+test('concluir, desfazer e concluir de novo no mesmo ponto: a volta do item não segura o toque', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  passar();
+  tocar(desfazer(), 1, 700);
+  passar();
+  tocar(baixar('Chocolate'));
+  expect(gravou()).toEqual(['baixa Chocolate', 'estorno Chocolate', 'baixa Chocolate']);
+});
+
+test('a espera conta de quando a linha sai do lugar, mesmo que a tela demore', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  act(() => { vi.setSystemTime(Date.now() + 2000); });
+  passar();
+  tocar(baixar('Coco'));
+  expect(gravou()).toEqual(['baixa Chocolate']);
+});
+
+test('[−] que conclui pelo relógio: só o toque onde foi o último nele é ignorado', () => {
+  abrir();
+  for (let i = 0; i < 3; i++) tocar(menos('Limão'), 1, 300);
+  tocar(mais('Flocos'), 1, 500); // o último toque na tela foi em outro item
+  passar(800);
+  passar();
+  expect(linha('Limão').queryByRole('group')).toBeNull();
+  banco.gravou = [];
+  tocar(baixar('Morango'), 1, 305);
+  expect(banco.gravou).toEqual([]);
+  tocar(baixar('Creme'), 1, 500);
+  expect(gravou()).toEqual(['baixa Creme']);
+});
+
+test('dois toques em Recuperar não recuperam o item de baixo', () => {
+  for (const nome of ['Coco', 'Morango']) mudarItem(nome, () => ({ excluidoEm: hora('2026-12-22T12:00:00Z') }));
+  abrir();
+  fireEvent.click(grupo(/^Excluídos/));
+  tocar(screen.getByRole('button', { name: 'Recuperar Coco' }));
+  passar();
+  tocar(screen.getByRole('button', { name: 'Recuperar Morango' }));
+  expect(gravou()).toEqual(['recuperacao Coco']);
+});
+
+test('baixa e estorno que chegam no mesmo desenho: o ✓ volta a valer', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  act(() => {
+    vi.clearAllTimers();
+    mudarItem('Chocolate', (i) => ({ ultimo: { ...i.ultimo, id: 'estorno_r', tipo: 'estorno' } }));
+    publicar();
+  });
+  expect(baixar('Chocolate').getAttribute('aria-disabled')).toBe('false');
+});
+
+test('com o [+] gravado junto, o ✓ só volta a valer quando a baixa aparece, não quando o pedido aparece', () => {
+  abrir();
+  tocar(mais('Chocolate'));
+  tocar(baixar('Chocolate'));
+  act(() => {
+    vi.clearAllTimers();
+    mudarItem('Chocolate', (i) => ({ pedida: 7000, ultimo: { ...i.ultimo, id: `r${registros - 1}`, tipo: 'edicao' } }));
+    publicar();
+  });
+  expect(baixar('Chocolate').getAttribute('aria-disabled')).toBe('true');
+});
+
 test('dois toques em Restaurar não restauram o item de baixo', () => {
   abrir();
   fireEvent.click(grupo(/^Concluídos/));
@@ -309,6 +426,134 @@ test('outra pessoa restaura o item: o aviso com Desfazer sai da tela', () => {
   passar();
   act(() => { mudarItem('Chocolate', (i) => ({ baixada: 0, ultimo: { ...i.ultimo, id: 'z', tipo: 'restauracao' } })); publicar(); });
   expect(aviso()).toBe('');
+});
+
+test('restaurado por outra pessoa e baixado de novo por uma terceira: o aviso antigo não volta', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  passar();
+  act(() => { mudarItem('Chocolate', (i) => ({ baixada: 0, ultimo: { ...i.ultimo, id: 'z', tipo: 'restauracao' } })); publicar(); });
+  act(() => { mudarItem('Chocolate', (i) => ({ baixada: 6000, ultimo: { ...i.ultimo, id: 'c', tipo: 'baixa', uid: 'C' } })); publicar(); });
+  expect(aviso()).toBe('');
+});
+
+test('baixa logo depois de restaurar: o aviso dela fica', () => {
+  mudarItem('Chocolate', (i) => ({ baixada: 0, ultimo: { ...i.ultimo, id: 'z', tipo: 'restauracao' } }));
+  abrir();
+  tocar(mais('Chocolate'));
+  tocar(baixar('Chocolate'));
+  passar();
+  expect(aviso()).toContain('Chocolate concluído');
+});
+
+test('Desfazer parte do item como está agora, não de como era no aviso', () => {
+  abrir();
+  for (let i = 0; i < 3; i++) tocar(menos('Limão'));
+  passar(800);
+  passar();
+  act(() => { mudarItem('Limão', () => ({ pedida: 4000 })); publicar(); });
+  tocar(desfazer());
+  expect(banco.recebeu.at(-1)).toMatchObject({ id: 'Limão', pedida: 4000 });
+});
+
+test('desfazer a baixa pelo histórico tira o aviso dela', () => {
+  abrir();
+  tocar(baixar('Morango'));
+  passar();
+  banco.historico = { registros: [historico({ id: `r${registros}`, uid: 'A', quantidade: 2000 })] };
+  fireEvent.click(grupo(/^Concluídos/));
+  fireEvent.click(linha('Morango').getByRole('button', { name: /Ver histórico$/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Desfazer: / }));
+  passar();
+  expect(gravou()).toEqual(['baixa Morango', 'estorno Morango']);
+  expect(aviso()).toBe('');
+});
+
+test('restaurar o item que [−] concluiu tira o aviso, que somaria de novo ao pedido', () => {
+  abrir();
+  for (let i = 0; i < 3; i++) tocar(menos('Limão'));
+  passar(800);
+  passar();
+  fireEvent.click(grupo(/^Concluídos/));
+  tocar(screen.getByRole('button', { name: 'Restaurar Limão' }), 0);
+  passar();
+  expect(gravou()).toEqual(['edicao Limão', 'restauracao Limão']);
+  expect(aviso()).toBe('');
+});
+
+test('fechar a página grava na hora', () => {
+  abrir();
+  tocar(mais('Morango'));
+  act(() => { window.dispatchEvent(new Event('pagehide')); });
+  expect(banco.gravou).toEqual([['edicao', 'Morango', 1000]]);
+  passar();
+  expect(vi.getTimerCount()).toBe(0); // o relógio dos 800 ms não fica para trás
+});
+
+test('gravar outra vez antes de a tela mostrar a primeira parte do pedido já gravado', () => {
+  abrir();
+  const esconder = () => act(() => { window.dispatchEvent(new Event('pagehide')); });
+  tocar(mais('Morango'));
+  esconder();
+  tocar(mais('Morango'));
+  esconder();
+  expect((banco.recebeu as Item[]).map((i) => i.pedida)).toEqual([2000, 3000]);
+});
+
+test('abrir a folha de baixa, o histórico ou o editor grava antes o que foi tocado em [−] e [+]', () => {
+  abrir();
+  tocar(mais('Morango'));
+  tocar(falta('Morango'));
+  expect(banco.gravou).toEqual([['edicao', 'Morango', 1000]]);
+  cleanup();
+  banco.gravou = [];
+  abrir();
+  tocar(mais('Creme'));
+  fireEvent.click(linha('Creme').getByRole('button', { name: /Ver histórico$/ }));
+  expect(banco.gravou).toEqual([['edicao', 'Creme', 1000]]);
+  cleanup();
+  banco.gravou = [];
+  abrir();
+  tocar(mais('Coco'));
+  act(() => { mudarItem('Coco', (i) => ({ baixada: i.pedida })); publicar(); }); // outra pessoa concluiu
+  fireEvent.click(grupo(/^Concluídos/));
+  fireEvent.click(linha('Coco').getByRole('button', { name: /Editar$/ }));
+  expect(banco.gravou).toEqual([['edicao', 'Coco', 1000]]);
+});
+
+test('item que some por um instante com toques por gravar: grava quando ele volta', () => {
+  abrir();
+  tocar(mais('Morango'));
+  const guardados = banco.itens;
+  act(() => { banco.itens = []; publicar(); });
+  passar(900);
+  expect(banco.gravou).toEqual([]);
+  act(() => { banco.itens = guardados; publicar(); });
+  expect(numero('Morango')).toBe('3');
+  passar(800);
+  expect(banco.gravou).toEqual([['edicao', 'Morango', 1000]]);
+});
+
+test('item que some de vez: o app desiste dos toques e não grava neles mais tarde', () => {
+  abrir();
+  tocar(mais('Morango'));
+  const guardados = banco.itens;
+  act(() => { banco.itens = []; publicar(); });
+  for (let i = 0; i < 10; i++) passar(800);
+  act(() => { banco.itens = guardados; publicar(); });
+  passar(5000);
+  expect(numero('Morango')).toBe('2');
+  expect(banco.gravou).toEqual([]);
+});
+
+test('com Excluídos aberto, os toques por gravar em um item que outra pessoa excluiu se perdem', () => {
+  abrir();
+  fireEvent.click(grupo(/^Excluídos/));
+  tocar(mais('Morango'));
+  act(() => { mudarItem('Morango', () => ({ excluidoEm: hora('2026-12-22T12:00:00Z') })); publicar(); });
+  expect(linha('Morango').getByRole('button', { name: 'Recuperar Morango' })).toBeTruthy();
+  passar(5000);
+  expect(banco.gravou).toEqual([]);
 });
 
 test('[+] e [−] que se anulam não gravam nada', () => {
@@ -447,6 +692,17 @@ test('fechar com mudança pergunta antes; sem mudança, só fecha', () => {
   fireEvent.click(botao('Descartar'));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(banco.gravou).toEqual([]);
+});
+
+test('a pergunta antes de descartar não puxa o foco de volta quando a lista muda', () => {
+  abrir();
+  abrirEditor('Chocolate');
+  escrever('Quantidade', '7');
+  fireEvent.click(botao('Fechar'));
+  expect(document.activeElement).toBe(botao('Continuar editando'));
+  botao('Descartar').focus();
+  act(() => { mudarItem('Coco', () => ({ pedida: 9000 })); publicar(); });
+  expect(document.activeElement).toBe(botao('Descartar'));
 });
 
 test('a lista some por uma falha e volta: o que a pessoa digitou continua lá', () => {
@@ -602,6 +858,38 @@ test('carregando, falha e falta de acesso são avisos diferentes de "sem itens"'
     expect(screen.queryByText(/ainda não tem itens/)).toBeNull();
     cleanup();
   }
+});
+
+test('enquanto os nomes não chegam, nada é desenhado sem nome; o "carregando" só dos concluídos não esconde os abertos', () => {
+  banco.extra = { esperandoNomes: true, faltando: new Set(['l2']) };
+  abrir();
+  expect(screen.getByText('Carregando os itens…')).toBeTruthy();
+  expect(screen.queryByRole('listitem')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Picolé|Sem|Concluídos|Excluídos)/ })).toBeNull();
+  act(() => { banco.extra = { situacao: 'carregando' }; publicar(); });
+  expect(falta('Chocolate')).toBeTruthy();
+  expect(screen.queryByText('Carregando os itens…')).toBeNull();
+});
+
+test('"Tudo concluído." espera o servidor; sem internet, vale o que está no aparelho', () => {
+  banco.itens = [linhaDe('Picolé', 'Uva', 1, 1)];
+  banco.extra = { situacao: 'copia' };
+  abrir();
+  expect(screen.queryByText('Tudo concluído.')).toBeNull();
+  expect(screen.getByText('Carregando os itens…')).toBeTruthy();
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  act(() => { window.dispatchEvent(new Event('offline')); });
+  expect(screen.getByText('Tudo concluído.')).toBeTruthy();
+});
+
+test('grupo fechado que fica vazio e volta continua fechado', () => {
+  abrir();
+  fireEvent.click(grupo(/^Sorvete/));
+  const guardados = banco.itens as Item[];
+  act(() => { banco.itens = guardados.filter((i) => i.valores.tipo !== 'Sorvete'); publicar(); });
+  expect(screen.queryByRole('button', { name: /^Sorvete/ })).toBeNull();
+  act(() => { banco.itens = guardados; publicar(); });
+  expect(grupo(/^Sorvete/).getAttribute('aria-expanded')).toBe('false');
 });
 
 test('lista que some: "Carregando" até o servidor confirmar, e só então "não tem mais acesso"; nenhum item fica na tela', () => {

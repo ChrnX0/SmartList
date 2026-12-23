@@ -202,10 +202,10 @@ test('lista puxada: busca todos os itens dela, também os excluídos, que ainda 
   const { result } = renderHook(() => useItens(ref()));
   responder(busca(ABERTOS), [item({ id: 'a' })]);
   responder(busca(CONCLUIDOS), []);
-  expect(result.current).toMatchObject({ situacao: 'carregando', faltando: new Set(['l2']) }); // espera os nomes
+  expect(result.current).toMatchObject({ esperandoNomes: true, situacao: 'pronta', faltando: new Set(['l2']) });
   responder(l2(), [item({ id: 'p1' }), item({ id: 'p2', excluidoEm: hora('2026-12-22T12:00:00Z') })]);
   expect([...result.current.refs.get('l2')!.keys()]).toEqual(['p1', 'p2']);
-  expect(result.current).toMatchObject({ situacao: 'pronta', faltando: new Set(), semAcesso: new Set() });
+  expect(result.current).toMatchObject({ esperandoNomes: false, situacao: 'pronta', faltando: new Set(), semAcesso: new Set() });
 });
 
 test('se os nomes demoram, os itens aparecem sem eles', () => {
@@ -214,7 +214,51 @@ test('se os nomes demoram, os itens aparecem sem eles', () => {
   responder(busca(ABERTOS), [item({ id: 'a' })]);
   responder(busca(CONCLUIDOS), []);
   passar(2000);
-  expect(result.current).toMatchObject({ situacao: 'pronta', faltando: new Set(['l2']), abertos: [{ id: 'a' }] });
+  expect(result.current).toMatchObject({ esperandoNomes: false, faltando: new Set(['l2']), abertos: [{ id: 'a' }] });
+});
+
+test('a espera pelos nomes conta a partir da chegada dos itens, não da abertura da tela', () => {
+  puxando();
+  const { result } = renderHook(() => useItens(ref()));
+  passar(3000);
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  expect(result.current.esperandoNomes).toBe(true);
+  passar(2000);
+  expect(result.current.esperandoNomes).toBe(false);
+});
+
+test('sem internet, a espera pelos nomes é curta', () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  puxando();
+  const { result } = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })], true);
+  expect(result.current.esperandoNomes).toBe(true);
+  passar(500);
+  expect(result.current.esperandoNomes).toBe(false);
+});
+
+test('lista puxada suspensa ou negada não prende a tela', () => {
+  puxando({ referencias: [] });
+  const { result, rerender } = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  expect(result.current).toMatchObject({ esperandoNomes: false, semAcesso: new Set(['l2']) });
+  entrar('bia');
+  puxando();
+  rerender();
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  expect(result.current.esperandoNomes).toBe(true);
+  act(() => { l2().falhou(recusa); vi.advanceTimersByTime(1); });
+  expect(result.current).toMatchObject({ esperandoNomes: false, semAcesso: new Set(['l2']) });
+});
+
+test('depois que os itens apareceram, outra lista por chegar não os esconde', () => {
+  falso.listas = [lista()];
+  const { result, rerender } = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  expect(result.current.esperandoNomes).toBe(false);
+  puxando();
+  rerender();
+  expect(result.current).toMatchObject({ esperandoNomes: false, faltando: new Set(['l2']) });
 });
 
 test('sem acesso ou suspensa: não pede os itens da outra lista, e diz qual é', () => {

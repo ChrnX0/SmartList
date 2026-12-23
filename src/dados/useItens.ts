@@ -14,8 +14,9 @@ import { useBuscas, type Busca, type Resposta, type SituacaoBusca } from './useB
 export type { SituacaoBusca } from './useBuscas';
 
 const PAGINA = 50;
-/** Quanto a tela espera pelos nomes que vêm de outra lista antes de mostrar os itens sem eles. */
+/** Quanto a tela espera, depois que os itens chegam, pelos nomes que vêm de outra lista. Sem internet, só a cópia do aparelho. */
 const ESPERA_NOMES = 2000;
+const ESPERA_NOMES_SEM_INTERNET = 500;
 
 export interface Itens {
   /** Com algo a baixar, sem ordem. */
@@ -34,6 +35,8 @@ export interface Itens {
   semAcesso: Set<string>;
   /** Listas puxadas que ainda não chegaram a este aparelho. */
   faltando: Set<string>;
+  /** Os itens chegaram, mas os nomes que vêm de outra lista ainda não: melhor não desenhar. Só ao abrir, e por pouco tempo. */
+  esperandoNomes: boolean;
   situacao: SituacaoBusca;
   situacaoExcluidos: SituacaoBusca;
 }
@@ -127,16 +130,20 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
   const semAcesso = new Set(puxadas.filter(negou));
   const faltando = new Set(puxadas.filter((id) => !negou(id) && daBusca(respostas, `ref:${id}`).situacao === 'carregando'));
 
-  const [cansou, setCansou] = useState('');
+  // De quem são os itens que já podem aparecer. Uma vez na tela, não saem mais por falta de nome.
+  const [mostrado, setMostrado] = useState('');
+  const chegaram = abertosLidos.situacao !== 'carregando' || concluidosLidos.situacao !== 'carregando';
+  const esperandoNomes = chegaram && mostrado !== dono && faltando.size > 0;
+  if (chegaram && !esperandoNomes && mostrado !== dono) setMostrado(dono);
   useEffect(() => {
-    const relogio = setTimeout(() => setCansou(dono), ESPERA_NOMES);
+    if (!esperandoNomes) return;
+    const relogio = setTimeout(() => setMostrado(dono), navigator.onLine ? ESPERA_NOMES : ESPERA_NOMES_SEM_INTERNET);
     return () => clearTimeout(relogio);
-  }, [dono]);
-  const esperarNomes = faltando.size > 0 && navigator.onLine && cansou !== dono;
+  }, [dono, esperandoNomes]);
 
   return {
-    ...separados, buscarMais, excluidos: excluidosLidos.docs, refs, listasRef, semAcesso, faltando,
-    situacao: pior(abertosLidos.situacao, concluidosLidos.situacao, esperarNomes ? 'carregando' : 'pronta'),
+    ...separados, buscarMais, excluidos: excluidosLidos.docs, refs, listasRef, semAcesso, faltando, esperandoNomes,
+    situacao: pior(abertosLidos.situacao, concluidosLidos.situacao),
     situacaoExcluidos: excluidosLidos.situacao,
   };
 }

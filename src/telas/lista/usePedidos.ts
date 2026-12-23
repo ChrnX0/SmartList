@@ -6,12 +6,15 @@ import type { Item } from '../../dominio/tipos';
 
 /** Tempo depois do último toque em [−] ou [+] para gravar: vários toques viram uma mudança só no histórico. */
 const ESPERA = 800;
+/** Quantas vezes esperar de novo por um item que saiu da tela, como na troca de papel. Depois disso, os toques se perdem. */
+const ESPERAS = 5;
 
 interface Ajuste {
   soma: number; // tocado e ainda não gravado
   /** Gravado, mas a tela ainda não recebeu: vale enquanto `ultimo.id` do item for este. */
   enviado: { soma: number; antes: string } | null;
   relogio: ReturnType<typeof setTimeout> | undefined;
+  esperas: number; // seguidas, com o item fora da tela
 }
 
 /** O pedido depois da soma, sem passar dos limites. Os botões param em 1; quem já está abaixo disso fica como está. */
@@ -41,22 +44,25 @@ export function usePedidos(ref: Ref, achar: (id: string) => Item | undefined, ao
     return novo;
   }
 
-  /** Grava já o que estiver esperando neste item. Devolve o item como ficou. */
+  /** Grava já o que estiver esperando neste item. Devolve o item como ficou, ou nada se ele não está na lista. */
   function gravar(id: string, avisar = true): Item | undefined {
     const i = achar(id);
     const a = ajustes.current.get(id);
-    if (!a || !i) {
-      clearTimeout(a?.relogio);
-      ajustes.current.delete(id); // excluído enquanto isso: não há o que mudar
-      return i;
+    clearTimeout(a?.relogio);
+    if (!i || i.excluidoEm) {
+      if (a && !i && a.soma !== 0 && a.esperas++ < ESPERAS) a.relogio = setTimeout(() => ultima.current(id), ESPERA);
+      else ajustes.current.delete(id); // excluído enquanto isso: não há o que mudar
+      return undefined;
     }
-    clearTimeout(a.relogio);
+    if (!a) return i;
+    a.esperas = 0;
     const base = a.enviado?.antes === i.ultimo.id ? { ...i, pedida: somar(i.pedida, a.enviado.soma) } : i;
-    const depois = { ...base, pedida: somar(base.pedida, a.soma) };
+    let depois = { ...base, pedida: somar(base.pedida, a.soma) };
     const soma = depois.pedida - base.pedida;
     a.soma = 0;
     if (soma !== 0) {
-      somarPedido(ref, base, soma);
+      const registro = somarPedido(ref, base, soma)!;
+      depois = { ...depois, ultimo: { ...i.ultimo, id: registro } };
       a.enviado = { soma: depois.pedida - i.pedida, antes: i.ultimo.id };
       if (avisar && situacao(depois).concluido && !situacao(base).concluido) aoConcluir(base, soma);
     }
@@ -66,8 +72,8 @@ export function usePedidos(ref: Ref, achar: (id: string) => Item | undefined, ao
 
   function tocar(id: string, passo: 1 | -1) {
     const i = achar(id);
-    if (!i) return;
-    const a = ajustes.current.get(id) ?? { soma: 0, enviado: null, relogio: undefined };
+    if (!i || i.excluidoEm) return;
+    const a = ajustes.current.get(id) ?? { soma: 0, enviado: null, relogio: undefined, esperas: 0 };
     ajustes.current.set(id, a);
     const base = somar(i.pedida, a.enviado?.antes === i.ultimo.id ? a.enviado.soma : 0);
     a.soma = somar(somar(base, a.soma), passo * 1000) - base; // toque além do limite não se acumula
@@ -93,6 +99,8 @@ export function usePedidos(ref: Ref, achar: (id: string) => Item | undefined, ao
       document.removeEventListener('visibilitychange', aoEsconder);
       window.removeEventListener('pagehide', aoFecharPagina);
       todos(false);
+      ajustes.current.forEach((a) => clearTimeout(a.relogio));
+      ajustes.current.clear();
     };
   }, []);
 
