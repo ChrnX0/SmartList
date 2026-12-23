@@ -137,6 +137,11 @@ export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'
 - **Aviso de recusa, caso raro:** se o app fecha antes da resposta, ao abrir ele procura no banco a versão que gravou. Se a gravação foi recusada, mas havia lá uma versão velha igual, ele entende que deu certo e não avisa. O contrário também pode acontecer: a gravação foi aceita, outra pessoa mudou o mesmo campo depois e o servidor apagou a versão que perdeu; o app avisa que ela pode não ter sido aceita.
 - `temQuantidade` é calculado dos campos na leitura. Continua gravado porque as regras exigem; nada no servidor depende dele.
 
+**De quem depende um campo que puxa de outra lista (referência):**
+- De quem assinou (`estruturaPor`) e, na falta dessa pessoa, de quem criou a lista (`criadoPor`). Vale enquanto **uma das duas** lê a origem, por papel direto, pelo espaço ou por organizar. Leitura que vem só de outra referência não conta.
+- O que o servidor viu alguém pôr enquanto organizava vale sempre.
+- Cópia feita por quem organiza depende das mesmas pessoas que a original. Cópia feita por outra pessoa depende só dela.
+
 ## Arquivos
 
 ```text
@@ -540,7 +545,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 
 **Decisões da Tarefa 12:**
 - **Quem recebe** é calculado na hora do envio, com a lista, o espaço e os membros atuais; `leitores` pode estar atrasado. Cada pessoa recebe a sua mensagem, com o uid dela em `para`, por `sendEach` em lotes de 500. **Divergência:** não é `sendEachForMulticast`, que manda o mesmo texto para todos.
-- **Nome que vem de outra lista** só vai para quem a lê pelos papéis de agora, ou por uma ligação já conferida que ainda vale agora (quem a fez ainda lê a outra lista, organiza ou saiu da empresa). `leitores` e `leitoresRef` da outra lista não são usados: podem estar atrasados. Os demais recebem "um item". Ligação suspensa também vira "um item".
+- **Nome que vem de outra lista** só vai para quem a lê pelos papéis de agora, ou por uma ligação já conferida que ainda vale agora (quem a fez ainda lê a outra lista, organiza ou saiu da empresa; ou quem criou o pedido a lê). `leitores` e `leitoresRef` da outra lista não são usados: podem estar atrasados. Os demais recebem "um item". Ligação suspensa também vira "um item".
 - **Registro com mais de 10 minutos não avisa:** o gatilho normalmente roda em segundos, e uma baixa feita sem internet conta a partir de quando chega ao servidor. O Google guarda o aviso por até 4 horas para um celular desligado: cobre uma parte do turno, e depois disso a lista já mudou.
 - **Com o app na tela, nenhum aviso:** a lista já se atualiza sozinha.
 - **Avisos juntos** trocam o texto em silêncio; só o primeiro toca. O mesmo registro não conta duas vezes.
@@ -619,7 +624,7 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 
 **Antes do uso real, em tarefa própria, logo depois da 13:**
 - [x] **(a) `pendentes.ts` em IndexedDB.** Feito. O registro de cada envio agora fica em dois lugares: no `localStorage`, que responde na hora e avisa as outras abas, e num IndexedDB próprio (`smartlist-pendentes`), que chega ao disco na hora. Ao abrir, o app compara os dois antes de contar. Decisões e limites logo abaixo.
-- [ ] **(b) Posse da referência em `acessos.ts`.** Quando quem assinou a referência perde a leitura da origem, a posse volta a quem criou a lista, **só se essa pessoa lê a origem agora**, conferido na mesma transação.
+- [x] **(b) Posse da referência em `acessos.ts`.** Feito. Quando quem assinou a referência perde a leitura da origem, ela passa a valer por quem criou a lista, **só se essa pessoa lê a origem agora**, conferido na mesma transação. Decisões e limites depois dos do item (a).
 
 **Decisões do item (a):**
 - **Banco próprio, e não o `smartlist`:** mudar a versão daquele poderia travar outra aba, a saída ou o service worker.
@@ -635,6 +640,19 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 - Se o IndexedDB travar durante a saída, os registros da pessoa podem ficar no aparelho. Só ela os vê, quando entrar de novo.
 - `cancelamentos.ts` guarda o resultado de um convite cancelado só no `localStorage` e tem o mesmo defeito: numa queda logo depois do toque, a pessoa deixa de saber que o convidado já tinha entrado (3 de 3 vezes; fechando direito, nenhuma de 3). O cancelamento em si é contado e, se recusado, avisado. A solução não é a mesma: a chave é o convite, que pode ser cancelado de novo, e a marca de apagado impediria a segunda vez.
 
+**Decisões do item (b):**
+- **A posse não é trocada no banco: a conta olha as duas pessoas.** Trocar faria o resultado depender de qual aviso chegou primeiro. Assim, se quem assinou volta a ler, a referência também volta.
+- **Não reabre a assinatura emprestada.** Quem criou só sustenta uma referência que ele mesmo poderia ter feito. Se ele aponta para o que não lê, o campo é apagado, mesmo que outra pessoa que já não organiza edite depois. Se ele tem um convite a aplicar, o convite decide. `criadoPor` é conferido pelas regras ao criar e não muda depois.
+- **Origem trocada por quem perdeu o cargo antes de o servidor olhar:** vale só se quem criou a lista lê a origem nova. Se lê, ele mesmo poderia ter feito a troca. Se não lê, o campo é apagado.
+- **Campo já conferido, em que ninguém mais lê a origem:** fica suspenso, em vez de ser apagado como antes. Não dá leitura a ninguém, e o resultado não muda se os dois perdem o acesso ao mesmo tempo.
+- **A cópia não usa a posse da original quando quem copiou não organiza:** `duplicadaDe` vem do aparelho, e bastaria saber o endereço do pedido de outra pessoa para ler a origem dela.
+- **O aviso no celular usa a mesma conta** (`referenciaVale`) para mostrar o nome do item.
+
+**Limites que sobram do item (b):**
+- Se quem criou a lista também sai da empresa, a referência que valia por ele para. Outra pessoa que organiza precisa criar o campo de novo.
+- Quem assinou e saiu da empresa enquanto ainda lia a origem não derruba o que valia, como antes. Nesse caso a referência não depende de quem criou a lista.
+- Já existia antes: com o campo removido, ou apontando para outra lista, o servidor não acompanha quem perde a origem. Se a pessoa perde o acesso, sai da empresa e só depois alguém que organiza recupera o campo, ele volta a valer.
+
 **Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
 
 **Avaliadas na Tarefa 13, com prova, sem mudar o código naquela tarefa:**
@@ -642,7 +660,7 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 | Onde | O defeito existe? | Consequência | Recomendação |
 |---|---|---|---|
 | `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigido:** item (a), acima |
-| `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigir antes do uso real:** item (b), acima |
+| `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigido:** item (b), acima |
 | `sessao.ts`, marca `saindo` | Só se a saída falhar no meio e a marca ficar | A pessoa entra e, ao reabrir, é levada de volta à tela de entrar, uma vez | Corrigir junto da próxima mudança em `sessao.ts` |
 | `sessao.ts`, cópia sem dono | Só forçando: não achei caminho no app que separe a cópia do dono | Dados da pessoa anterior ficam no aparelho; não aparecem na tela | Deixar para a revisão final |
 | `conclusao.ts` | Sim, raro: relógio do celular atrasado, ou desfazer e baixar antes de o servidor olhar | Só a data de conclusão sai errada, e ela ainda não aparece na tela | Deixar |
