@@ -433,6 +433,19 @@ test('recusa durante a espera não esconde a lista puxada, que tem acesso própr
   expect(result.current.situacao).toBe('pronta');
 });
 
+test('recusa da lista puxada durante a espera não esconde a lista que a pessoa ainda pode ver', () => {
+  puxando();
+  const tela = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  responder(l2(), [item({ id: 'p1' })]);
+  tela.unmount();
+  act(() => { l2().falhou(recusa); });
+  const { result } = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })], true);
+  expect(ids(result.current.abertos)).toEqual(['a']);
+  responder(l2(), []); // o servidor volta a aceitar: a marca sai, para não valer nos outros testes
+});
+
 test('lista recusada antes de sair não fica em espera', () => {
   const { unmount } = renderHook(() => useItens(ref('l7')));
   act(() => { busca(ABERTOS, 'l7').falhou(recusa); });
