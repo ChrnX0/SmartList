@@ -5,6 +5,10 @@ import type { Campo, Lista, NivelGrupo } from './tipos';
 export type Estrutura = Pick<Lista, 'campos' | 'agrupamento' | 'unidades' | 'temQuantidade'>;
 
 const UMA_QUANTIDADE = 'A lista já tem um campo de quantidade';
+/** O mesmo limite das regras do banco. Os removidos contam: continuam guardados na lista. */
+const MAXIMO_CAMPOS = 100;
+export const LISTA_CHEIA = `Esta lista já chegou a ${MAXIMO_CAMPOS} campos, contando os removidos. Traga de volta um campo removido ou crie outra lista.`;
+export const cabeOutroCampo = (e: Pick<Lista, 'campos'>): boolean => e.campos.length < MAXIMO_CAMPOS;
 const NAO_VOLTA = 'Este campo não pode voltar. Crie um campo novo para puxar da outra lista.';
 
 export const ativos = (campos: Campo[]): Campo[] => campos.filter((c) => !c.removido);
@@ -25,6 +29,7 @@ export const referenciasDe = (campos: Campo[]): string[] =>
 /** Lança `RangeError`, com o texto que a pessoa lê, se `depois` não puder ficar no lugar de `antes`. */
 export function conferirEstrutura(antes: Campo[], depois: Campo[]): void {
   if (depois.filter(ehQuantidade).length > 1) throw new RangeError(UMA_QUANTIDADE);
+  if (depois.length > MAXIMO_CAMPOS && depois.length > antes.length) throw new RangeError(LISTA_CHEIA);
   const existentes = new Map(antes.map((c) => [c.id, c]));
   for (const campo of depois) {
     if (!campo.nome.trim()) throw new RangeError('Todo campo precisa de um nome');

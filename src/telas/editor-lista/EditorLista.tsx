@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, typ
 import type { EmpresaAtual } from '../../dados/empresa';
 import { NOME_MAXIMO, salvarEstrutura, useListas, type ListasRef } from '../../dados/listas';
 import {
-  ativos, conferirEstrutura, igual, incluirCampo, juntarEstrutura, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel, podePuxarProdutos, puxarProdutos,
-  referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura,
+  ativos, cabeOutroCampo, conferirEstrutura, igual, incluirCampo, juntarEstrutura, LISTA_CHEIA, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel,
+  podePuxarProdutos, puxarProdutos, referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura,
 } from '../../dominio/estrutura';
 import type { Campo as CampoLista, Lista, NivelGrupo, TipoCampo } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
@@ -195,7 +195,7 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
     setAberta(null);
   }
 
-  /** O botão tocado some da tela com a linha dele: o foco vai para o título da tela. */
+  /** Quando o botão tocado some da tela, sozinho ou com a linha dele: o foco vai para o título da tela. */
   const focarTitulo = () => requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById('titulo')?.focus(); });
 
   function devolver(c: CampoLista) {
@@ -249,8 +249,10 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
                 </li>
               ))}
             </ul>
-            <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'novo' })}><span>Novo campo</span></button>
-            {podePuxarProdutos(e) && (
+            {cabeOutroCampo(e)
+              ? <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'novo' })}><span>Novo campo</span></button>
+              : <div className={linhas.linha}><span>{LISTA_CHEIA}</span></div>}
+            {cabeOutroCampo(e) && podePuxarProdutos(e) && (
               <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'puxar' })}><span>Puxar produtos de outra lista</span></button>
             )}
           </>
@@ -325,7 +327,7 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
         )}
       </Folha>
       <Folha aberta={aberta?.qual === 'novo'} titulo="Novo campo" aoFechar={fechar}>
-        <NovoCampo e={e} origens={origens} aoIncluir={(c) => mudar(incluirCampo(e, c), `${c.nome} incluído no fim dos campos.`)} />
+        <NovoCampo e={e} origens={origens} aoIncluir={(c) => { mudar(incluirCampo(e, c), `${c.nome} incluído no fim dos campos.`); focarTitulo(); }} />
       </Folha>
       <Folha aberta={aberta?.qual === 'grupo'} titulo="Novo grupo" aoFechar={fechar}>
         <EscolherLinha vazio="Todos os campos que servem já são grupos." itens={niveisPossiveis(e, refs.listas).map(({ nivel, nome }) => ({

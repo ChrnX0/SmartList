@@ -49,6 +49,22 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
+// ---------- Limite de campos ----------
+
+test('com 100 campos a tela não oferece outro e diz o motivo; ao incluir o centésimo, o foco não se perde', async () => {
+  const campos = Array.from({ length: 99 }, (_, i) => ({ id: `c${i}`, nome: `Campo ${i}`, tipo: 'texto' as const, ordem: i, ...(i > 3 && { removido: true }) }));
+  banco.listas = [arrumarLista({ ...PEDIDO, campos }), PRODUTOS];
+  abrirEditor();
+  expect(screen.queryByText(/já chegou a 100 campos/)).toBeNull();
+  tocar('Novo campo');
+  escrever('Nome do campo', 'Último');
+  tocar('Incluir campo');
+  expect(screen.getByText(/já chegou a 100 campos, contando os removidos/)).toBeTruthy();
+  for (const nome of ['Novo campo', 'Puxar produtos de outra lista']) expect(screen.queryByRole('button', { name: nome })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe('titulo'));
+  expect(salvo().campos).toHaveLength(100);
+});
+
 // ---------- Folha aberta enquanto outra pessoa muda ----------
 
 test('folha do campo: "Pronto" leva só o que a pessoa mudou', () => {
