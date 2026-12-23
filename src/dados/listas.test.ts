@@ -295,10 +295,10 @@ test('grava em cima do que há agora, e só o campo que eu mudei', () => {
   expect(gravadas.map((g) => g.dados.campos)).toEqual([{ tira: [base.campos[0], novo] }, { poe: [novo] }]);
 });
 
-test('lista antiga: a primeira gravação dá ordem a todos, com a marca de que ninguém mudou os outros', () => {
+test('campo sem ordem no banco: a gravação leva só o que eu mudei', () => {
   const l = lista({ campos: [texto('a'), texto('b')] });
   salvarEstrutura(l, { ...l, campos: [texto('a'), texto('b', { nome: 'Novo' })] });
-  expect(gravadas.at(-1)!.dados.campos).toEqual({ poe: [em(1, texto('b', { nome: 'Novo' })), { ...em(0, texto('a')), auto: true }] });
+  expect(gravadas.at(-1)!.dados.campos).toEqual({ poe: [em(1, texto('b', { nome: 'Novo' }))] });
   expect(falso.enviadas).toMatchObject([{ porId: { campos: [{ id: 'b' }] } }]);
 });
 

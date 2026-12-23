@@ -120,23 +120,19 @@ export function juntarEstrutura(base: Estrutura, minha: Estrutura, atual: Estrut
 
 /**
  * A versão que vale de cada campo gravado. Duas gravações feitas sem uma saber da outra podem deixar o mesmo campo em
- * duas versões: vale a última, e a que só acertou a lista (`auto`) perde para qualquer outra.
+ * duas versões: vale a última. O servidor usa a mesma regra (servidor/src/conferir.ts) e apaga as que perderam.
  */
 export function versoesQueValem(campos: Campo[]): Campo[] {
   const ids = [...new Set(campos.map((c) => c.id))];
-  return ids.map((id) => {
-    const versoes = campos.filter((c) => c.id === id);
-    const { auto: _, ...vale } = versoes.findLast((c) => !c.auto) ?? versoes.at(-1)!;
-    return vale;
-  });
+  return ids.map((id) => campos.findLast((c) => c.id === id)!);
 }
 
 /**
  * Os campos como a tela usa: um de cada, em ordem, e no máximo um de quantidade (o segundo vai para os removidos, de
- * onde ainda pode voltar). Lista antiga não tem `ordem`: vale a posição.
+ * onde ainda pode voltar). Se faltar `ordem`, vale a posição.
  */
 export function arrumarCampos(campos: Campo[]): Campo[] {
-  const unicos = emOrdem(versoesQueValem(campos).map((c, i) => ({ ...c, ordem: c.ordem ?? campos.find((x) => x.id === c.id && x.ordem !== undefined)?.ordem ?? i })));
+  const unicos = emOrdem(versoesQueValem(campos).map((c, i) => ({ ...c, ordem: c.ordem ?? i })));
   const primeira = unicos.find(ehQuantidade);
   return unicos.map((c) => (ehQuantidade(c) && c !== primeira ? comRemovido(c, true) : c));
 }

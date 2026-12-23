@@ -5,9 +5,9 @@ import {
   type DocumentSnapshot, type FirestoreError, type QueryConstraint, type QuerySnapshot, type SnapshotMetadata, type Unsubscribe,
 } from 'firebase/firestore';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, versoesQueValem, type Estrutura } from '../dominio/estrutura';
+import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
 import { MODELOS } from '../dominio/modelos';
-import type { Campo, Espaco, Lista } from '../dominio/tipos';
+import type { Espaco, Lista } from '../dominio/tipos';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
 import { db } from './firebase';
 import { ler } from './itens';
@@ -282,7 +282,8 @@ export function criarLista(espacoId: string, nome: string, base: keyof typeof MO
  * pessoa mudou no meio do caminho fica. Lança `RangeError`, com o texto para a tela, se a mudança não puder ser feita.
  *
  * Grava só os campos que esta pessoa mudou, criou ou moveu. Se outra mudar um campo diferente, mesmo sem internet, valem
- * as duas mudanças; se for o mesmo campo, vale a versão inteira de quem chegou por último ao servidor.
+ * as duas mudanças. Quando uma não viu a mudança da outra, vale o que chegou por último ao servidor, inteiro, em três casos:
+ * o mesmo campo, até se uma delas só o moveu; as unidades; e os grupos.
  */
 export function salvarEstrutura(lista: Lista, e: Estrutura): void {
   const { e: empresa, uid } = exigirEmpresa();
@@ -309,13 +310,8 @@ export function salvarEstrutura(lista: Lista, e: Estrutura): void {
   }
 
   if (depois.temQuantidade !== cru.temQuantidade) mudou.temQuantidade = depois.temQuantidade;
-  // Os que ninguém mudou, mas que no banco estão sem `ordem` ou com a segunda quantidade. A marca `auto` faz esta versão
-  // perder para a mudança que outra pessoa tenha feito no campo sem este aparelho saber.
-  const gravadas = new Map(versoesQueValem(cru.campos).map((c) => [c.id, c]));
-  const acertos = antes.campos.filter((c) => !meus.some((m) => m.id === c.id) && !igual(c, gravadas.get(c.id)));
-  const entram: Campo[] = [...meus, ...acertos.map((c) => ({ ...c, auto: true as const }))];
   // Saem as versões conhecidas desses campos. A nova sai também: se já estava lá, volta no fim, e a última é a que vale.
-  const antigas = cru.campos.filter((c) => entram.some((x) => x.id === c.id));
+  const antigas = cru.campos.filter((c) => meus.some((x) => x.id === c.id));
   const saem = [...antigas, ...meus.filter((c) => estavam.has(c.id))];
   const [refAntes, refDepois] = [referenciasDe(antes.campos), referenciasDe(depois.campos)];
   const refSaem = refAntes.filter((id) => !refDepois.includes(id));
@@ -326,7 +322,7 @@ export function salvarEstrutura(lista: Lista, e: Estrutura): void {
     if (saem.length > 0) {
       lote.update(alvo, { campos: arrayRemove(...saem), estruturaPor: uid, ...(refSaem.length > 0 && { referencias: arrayRemove(...refSaem) }) });
     }
-    lote.update(alvo, { ...mudou, campos: arrayUnion(...entram), estruturaPor: uid, ...(refEntram.length > 0 && { referencias: arrayUnion(...refEntram) }) });
+    lote.update(alvo, { ...mudou, campos: arrayUnion(...meus), estruturaPor: uid, ...(refEntram.length > 0 && { referencias: arrayUnion(...refEntram) }) });
     return lote.commit();
   });
 }

@@ -88,17 +88,9 @@ test('arrumar: duas versões do mesmo campo viram uma, e a segunda quantidade va
   expect(arrumarCampos([quantidade('q1'), quantidade('q2')])).toEqual([{ ...quantidade('q1'), ordem: 0 }, { ...quantidade('q2'), ordem: 1, removido: true }]);
 });
 
-test('arrumar: a tela segue `ordem`, com empate por id; lista antiga, sem ordem, segue a posição', () => {
+test('arrumar: a tela segue `ordem`, com empate por id; sem ordem, segue a posição', () => {
   expect(ids({ campos: arrumarCampos([texto('c', { ordem: 1 }), texto('z', { ordem: 0.5 }), texto('b', { ordem: 1 }), texto('a', { ordem: 0 })]) })).toEqual(['a', 'z', 'b', 'c']);
   expect(arrumarCampos([texto('z'), texto('a')])).toEqual([texto('z', { ordem: 0 }), texto('a', { ordem: 1 })]);
-});
-
-test('arrumar: a versão que só ganhou ordem perde para a que alguém mudou, em qualquer posição', () => {
-  const dela = texto('a', { nome: 'Dela', ordem: 0 });
-  const auto = texto('a', { ordem: 0, auto: true });
-  for (const campos of [[dela, auto], [auto, dela]]) expect(arrumarCampos(campos)).toEqual([dela]);
-  expect(arrumarCampos([texto('a', { nome: 'Dela' }), texto('b', { ordem: 0 }), { ...auto, ordem: 3 }]).map((c) => [c.nome, c.ordem])).toEqual([['b', 0], ['Dela', 3]]);
-  expect(arrumarCampos([auto])).toEqual([texto('a', { ordem: 0 })]); // a marca não sai do banco
 });
 
 test('arrumar a lista: `temQuantidade` vem dos campos, e grupo de campo removido não vale', () => {

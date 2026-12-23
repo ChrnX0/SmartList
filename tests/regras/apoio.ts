@@ -36,7 +36,7 @@ export const espaco = (mais: DocumentData = {}) =>
   ({ nome: 'Fábrica', ordem: 1, papeis: {}, criadores: [], arquivado: false, ...mais });
 
 export const lista = (uid: string, mais: DocumentData = {}) => ({
-  nome: 'Pedido', espacoId: 's1', campos: [{ id: 'produto', nome: 'Produto', tipo: 'texto' }], agrupamento: [],
+  nome: 'Pedido', espacoId: 's1', campos: [{ id: 'produto', nome: 'Produto', tipo: 'texto', ordem: 0 }], agrupamento: [],
   temQuantidade: true, unidades: ['unidade'], papeis: { [uid]: 'editor' }, papeisEspaco: {}, leitores: [uid],
   leitoresRef: [], referencias: [], estruturaPor: uid, duplicadaDe: null, arquivada: false, concluidaEm: null,
   criadoPor: uid, criadoEm: serverTimestamp(), ...mais,

@@ -81,9 +81,9 @@ const renomear = (id: string, nome: string) => (e: Estrutura) => mudarCampos(e, 
 const nomes = (l: Lista) => l.campos.filter((c) => !c.removido).map((c) => c.nome);
 
 /** As duas partem da mesma versão de um "Pedido de loja". Olga grava por último. Devolve como a tela mostra. */
-async function asDuas(antiga: boolean, otto: (e: Estrutura) => Estrutura, olga: (e: Estrutura) => Estrutura): Promise<Lista> {
+async function asDuas(otto: (e: Estrutura) => Estrutura, olga: (e: Estrutura) => Estrutura): Promise<Lista> {
   const modelo = structuredClone(MODELOS.pedidoLoja) as Estrutura;
-  await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), { ...modelo, campos: antiga ? modelo.campos : arrumarCampos(modelo.campos) }));
+  await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), { ...modelo, campos: arrumarCampos(modelo.campos) }));
   const antes = arrumarLista(await lista('l1'));
   for (const [uid, mudar] of [['otto', otto], ['olga', olga]] as const) {
     entrar(uid);
@@ -93,37 +93,37 @@ async function asDuas(antiga: boolean, otto: (e: Estrutura) => Estrutura, olga: 
   return arrumarLista(await lista('l1'));
 }
 
-describe.each([['lista com ordem', false], ['lista antiga, sem ordem', true]] as const)('%s', (_nome, antiga) => {
+describe('cada uma mexe numa coisa', () => {
   test('opções e nome que o Otto pôs em outros campos ficam', async () => {
-    const l = await asDuas(antiga, (x) => renomear('produto', 'Sabor')(mudarCampos(x, (c) => (c.id === 'tipo' ? { ...c, opcoes: ['Picolé', 'Massa'] } : c))), renomear('quantidade', 'Qtd'));
+    const l = await asDuas((x) => renomear('produto', 'Sabor')(mudarCampos(x, (c) => (c.id === 'tipo' ? { ...c, opcoes: ['Picolé', 'Massa'] } : c))), renomear('quantidade', 'Qtd'));
     expect(nomes(l)).toEqual(['Sabor', 'Tipo', 'Subtipo', 'Qtd']);
     expect(l.campos[1]!.opcoes).toEqual(['Picolé', 'Massa']);
   });
 
   test('campo que o Otto criou entra no fim, e o título dos itens continua o mesmo', async () => {
-    const l = await asDuas(antiga, (x) => incluirCampo(x, texto('Observação')), renomear('quantidade', 'Qtd'));
+    const l = await asDuas((x) => incluirCampo(x, texto('Observação')), renomear('quantidade', 'Qtd'));
     expect(nomes(l)).toEqual(['Produto', 'Tipo', 'Subtipo', 'Qtd', 'Observação']);
     expect(tituloItem({ valores: { produto: 'Morango' } }, l, new Map(), new Map())).toBe('Morango');
   });
 
   test('os dois criam campos: ficam os dois, no fim', async () => {
-    expect(nomes(await asDuas(antiga, (x) => incluirCampo(x, texto('doOtto')), (x) => incluirCampo(x, texto('daOlga')))).sort()).toEqual(['Produto', 'Quantidade', 'Subtipo', 'Tipo', 'daOlga', 'doOtto']);
+    expect(nomes(await asDuas((x) => incluirCampo(x, texto('doOtto')), (x) => incluirCampo(x, texto('daOlga')))).sort()).toEqual(['Produto', 'Quantidade', 'Subtipo', 'Tipo', 'daOlga', 'doOtto']);
   });
 
   test('remoção feita pelo Otto não é desfeita por mudança em outro campo, e a quantidade não se contradiz', async () => {
-    const l = await asDuas(antiga, (x) => removerCampo(x, 'quantidade'), renomear('produto', 'Sabor'));
+    const l = await asDuas((x) => removerCampo(x, 'quantidade'), renomear('produto', 'Sabor'));
     expect(nomes(l)).toEqual(['Sabor', 'Tipo', 'Subtipo']);
     expect(l.temQuantidade).toBe(false);
     expect(l.campos).toHaveLength(4);
   });
 
   test('os dois movem campos diferentes: valem as duas mudanças', async () => {
-    const l = await asDuas(antiga, (x) => moverCampo(x, 'produto', 1), (x) => moverCampo(x, 'quantidade', -1));
+    const l = await asDuas((x) => moverCampo(x, 'produto', 1), (x) => moverCampo(x, 'quantidade', -1));
     expect(nomes(l)).toEqual(['Tipo', 'Produto', 'Quantidade', 'Subtipo']);
   });
 
   test('grupo que o Otto pôs fica quando a Olga só mexe em campos', async () => {
-    const l = await asDuas(antiga, (x) => ({ ...x, agrupamento: [{ campoId: 'subtipo' }] }), renomear('tipo', 'Linha'));
+    const l = await asDuas((x) => ({ ...x, agrupamento: [{ campoId: 'subtipo' }] }), renomear('tipo', 'Linha'));
     expect(l.agrupamento).toEqual([{ campoId: 'subtipo' }]);
   });
 });

@@ -18,10 +18,8 @@ export interface Campo {
   listaRef?: string;
   listaRefNome?: string; // o nome da outra lista quando foi escolhida, para explicar a quem não pode mais lê-la
   removido?: boolean;
-  /** O lugar na tela; pode ter vírgula. A posição no banco não diz nada. Só falta em lista antiga: ver `arrumarCampos`. */
+  /** O lugar na tela; pode ter vírgula. A posição no banco não diz nada; só serve se faltar `ordem`: ver `arrumarCampos`. */
   ordem?: number;
-  /** Só no banco: versão que o app gravou para acertar a lista, sem ninguém mudar o campo. Perde para qualquer outra. */
-  auto?: true;
 }
 export interface NivelGrupo { campoId: string; campoRefId?: string } // campoRefId: agrupar por campo da lista referenciada
 export type Valor = string | number | boolean | null; // referencia = itemId; pessoa = uid; data = "AAAA-MM-DD"

@@ -36,9 +36,9 @@ const camposDe = async (caminho: string) => arrumarCampos((await ler(caminho))!.
 const mudar = (caminho: string, dados: DocumentData) => semRegras((b) => updateDoc(doc(b, caminho), dados));
 
 const membro = (uid: string, nome: string, organizador = false) => ({ uid, nome, email: `${uid.toLowerCase()}@teste.com`, fotoUrl: '', organizador, avisos: {} });
-const TEXTO = { id: 'produto', nome: 'Produto', tipo: 'texto' };
-const PEDIDO = [TEXTO, { id: 'tipo', nome: 'Tipo', tipo: 'escolha', opcoes: [] }, { id: 'subtipo', nome: 'Subtipo', tipo: 'escolha', opcoes: [] },
-  { id: 'quantidade', nome: 'Quantidade', tipo: 'quantidade' }] as Campo[];
+const TEXTO: Campo = { id: 'produto', nome: 'Produto', tipo: 'texto', ordem: 0 };
+const PEDIDO: Campo[] = [TEXTO, { id: 'tipo', nome: 'Tipo', tipo: 'escolha', opcoes: [], ordem: 1 },
+  { id: 'subtipo', nome: 'Subtipo', tipo: 'escolha', opcoes: [], ordem: 2 }, { id: 'quantidade', nome: 'Quantidade', tipo: 'quantidade', ordem: 3 }];
 const lista = (uids: string[], mais: DocumentData = {}) => ({
   nome: 'Pedido da semana', espacoId: 's1', campos: PEDIDO, agrupamento: [{ campoId: 'tipo' }, { campoId: 'subtipo' }], temQuantidade: true,
   unidades: ['unidade', 'caixa A'], papeis: Object.fromEntries(uids.map((u) => [u, 'editor'])), papeisEspaco: {}, leitores: uids, leitoresRef: [],
@@ -324,7 +324,7 @@ test('campo removido some da lista e volta em "Campos removidos" com os dados', 
   await expect(campos(page).getByRole('listitem')).toHaveCount(4);
   await tudoEnviado(page);
   // O mesmo `id`: é por ele que o valor do item continua valendo.
-  expect(await camposDe(`${e}/listas/l1`)).toEqual(arrumarCampos(PEDIDO));
+  expect(await camposDe(`${e}/listas/l1`)).toEqual(PEDIDO);
   expect(await ler(`${e}/listas/l1/itens/i1`)).toEqual(item);
 });
 
@@ -390,7 +390,7 @@ test('lista sem quantidade nem grupos não mostra um bloco vazio', async ({ page
 });
 
 const PRODUTOS = lista([], { nome: 'Produtos', temQuantidade: false, unidades: [], agrupamento: [],
-  campos: [{ id: 'sabor', nome: 'Sabor', tipo: 'texto' }, { id: 't', nome: 'Tipo', tipo: 'escolha', opcoes: [] }, { id: 'st', nome: 'Subtipo', tipo: 'escolha', opcoes: [] }] });
+  campos: [{ id: 'sabor', nome: 'Sabor', tipo: 'texto', ordem: 0 }, { id: 't', nome: 'Tipo', tipo: 'escolha', opcoes: [], ordem: 1 }, { id: 'st', nome: 'Subtipo', tipo: 'escolha', opcoes: [], ordem: 2 }] });
 
 test('"Puxar produtos de outra lista" troca Produto por referência e agrupa por Tipo e Subtipo da lista escolhida', async ({ page }) => {
   const { e } = await abrirEditor(page, { 'listas/l2': PRODUTOS });
@@ -414,13 +414,13 @@ test('duas organizadoras editam ao mesmo tempo: o campo da outra aparece e nenhu
   await alterar(page, 'Produto').click();
   await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Sabor');
   await botao(page, 'Pronto').click();
-  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data' }], estruturaPor: 'olga' });
+  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data', ordem: 4 }], estruturaPor: 'olga' });
   await expect(campos(page)).toContainText('Prazo');
   await semInternet(page, true);
   await botao(page, 'Salvar campos').click();
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
   // Outra novidade da Olga, que este aparelho só vai ver depois de gravar.
-  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data' }, { id: 'daOlga2', nome: 'Entrega', tipo: 'texto' }] });
+  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data', ordem: 4 }, { id: 'daOlga2', nome: 'Entrega', tipo: 'texto', ordem: 5 }] });
   await semInternet(page, false);
   await tudoEnviado(page);
   await expect(campos(page)).toContainText('Entrega');
@@ -459,7 +459,7 @@ test('app fechado com campos na fila: a mudança da outra em outro campo não vi
   await botao(page, 'Salvar campos').click();
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
   await page.close();
-  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data' }] });
+  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data', ordem: 4 }] });
   await context.setOffline(false);
   const nova = await context.newPage();
   await nova.goto('/');
@@ -494,7 +494,7 @@ test('quem perde o papel de organizador com o editor aberto deixa de editar', as
 
 // ---------- Referência suspensa ou apagada ----------
 
-const REF: Campo = { id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos' };
+const REF: Campo = { id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos', ordem: 1 };
 
 test('referência suspensa diz "Sem acesso à lista Produtos", nunca "Sem nome", e volta sozinha', async ({ page }) => {
   const uid = await abrir(page, pessoa('Bia'));
@@ -533,7 +533,7 @@ test('quem perde a lista puxada não volta a ver a cópia dela quando o app perg
 test('no editor: a suspensa é explicada; a que o servidor apagou só volta como campo novo, com id novo', async ({ page }) => {
   const { listaRef: _, ...semLista } = REF;
   const { e } = await abrirEditor(page, { 'listas/l2': PRODUTOS }, {
-    campos: [TEXTO, REF, { ...semLista, id: 'apagada', nome: 'Sabor', removido: true }], agrupamento: [], referencias: [], temQuantidade: false,
+    campos: [TEXTO, REF, { ...semLista, id: 'apagada', nome: 'Sabor', removido: true, ordem: 2 }], agrupamento: [], referencias: [], temQuantidade: false,
   });
   await expect(campos(page)).toContainText('Sem acesso à lista Produtos');
   await expect(page.getByText(/Os dados voltam sozinhos quando o acesso voltar/)).toBeVisible();
@@ -574,7 +574,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await semRegras(async (b) => {
       await setDoc(doc(b, `${e}/espacos/s1`), espaco(COMPRIDO, { arquivado: true }));
       await setDoc(doc(b, `${e}/espacos/s2`), espaco(COMPRIDO.replaceAll(' ', ''), { ordem: 2 }));
-      await setDoc(doc(b, `${e}/listas/l1`), lista([], { nome: COMPRIDO, campos: [...nomes, { ...REF, nome: 'Item', listaRefNome: COMPRIDO }, { ...REF, id: 'x', listaRef: null, removido: true }], unidades: [COMPRIDO, 'kg'] }));
+      await setDoc(doc(b, `${e}/listas/l1`), lista([], { nome: COMPRIDO, campos: [...nomes, { ...REF, nome: 'Item', listaRefNome: COMPRIDO, ordem: 4 }, { ...REF, id: 'x', listaRef: null, removido: true, ordem: 5 }], unidades: [COMPRIDO, 'kg'] }));
       await setDoc(doc(b, `${e}/listas/l2`), { ...PRODUTOS, nome: COMPRIDO.replaceAll(' ', ''), espacoId: 's2' });
     });
     await expect(elo(page, COMPRIDO)).toBeVisible();
