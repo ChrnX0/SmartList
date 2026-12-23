@@ -98,11 +98,12 @@ async function matarNavegador(contexto: BrowserContext) {
   const cdp = await contexto.browser()!.newBrowserCDPSession();
   const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
   expect(processInfo.some((p) => p.type === 'browser')).toBe(true);
-  for (const { id } of processInfo) {
+  const ids = processInfo.map((p) => p.id).filter((id) => id > 0); // zero ou negativo mataria um grupo inteiro, inclusive o teste
+  for (const id of ids) {
     try { process.kill(id, 'SIGKILL'); } catch { /* já caiu junto com o principal */ }
   }
   const vivo = (id: number) => { try { process.kill(id, 0); return true; } catch { return false; } };
-  await expect.poll(() => processInfo.filter((p) => vivo(p.id)).length).toBe(0);
+  await expect.poll(() => ids.filter(vivo).length).toBe(0);
 }
 
 /**
