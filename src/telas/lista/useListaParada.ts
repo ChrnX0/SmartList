@@ -3,7 +3,7 @@ import { situacao } from '../../dominio/item';
 import type { Item } from '../../dominio/tipos';
 
 /** Sem toque na lista por este tempo, as linhas concluídas saem. */
-const SOSSEGO = 500;
+const SOSSEGO = 1000;
 /** Depois que a lista anda, um toque já a caminho ainda mira o lugar antigo. */
 const A_CAMINHO = 300;
 /** O que muda de lugar e faz algo ao ser tocado. */

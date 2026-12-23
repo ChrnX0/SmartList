@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { gruposFechados, lembrarGrupo } from '../../dados/grupos';
 import {
@@ -110,7 +110,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const fechado = gruposFechados(lista.id); // lido de novo a cada desenho: um grupo pode sair da tela e voltar
 
   const dedo = useRef<Ponto | null>(null); // o último toque na tela; nulo se foi pelo teclado
-  const dedoNaFolha = useRef(false);
+  const tocando = useRef(false); // o que muda agora é resposta a esse toque
   const foco = useFocoNaLista(raiz, () => !dedo.current);
   const [aberta, setAberta] = useState<Aberta>(null);
   const [recado, setRecado] = useState<Recado | null>(null);
@@ -236,19 +236,26 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const naFolha = aberta ? porId.get(aberta.id) ?? null : null;
   const naBaixa = aberta?.qual === 'baixa' && naFolha && !naFolha.excluidoEm ? naFolha : null;
   const fechar = () => setAberta(null);
-  // Fechou por um toque: o segundo, de um toque duplo, cairia no que estava atrás ou no aviso.
-  const comFolha = !!naBaixa || aberta?.qual === 'historico' || !!rascunho;
-  useEffect(() => {
-    if (!comFolha) return;
-    return () => { if (dedo.current && dedoNaFolha.current) ignorarSegundoToque(dedo.current); };
-  }, [comFolha]);
+  // Um toque abriu, trocou ou fechou uma folha: o segundo, de um toque duplo, cairia no que apareceu ali, como "Excluir item".
+  const folha = rascunho ? `editor ${rascunho.id} ${perguntando}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : '';
+  useLayoutEffect(() => {
+    // A folha também muda sem toque: pelo Esc, pelo Voltar do aparelho ou por outra pessoa. Aí não há segundo toque, e o de antes já não importa.
+    if (!dedo.current || !tocando.current) return;
+    tocando.current = false; // um toque, uma troca
+    return ignorarSegundoToque(dedo.current);
+  }, [folha]);
   const texto = recadoDaBusca({ ...dados, abertos, concluidos }, conectado, edita);
   const faltas = porQueFaltam(dados, lista);
   const negada = dados.situacao === 'negada';
   const sumiu = rascunho?.id && !editando;
   return (
-    <div ref={raiz} className={estilos.tela} onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar}
-      onClickCapture={(e) => { dedo.current = pontoDe(e); dedoNaFolha.current = !!(e.target as Element).closest('dialog'); parada.aoTocar(e); }}>
+    <div ref={raiz} className={estilos.tela} onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar} onKeyDownCapture={() => { tocando.current = false; }}
+      onClickCapture={(e) => {
+        dedo.current = pontoDe(e);
+        tocando.current = true;
+        setTimeout(() => { tocando.current = false; }); // o React já terá desenhado a resposta
+        parada.aoTocar(e);
+      }}>
       <Topo titulo={lista.nome}>
         {edita && !negada && <button type="button" aria-label="Novo item" onClick={() => abrirEditor(null)}><Icone nome="mais" /></button>}
       </Topo>
@@ -263,7 +270,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
           {abertos.length > 0 && grupos.map((g) => desenhar(g, 1))}
           <Concluidos itens={concluidos} haMais={parada.haMais} buscarMais={dados.buscarMais} linhaDe={props} />
           {edita && (
-            <Excluidos itens={excluidos} aberto={verExcluidos} situacao={dados.situacaoExcluidos} conectado={conectado} nome={titulo} quem={quem} aoAbrir={setVerExcluidos}
+            <Excluidos itens={excluidos.filter((i) => !paradas.has(i.id))} aberto={verExcluidos} situacao={dados.situacaoExcluidos} conectado={conectado} nome={titulo} quem={quem} aoAbrir={setVerExcluidos}
               aoRecuperar={(i) => {
                 parada.vaiAndar(i.id);
                 calar(i.id);

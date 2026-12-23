@@ -103,7 +103,8 @@ function medir(this: Element) {
   return { top: y, bottom: y + LINHA, height: LINHA, left: 0, right: 390, width: 390, x: 0, y } as DOMRect;
 }
 const meio = (nome: string) => screen.getByRole('listitem', { name: nome }).getBoundingClientRect().top + LINHA / 2;
-const altura = (b: HTMLElement) => (b.closest('#avisos') ? 3000 : b.closest('dialog') ? 2000 : (b.closest('li, h2, h3')?.getBoundingClientRect().top ?? 1000) + LINHA / 2);
+let naFolha = 0; // cada toque dentro de uma folha é em um ponto diferente; o toque duplo diz o ponto
+const altura = (b: HTMLElement) => (b.closest('#avisos') ? 3000 : b.closest('dialog') ? 4000 + 100 * ++naFolha : (b.closest('li, h2, h3')?.getBoundingClientRect().top ?? 1000) + LINHA / 2);
 /** Um toque com o dedo, na altura `y` da tela; o do teclado vem sem contagem (`detail` 0). O foco está no botão na hora do toque. */
 function tocar(botao: HTMLElement, detail = 1, y = altura(botao)) { botao.focus(); fireEvent.click(botao, { detail, clientX: detail && 340, clientY: detail && y }); }
 /** Toca no ✓ de quem estiver agora nesta altura. */
@@ -112,7 +113,7 @@ function tocarEm(y: number) {
   tocar(within(alvo).getByRole('button', { name: /^Baixa de tudo/ }), 1, y);
 }
 /** O tempo sem toque até as linhas concluídas saírem. */
-const assentar = () => { passar(); passar(500); };
+const assentar = () => { passar(); passar(1000); };
 /** Depois que a lista anda, os itens que mudaram de lugar ainda não valem por um instante. */
 const passarTudo = () => { assentar(); passar(300); };
 const nomes = () => screen.getAllByRole('listitem').filter((l) => !l.closest('div[inert]')).map((l) => l.getAttribute('aria-label'));
@@ -275,7 +276,7 @@ test('quem usa teclado não espera', () => {
 
 // ---------- A lista não anda debaixo do dedo ----------
 
-test.each([150, 300, 450])('✓ em um item e, %i ms depois, onde estava o ✓ do seguinte: valem esses dois', (ms) => {
+test.each([150, 300, 450, 600, 900])('✓ em um item e, %i ms depois, onde estava o ✓ do seguinte: valem esses dois', (ms) => {
   abrir();
   const y = meio('Coco');
   tocar(baixar('Chocolate'));
@@ -290,7 +291,7 @@ test('toque que chega logo depois de a lista andar não vale em quem mudou de lu
   abrir();
   const y = meio('Limão');
   tocar(baixar('Coco'));
-  passar(600);
+  passar(1100);
   tocarEm(y); // agora é o Morango que está ali
   tocar(grupo(/^Sorvete/));
   expect(gravou()).toEqual(['baixa Coco']);
@@ -302,17 +303,17 @@ test('toque que chega logo depois de a lista andar não vale em quem mudou de lu
   expect(gravou()).toEqual(['baixa Coco', 'baixa Chocolate', 'baixa Morango']);
 });
 
-test('quatro ✓ de cima para baixo, um a cada 300 ms, concluem exatamente os quatro, e só então eles saem, juntos', () => {
+test.each([300, 700])('quatro ✓ de cima para baixo, um a cada %i ms, concluem exatamente os quatro, e só então eles saem, juntos', (ms) => {
   abrir();
   const onde = ['Chocolate', 'Coco', 'Limão', 'Morango'].map(meio);
   for (const y of onde) {
     tocarEm(y);
-    passar(300);
+    passar(ms);
     expect(nomes()).toHaveLength(6);
   }
   expect(gravou()).toEqual(['baixa Chocolate', 'baixa Coco', 'baixa Limão', 'baixa Morango']);
   expect(grupo(/^Picolé/)).toBeTruthy();
-  passar(200);
+  passar(1000 - ms);
   expect(nomes()).toEqual(['Creme', 'Flocos']);
   expect(screen.queryByRole('button', { name: /^Picolé/ })).toBeNull(); // o título sai com o último item
 });
@@ -363,7 +364,7 @@ test('enquanto a linha espera, nada aparece nem cresce acima do que se toca', ()
   passar();
   expect(screen.queryByText('Tudo concluído.')).toBeNull();
   expect(screen.queryByRole('button', { name: /^Concluídos/ })).toBeNull();
-  passar(500);
+  passar(1000);
   expect(screen.getByText('Tudo concluído.')).toBeTruthy();
   expect(grupo(/^Concluídos/).textContent).toContain('1 item');
 });
@@ -387,15 +388,28 @@ test('Concluídos cheio e aberto: o mais antigo só sai da página quando a list
 test('cada toque na lista recomeça a contagem, e com o dedo na tela ela não anda', () => {
   abrir();
   tocar(baixar('Chocolate'));
-  passar(450);
+  passar(950);
   tocar(mais('Flocos'));
-  passar(450);
+  passar(950);
   expect(nomes()).toContain('Chocolate');
   fireEvent.pointerDown(falta('Flocos'));
   passar(2000);
   expect(nomes()).toContain('Chocolate');
   fireEvent.pointerUp(falta('Flocos'));
-  passar(499);
+  passar(999);
+  expect(nomes()).toContain('Chocolate');
+  passar(1);
+  expect(nomes()).not.toContain('Chocolate');
+});
+
+test('o toque que vira rolagem da página termina sem `pointerup`, e a contagem segue', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  fireEvent.pointerDown(falta('Flocos'));
+  passar(5000);
+  expect(nomes()).toContain('Chocolate');
+  fireEvent.pointerCancel(falta('Flocos'));
+  passar(999);
   expect(nomes()).toContain('Chocolate');
   passar(1);
   expect(nomes()).not.toContain('Chocolate');
@@ -406,7 +420,7 @@ test('"Dar baixa" pela folha, [−] pelo relógio e "Salvar" também deixam a li
     passar();
     expect(aviso()).toContain(`${nome} concluído`);
     expect(screen.getByRole('listitem', { name: nome }).hasAttribute('inert')).toBe(true);
-    passar(500);
+    passar(1000);
     expect(nomes()).not.toContain(nome);
     passar(300);
   };
@@ -460,9 +474,20 @@ test('na espera, vale o que outra pessoa fizer: restaurado volta ao normal; excl
     publicar();
   });
   expect(baixar('Chocolate').getAttribute('aria-disabled')).toBe('false');
-  passar(500);
+  passar(1000);
   expect(nomes()).toEqual(['Chocolate', 'Limão', 'Morango', 'Creme', 'Flocos']);
   expect(grupo(/^Concluídos/).textContent).toContain('2 itens');
+});
+
+test('item em espera que outra pessoa exclui só aparece em Excluídos quando a linha sai', () => {
+  abrir();
+  fireEvent.click(grupo(/^Excluídos/));
+  tocar(baixar('Coco'));
+  passar();
+  act(() => { mudarItem('Coco', () => ({ excluidoEm: hora('2026-12-22T12:00:00Z') })); publicar(); });
+  expect(screen.getByRole('listitem', { name: 'Coco' }).hasAttribute('inert')).toBe(true); // só uma
+  passar(1000);
+  expect(linha('Coco').getByRole('button', { name: 'Recuperar Coco' })).toBeTruthy();
 });
 
 test('baixa recusada durante a espera: a linha volta ao normal', () => {
@@ -498,7 +523,46 @@ test('com o dedo, o foco vai ao item seguinte sem rolar a página; pelo teclado,
   expect(focou.mock.calls).toEqual([[{ preventScroll: false }]]);
 });
 
-// ---------- Segundo toque quando uma folha fecha ----------
+// ---------- Segundo toque quando uma folha abre, troca ou fecha ----------
+
+test('o segundo toque não faz nada na folha que acabou de aparecer; longe dali ou pelo teclado, faz', () => {
+  const botao = (nome: string | RegExp) => screen.getByRole('button', { name: nome });
+  const editor = () => { tocar(falta('Chocolate')); tocar(botao('Editar item')); };
+  const mudar = () => fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '7' } });
+  const mudado = () => { editor(); mudar(); };
+  const titulo = () => document.querySelector('dialog[open] h2')?.textContent;
+  // Como chegar, o que se toca, o que aparece, e o que o segundo toque acertaria ali.
+  const trocas: [string, () => void, () => HTMLElement, string, string][] = [
+    ['nome → baixa', () => {}, () => falta('Chocolate'), 'Baixa de Chocolate', 'Editar item'],
+    ['foto → histórico', () => {}, () => linha('Chocolate').getByRole('button', { name: /Ver histórico$/ }), 'Histórico de Chocolate', 'Fechar'],
+    ['+ → novo item', () => {}, () => botao('Novo item'), 'Novo item', 'Fechar'],
+    ['Editar item → editor', () => tocar(falta('Chocolate')), () => botao('Editar item'), 'Editar item', 'Excluir item'],
+    ['Editar, em Concluídos → editor', () => fireEvent.click(grupo(/^Concluídos/)), () => linha('Abacaxi').getByRole('button', { name: /Editar$/ }), 'Editar item', 'Excluir item'],
+    ['Fechar → pergunta', mudado, () => botao('Fechar'), 'Descartar o que você mudou?', 'Descartar'],
+    ['Excluir item → pergunta', mudado, () => botao('Excluir item'), 'Descartar o que você mudou?', 'Descartar e excluir'],
+    ['Continuar editando → editor', () => { mudado(); tocar(botao('Fechar')); }, () => botao('Continuar editando'), 'Editar item', 'Salvar'],
+  ];
+  const itens = banco.itens;
+  for (const [troca, chegar, tocado, aparece, embaixo] of trocas) {
+    for (const [como, detail, y] of [['longe', 1, 800], ['teclado', 0, 0], ['depois', 1, 700]] as const) {
+      passar(); // o que a volta anterior gravou já chegou
+      banco.itens = itens;
+      abrir();
+      chegar();
+      passar(500);
+      banco.gravou = [];
+      tocar(tocado(), 1, 700);
+      expect(titulo(), troca).toBe(aparece);
+      passar(180);
+      tocar(botao(embaixo), 1, 710);
+      expect([titulo(), gravou()], troca).toEqual([aparece, []]);
+      if (como === 'depois') passar(320);
+      tocar(botao(embaixo), detail, y);
+      expect(titulo(), `${troca}, ${como}`).not.toBe(aparece);
+      cleanup();
+    }
+  }
+});
 
 test('o segundo toque em qualquer botão que fecha a folha não faz nada no que estava atrás; em outro ponto, faz', () => {
   const editor = () => { tocar(falta('Chocolate')); tocar(screen.getByRole('button', { name: 'Editar item' })); };
@@ -527,6 +591,27 @@ test('o segundo toque em qualquer botão que fecha a folha não faz nada no que 
     expect(gravou(), nome).toHaveLength(depois + 2);
     cleanup();
   }
+});
+
+test.each(['Esc', 'Voltar do aparelho'])('folha que muda pelo %s logo depois de um toque não impede o toque seguinte', (como) => {
+  const sair = () => { // o Voltar chega sem tecla
+    if (como === 'Esc') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  };
+  abrir();
+  tocar(screen.getByRole('button', { name: 'Novo item' }));
+  passar(500);
+  fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'Uva' } });
+  tocar(screen.getByLabelText('Produto'), 1, 700); // não muda a folha
+  if (como !== 'Esc') passar(50);
+  sair();
+  tocar(screen.getByRole('button', { name: 'Descartar' }), 1, 710);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  passar(500);
+  tocar(falta('Chocolate'), 1, 700); // abre a folha
+  sair();
+  tocar(falta('Flocos'), 1, 710);
+  expect(screen.getByRole('dialog', { name: 'Baixa de Flocos' })).toBeTruthy();
 });
 
 test('tocar fora fecha a folha, e o segundo toque não chega à lista; pelo teclado, vale na hora', () => {
