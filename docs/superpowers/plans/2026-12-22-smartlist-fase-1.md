@@ -486,7 +486,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [x] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
 - [x] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
 - [x] **Step 3c, vindo da Tarefa 8 (Step 6):** convite com papéis de lista ou de espaço, para quem já entrou, fica sem efeito e sem aviso. Nada na Tarefa 9 põe papéis num convite. Resolver aqui, antes da primeira tela que faça isso.
-- [x] **Step 4:** PASS, em vários commits pequenos. **Medido:** JavaScript em 312,2 KB gzip (limite 350); as telas novas cabem em 360 e 320 px, com letra larga e a 200%.
+- [x] **Step 4:** PASS, em vários commits pequenos. **Medido:** JavaScript em 312,9 KB gzip (limite 350); as telas novas cabem em 360 e 320 px, com letra larga e a 200%.
 
 **Decisões da Tarefa 11:**
 - Cada papel é gravado sozinho, nunca o mapa inteiro: dois organizadores ao mesmo tempo não se apagam. **Divergência do Step 1:** quem ainda tem acesso pelo espaço não sai de `leitores` ao perder o papel direto, e a tela diz que a pessoa continua vendo a lista.
