@@ -255,8 +255,9 @@ test('no mesmo aparelho, Bia não vê as listas da Ana nem volta à tela em que 
   await elo(page, 'Pedido da semana').click();
   await expect(campos(page)).toBeVisible();
   // A sessão acaba com a lista aberta, como quando a conta é desativada.
-  await page.evaluate(() => (window as unknown as { bancada: { derrubarSessao(): Promise<void> } }).bancada.derrubarSessao());
+  await page.evaluate(() => window.bancada!.derrubarSessao());
   await expect(botao(page, 'Entrar com Google')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/'); // já antes de alguém entrar: o endereço era o da lista da Ana
   await vigiarTexto(page, 'Pedido da semana');
   await entrarComo(page, pessoa('Bia'));
   await expect(botao(page, 'Criar empresa')).toBeVisible();
