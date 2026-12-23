@@ -228,13 +228,28 @@ describe('duplicar', () => {
   });
 
   test('sem poder criar no espaço, a lista e cada lote são recusados, e cada aviso diz o que era', async () => {
-    await porItens(6);
+    const comprido = 'Coco queimado com cobertura de chocolate branco';
+    await porItens(4);
     entrar('ana');
-    duplicarLista(await lista(), 'Da Ana', await buscarItens(ref()));
+    const itens = (await buscarItens(ref())).filter((i) => i.id !== 'i1').sort((a, b) => a.pedida - b.pedida);
+    duplicarLista(await lista(), 'Da Ana', [...itens, ...['Uva', comprido].map((produto) => ({ ...itens[0]!, valores: { produto } }))]);
     await respondido(3);
     expect(recusas.map((r) => r.descricao).sort()).toEqual([
-      'Criação da lista Da Ana', 'Cópia dos itens 1 a 5 de 7 para a lista Da Ana', 'Cópia dos itens 6 a 7 de 7 para a lista Da Ana',
+      'Criação da lista Da Ana', 'Cópia de Coco queimado com cobertura de… para a lista Da Ana',
+      'Cópia de Sabor 0, Sabor 1, Sabor 2, Sabor 3 e Uva para a lista Da Ana',
     ].sort());
+  });
+
+  test('um item que não dá para gravar: nem a lista é criada, e tentar de novo não deixa duas', async () => {
+    entrar('olga');
+    const itens = await buscarItens(ref());
+    const ruim = { ...itens[0]!, pedida: undefined } as unknown as Item;
+    const original = await lista();
+    expect(() => duplicarLista(original, 'Cópia', [...itens, ruim])).toThrow();
+    expect(contarPendentes()).toBe(0);
+    duplicarLista(original, 'Cópia', itens);
+    await respondido();
+    expect((await todosDe<Lista>('listas')).filter((l) => l.duplicadaDe === 'l1')).toHaveLength(1);
   });
 });
 

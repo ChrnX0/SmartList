@@ -118,22 +118,26 @@ export function criarItem(ref: Ref, dados: Omit<DadosItem, 'dataPedido'> & Parti
 /** As regras fazem 4 consultas por item criado, e um lote só pode fazer 20. O emulador não acusa quem passa disso. */
 const ITENS_POR_LOTE = 5;
 
+const curto = (texto: string) => (texto.length > 30 ? `${texto.slice(0, 30).trimEnd()}…` : texto);
+
 /**
- * Põe na lista de `ref`, já criada, itens iguais a estes, sem nada baixado e com a data de hoje. Não avisa ninguém: a
- * cópia de uma lista inteira daria um aviso por item.
+ * Prepara itens iguais a estes, sem nada baixado e com a data de hoje, e devolve o que os envia à lista de `ref`. Separado
+ * em dois tempos para um item que não dê para gravar aparecer antes de a lista nova existir.
+ * Não avisa ninguém: a cópia de uma lista inteira daria um aviso por item.
  */
-export function copiarItens(ref: Ref, itens: Item[], nomeLista: string): void {
+export function prepararCopia(ref: Ref, itens: Item[], nomeLista: string): () => void {
+  const envios: (() => void)[] = [];
   for (let i = 0; i < itens.length; i += ITENS_POR_LOTE) {
     const parte = itens.slice(i, i + ITENS_POR_LOTE);
     const lote = writeBatch(db);
     const registros = parte.map(({ valores, pedida, unidade }) => porNoLote(lote, ref, {
       itemId: doc(collection(db, `${caminhoLista(ref)}/itens`)).id, tipo: 'criacao', silencioso: true, novo: itemNovo({ valores: { ...valores }, pedida, unidade }),
     }));
+    const nomes = new Intl.ListFormat('pt-BR').format(parte.map((item) => curto(nome(ref, item))));
     // O lote vale inteiro ou não vale: um registro no servidor prova todos.
-    enviar({
-      caminho: registros[0]!.path, historicoNovo: true, descricao: `Cópia dos itens ${i + 1} a ${i + parte.length} de ${itens.length} para a lista ${nomeLista}`,
-    }, () => lote.commit());
+    envios.push(() => enviar({ caminho: registros[0]!.path, historicoNovo: true, descricao: `Cópia de ${nomes} para a lista ${nomeLista}` }, () => lote.commit()));
   }
+  return () => envios.forEach((envia) => envia());
 }
 
 /**

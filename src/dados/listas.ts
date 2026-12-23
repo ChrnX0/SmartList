@@ -7,12 +7,13 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
 import { nomeOuEmail } from '../dominio/convite';
+import { tituloItem } from '../dominio/item';
 import { MODELOS } from '../dominio/modelos';
 import type { Espaco, Item, Lista, Papel } from '../dominio/tipos';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
 import { acompanhar, type Fonte } from './escuta';
 import { db } from './firebase';
-import { copiarItens, ler } from './itens';
+import { ler, prepararCopia, type Ref } from './itens';
 import { enviar, type Json } from './pendentes';
 
 export const NOME_MAXIMO = 80;
@@ -200,15 +201,18 @@ export function criarLista(espacoId: string, nome: string, base: keyof typeof MO
   return gravarNova({ ...modelo, campos: arrumarCampos(modelo.campos), nome, espacoId, papeis: { [uid]: 'editor' }, referencias: [], duplicadaDe: null });
 }
 
-function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis' | 'referencias' | 'duplicadaDe'>): string {
+/** `comItens` recebe o endereço da lista e devolve o que enviar logo depois dela. Se der erro, a lista nem é criada. */
+function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis' | 'referencias' | 'duplicadaDe'>, comItens?: (id: string) => () => void): string {
   const { e, uid } = exigirEmpresa();
   const nome = exigirNome(dados.nome);
   const inteira: Omit<Lista, 'id' | 'criadoEm'> = {
     ...dados, nome, papeisEspaco: {}, leitores: Object.keys(dados.papeis), leitoresRef: [], estruturaPor: uid, arquivada: false, concluidaEm: null, criadoPor: uid,
   };
   const nova = doc(collection(db, `${e}/listas`));
+  const enviarItens = comItens?.(nova.id);
   // "Criação" no começo: é assim que as telas sabem que a lista ainda não chegou ao servidor, ou que ele a recusou.
   enviar({ caminho: nova.path, descricao: `Criação da lista ${nome}`, esperado: { criadoPor: uid } }, () => setDoc(nova, { ...inteira, criadoEm: serverTimestamp() }));
+  enviarItens?.();
   return nova.id;
 }
 
@@ -218,16 +222,15 @@ function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis
  * Nasce só com quem duplicou, e o servidor depois dá acesso a quem tem a original. Copiar daqui os papéis devolveria o
  * acesso a quem outro organizador acabou de tirar, sem este aparelho saber.
  * A lista vai numa gravação própria e primeiro: as regras só aceitam item em lista que já existe.
+ * `titulo`: o nome de cada item para o aviso de recusa. Se lançar erro, nada foi gravado, e dá para tentar de novo.
  */
-export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null): string {
+export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null, titulo: Ref['titulo'] = (i) => tituloItem(i, lista, new Map(), new Map())): string {
   const { uid, atual } = exigirEmpresa();
   const { campos, agrupamento, temQuantidade, unidades } = structuredClone(arrumarLista(lista));
-  const id = gravarNova({
+  return gravarNova({
     campos, agrupamento, temQuantidade, unidades, nome, espacoId: lista.espacoId, referencias: referenciasDe(campos), duplicadaDe: lista.id,
     papeis: { [uid]: 'editor' },
-  });
-  if (itens) copiarItens({ empresaId: atual.empresa.id, listaId: id }, itens, nome.trim());
-  return id;
+  }, itens ? (id) => prepararCopia({ empresaId: atual.empresa.id, listaId: id, titulo }, itens, nome.trim()) : undefined);
 }
 
 /**
