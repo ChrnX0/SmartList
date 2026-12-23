@@ -29,3 +29,9 @@
   border-radius: 50%;
   cursor: pointer;
 }
+
+/* O botão do canto: o ícone termina junto da beira dos blocos. */
+.topo h1 + button {
+  padding: 0;
+  color: var(--cor-destaque);
+}
