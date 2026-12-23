@@ -33,7 +33,8 @@ async function acordar(): Promise<void> {
   await e.gravar('listas/l1', lista());
   await e.gravar('listas/l1/itens/i1', item());
   await e.gravar('convites/ze@teste.com', convite('ze'));
-  const todas = ['aoMudarAcessoMembro', 'aoMudarAcessoEspaco', 'aoMudarAcessoLista', 'aoMudarItem', 'aoMudarConvite'];
+  await e.gravar('listas/l1/historico/h1', { tipo: 'edicao' });
+  const todas = ['aoCriarHistorico', 'aoMudarAcessoMembro', 'aoMudarAcessoEspaco', 'aoMudarAcessoLista', 'aoMudarItem', 'aoMudarConvite'];
   const inicio = Date.now();
   while (!todas.every((nome) => chamadas.includes(nome))) {
     if (Date.now() - inicio > 60_000) throw new Error('Nem todas as funções foram chamadas');
@@ -151,3 +152,19 @@ test('tirar e devolver o papel no destino, ou virar organizador: a referência p
   await conferir(() => e.mudar('membros/caio', { organizador: true }), ['caio']);
   await conferir(() => e.mudar('membros/caio', { organizador: false }), []);
 }, 240_000);
+
+// No emulador, o servidor só anota o que mandaria ao Google: ver servidor/src/index.ts.
+test('baixa nova avisa uma vez quem tem acesso; mexer no registro depois não avisa; nada pessoal vai para o registro de erros', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/l1', lista({ papeis: { ana: 'editor', bia: 'editor' }, leitores: ['ana', 'bia'], campos: [{ id: 'p', nome: 'Produto', tipo: 'texto' }] }));
+  await e.gravar('listas/l1/itens/i1', item({ valores: { p: 'Morango Particular' } }));
+  for (const uid of ['ana', 'bia']) await e.gravar(`membros/${uid}/aparelhos/${e.id}-${uid}`, { atualizadoEm: Timestamp.now() });
+  const inicio = registros.length;
+  const historico = { itemId: 'i1', tipo: 'baixa', quantidade: 2000, alvo: null, mudancas: null, uid: 'ana', em: Timestamp.now(), registradoEm: Timestamp.now(), silencioso: false };
+  expect(await contar(() => e.gravar('listas/l1/historico/h1', historico))).toEqual({ aoCriarHistorico: 1 });
+  const anotados = () => registros.slice(inicio).filter((r) => r.includes('Aviso imitado') && r.includes(e.id));
+  expect(anotados().join()).toContain(`${e.id}-bia`);
+  expect(anotados().join()).not.toContain(`${e.id}-ana`);
+  expect(await contar(() => e.mudar('listas/l1/historico/h1', { quantidade: 1 }))).toEqual({});
+  expect(registros.slice(inicio).filter((r) => /@teste\.com|Particular|Falhou/.test(r))).toEqual([]);
+}, 120_000);
