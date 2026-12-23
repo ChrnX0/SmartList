@@ -107,14 +107,13 @@ describe('cada função é aceita pelas regras', () => {
     expect(await ultimoRegistro()).toMatchObject({ id: `estorno_${baixa.id}`, tipo: 'estorno', alvo: baixa.id, quantidade: -2000 });
   });
 
-  test('darBaixa e baixarTudo devolvem a baixa, e com ela dá para desfazer na hora; somarPedido devolve o registro', async () => {
+  test('darBaixa e baixarTudo devolvem a baixa, e com ela dá para desfazer na hora', async () => {
     const parte = darBaixa(ref, await naTela(), 2000);
     expect(parte).toEqual({ id: (await naTela()).ultimo.id, quantidade: 2000 });
     const resto = baixarTudo(ref, await naTela());
     expect(resto).toEqual({ id: (await naTela()).ultimo.id, quantidade: 4000 });
     expect(baixarTudo(ref, await naTela())).toBeNull();
-    const mudanca = somarPedido(ref, await naTela(), 3000);
-    expect(mudanca).toBe((await naTela()).ultimo.id);
+    somarPedido(ref, await naTela(), 3000);
     // Só a baixa volta: o pedido novo fica.
     desfazerBaixa(ref, await naTela(), resto!);
     await aceito();

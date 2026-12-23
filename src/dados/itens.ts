@@ -161,15 +161,12 @@ export function editarItem(ref: Ref, item: Item, mudancas: Partial<DadosItem>): 
   gravarComHistorico(ref, { descricao: `Edição de ${nome(ref, item)}`, itemId: item.id, tipo: 'edicao', mudancas: dePara, campos });
 }
 
-/**
- * Soma ao pedido (negativo diminui). O resultado precisa ser uma quantidade válida; senão lança `RangeError`.
- * Devolve o `id` do registro, ou null se não havia o que somar.
- */
-export function somarPedido(ref: Ref, item: Item, delta: number): string | null {
-  if (delta === 0) return null;
+/** Soma ao pedido (negativo diminui). O resultado precisa ser uma quantidade válida; senão lança `RangeError`. */
+export function somarPedido(ref: Ref, item: Item, delta: number): void {
+  if (delta === 0) return;
   const para = item.pedida + delta;
   exigirQuantidade(para);
-  return gravarComHistorico(ref, {
+  gravarComHistorico(ref, {
     descricao: `${delta > 0 ? 'Mais' : 'Menos'} ${mostrarQuantidade(Math.abs(delta))} no pedido de ${nome(ref, item)}`,
     itemId: item.id, tipo: 'edicao', mudancas: { pedida: { de: item.pedida, para } }, campos: [['pedida', increment(delta)]],
   });

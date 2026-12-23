@@ -1,6 +1,6 @@
 // Os itens de uma lista, sempre atualizados, com o que falta para dar nome a eles, e o histórico de cada um.
 import { collection, limit, orderBy, query, Timestamp, where, type Query, type QueryConstraint } from 'firebase/firestore';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { referenciasDe, referenciaSuspensa } from '../dominio/estrutura';
 import { situacao } from '../dominio/item';
 import type { Historico, Item, Lista } from '../dominio/tipos';
@@ -61,7 +61,22 @@ function usePaginas(dono: string): [quantos: number, mais: () => void] {
   return [quantos, () => setP({ dono, quantos: quantos + PAGINA })];
 }
 
-const daBusca = <T,>(respostas: ReadonlyMap<string, Resposta<T>>, nome: string): Resposta<T> => respostas.get(nome) ?? { docs: [], situacao: 'carregando' };
+const NADA: Resposta<never> = { docs: [], situacao: 'carregando' };
+const daBusca = <T,>(respostas: ReadonlyMap<string, Resposta<T>>, nome: string): Resposta<T> => respostas.get(nome) ?? NADA;
+
+/** Enquanto o conteúdo for o mesmo, devolve o mesmo mapa: a tela não refaz os nomes e os grupos à toa. */
+function useEstavel<V>(novo: Map<string, V>): Map<string, V> {
+  const guardado = useRef(novo);
+  const antes = guardado.current;
+  if (antes.size !== novo.size || [...novo].some(([c, v]) => antes.get(c) !== v)) guardado.current = novo;
+  return guardado.current;
+}
+
+const mapas = new WeakMap<Item[], Map<string, Item>>();
+function porId(docs: Item[]): Map<string, Item> {
+  if (!mapas.has(docs)) mapas.set(docs, new Map(docs.map((i) => [i.id, i])));
+  return mapas.get(docs)!;
+}
 
 /** `verExcluidos`: só então eles são buscados. */
 export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: boolean } = {}): Itens {
@@ -70,7 +85,8 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
   const soDoAparelho = useSoNoAparelho(caminho);
   const [quantos, buscarMais] = usePaginas(dono);
   const lista = useListas().find((l) => l.id === ref.listaId) ?? null;
-  const { listas: listasRef, negadas } = useListasRef(lista);
+  const { listas, negadas } = useListasRef(lista);
+  const listasRef = useEstavel(listas);
 
   // Suspensa: quem ligou o campo perdeu o acesso. Os dados somem para todos, também para quem ainda lê a outra lista.
   const suspensas = lista ? lista.campos.filter((c) => !c.removido && referenciaSuspensa(c, lista)).map((c) => c.listaRef!) : [];
@@ -106,11 +122,7 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
     };
   }, [abertosLidos.docs, concluidosLidos.docs, quantos]);
 
-  const chaveRefs = podeLer.join(' ');
-  const refs = useMemo(
-    () => new Map(chaveRefs.split(' ').filter(Boolean).map((id) => [id, new Map(daBusca(respostas, `ref:${id}`).docs.map((i) => [i.id, i]))])),
-    [respostas, chaveRefs],
-  );
+  const refs = useEstavel(new Map(podeLer.map((id) => [id, porId(daBusca(respostas, `ref:${id}`).docs)])));
   const negou = (id: string) => suspensas.includes(id) || negadas.has(id) || daBusca(respostas, `ref:${id}`).situacao === 'negada';
   const semAcesso = new Set(puxadas.filter(negou));
   const faltando = new Set(puxadas.filter((id) => !negou(id) && daBusca(respostas, `ref:${id}`).situacao === 'carregando'));
