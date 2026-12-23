@@ -7,7 +7,7 @@ import { item, lista, membro } from '../../dominio/exemplos';
 import type { Item, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
-  listas: [] as unknown[], confirmado: true, chegar: (_: unknown[]) => {}, falhar: false, duplicou: [] as unknown[][], foiPara: [] as string[], aparelho: {} as Record<string, Map<string, unknown>>,
+  listas: [] as unknown[], confirmado: true, chegar: (_: unknown[]) => {}, falhar: false, duplicou: [] as unknown[][], foiPara: [] as string[], aparelho: {} as Record<string, unknown>,
 }));
 vi.mock('../../dados/listas', () => ({
   NOME_MAXIMO: 80, useListas: () => banco.listas, useSituacaoListas: () => ({ confirmado: banco.confirmado, falhou: false }),
@@ -19,7 +19,7 @@ vi.mock('../../dados/listas', () => ({
   },
 }));
 vi.mock('../../dados/itens', () => ({
-  buscarItens: () => new Promise((chegou) => { banco.chegar = chegou; }), itensDoAparelho: async (r: { listaId: string }) => banco.aparelho[r.listaId] ?? new Map(),
+  buscarItens: () => new Promise((chegou) => { banco.chegar = chegou; }), itensDoAparelho: async (r: { listaId: string }) => (await banco.aparelho[r.listaId]) ?? new Map(),
 }));
 vi.mock('../../dados/useItens', () => ({ useItens: () => { throw new Error('duplicar não liga buscas'); } }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
@@ -103,4 +103,34 @@ test('o aviso de recusa usa o nome que o item tem na lista de onde ele vem, se e
   const pedido = item({ valores: { p: 'm' } });
   await chegam([pedido]);
   expect((banco.duplicou[0]![3] as (i: Item) => string)(pedido)).toBe('Morango');
+});
+
+test('a leitura dos nomes no aparelho não segura a cópia por mais de 1 segundo, e os que já vieram valem', async () => {
+  const CAIXAS = lista({ id: 'p2', nome: 'Caixas', papeis: { ana: 'leitor' } });
+  const DUAS = { ...PEDIDO, campos: [...PEDIDO.campos, { id: 'c', nome: 'Caixa', tipo: 'referencia', listaRef: 'p2' } as const] };
+  banco.aparelho = { p1: new Map([['m', item({ id: 'm', valores: { n: 'Morango' } })]]), p2: new Promise(() => {}) };
+  vi.useFakeTimers();
+  try {
+    abrir(DUAS, PRODUTOS, CAIXAS);
+    duplicar();
+    const pedido = item({ valores: { p: 'm' } });
+    await chegam([pedido]);
+    await act(() => vi.advanceTimersByTimeAsync(999));
+    expect(banco.duplicou).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(banco.foiPara).toEqual(['/lista/nova']);
+    expect((banco.duplicou[0]![3] as (i: Item) => string)(pedido)).toBe('Morango');
+  } finally { vi.useRealTimers(); }
+});
+
+test('com os nomes já lidos, a cópia não espera, e não sobra relógio', async () => {
+  vi.useFakeTimers();
+  try {
+    abrir(PEDIDO, PRODUTOS);
+    duplicar();
+    await chegam([item()]);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(banco.duplicou).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
 });
