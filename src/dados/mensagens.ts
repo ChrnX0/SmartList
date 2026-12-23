@@ -1,4 +1,4 @@
-// A parte do Firebase que recebe avisos. Só entra por import(): quem não liga os avisos nem a baixa.
+// A parte do Firebase que recebe avisos. Só entra por import(): quem não liga os avisos nem a executa.
 import { getMessaging, onRegistered, register, unregister } from 'firebase/messaging';
 import { app } from './firebase';
 import { CHAVE_VAPID } from './variaveis';

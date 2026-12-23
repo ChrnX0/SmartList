@@ -1,5 +1,5 @@
 // Os avisos no celular, do lado de quem recebe: ligar este aparelho e escolher as listas.
-// O módulo de mensagens do Firebase só é baixado quando este aparelho está ligado, ou quando a pessoa liga.
+// O módulo de mensagens do Firebase só é carregado quando este aparelho está ligado, ou quando a pessoa liga.
 import { doc, FieldPath, updateDoc } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import type { Lista } from '../dominio/tipos';
