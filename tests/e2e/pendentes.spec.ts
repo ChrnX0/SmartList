@@ -1,10 +1,6 @@
-import { globSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
-import { entrarComo, montarLista, semRegras, uidDe } from './apoio';
+import { comPerfil, entrarComo, guardadoNoAparelho, montarLista, naFila, semRegras, uidDe } from './apoio';
 
 const ana = { sub: 'ana', email: 'ana@teste.com', nome: 'Ana' };
 const bia = { sub: 'bia', email: 'bia@teste.com', nome: 'Bia' };
@@ -45,42 +41,17 @@ async function comAna(page: Page): Promise<Lista> {
   return ref;
 }
 
-/** Tudo o que está guardado no aparelho para este endereço, como texto: bancos do navegador e localStorage. */
-function guardadoNoAparelho(page: Page): Promise<string> {
-  return page.evaluate(async () => {
-    const achados: unknown[] = [Object.entries(localStorage)];
-    for (const { name } of await indexedDB.databases()) {
-      const banco = await new Promise<IDBDatabase>((sim, nao) => {
-        const pedido = indexedDB.open(name!);
-        pedido.onsuccess = () => sim(pedido.result);
-        pedido.onerror = () => nao(pedido.error);
-      });
-      for (const tabela of banco.objectStoreNames) {
-        achados.push(await new Promise((sim) => {
-          const pedido = banco.transaction(tabela).objectStore(tabela).getAll();
-          pedido.onsuccess = () => sim([name, tabela, pedido.result]);
-        }));
-      }
-      banco.close();
-    }
-    return JSON.stringify(achados);
-  });
-}
-
-/** Espera a baixa entrar na fila do Firestore: fechar a aba um instante antes disso a perde de verdade (e o app avisa). */
-const naFila = (page: Page) => expect.poll(() => guardadoNoAparelho(page), { intervals: [20] }).toMatch(/"mutations",\[\{/);
-
-/** Mata o navegador de repente, como numa queda de energia. O próprio navegador diz quais processos são dele. */
-async function matarNavegador(contexto: BrowserContext) {
-  const cdp = await contexto.browser()!.newBrowserCDPSession();
-  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
-  expect(processInfo.some((p) => p.type === 'browser')).toBe(true);
-  for (const { id } of processInfo) {
-    try { process.kill(id, 'SIGKILL'); } catch { /* já caiu junto com o principal */ }
-  }
-  const vivo = (id: number) => { try { process.kill(id, 0); return true; } catch { return false; } };
-  await expect.poll(() => processInfo.filter((p) => vivo(p.id)).length).toBe(0);
-}
+/** O aparelho não guardou o registro em lugar nenhum, por falta de espaço, por exemplo; a fila do Firestore ficou. */
+const perderRegistros = (page: Page) => page.evaluate(() => new Promise<void>((sim, nao) => {
+  Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')).forEach((c) => localStorage.removeItem(c));
+  const pedido = indexedDB.open('smartlist-pendentes');
+  pedido.onerror = () => nao(pedido.error);
+  pedido.onsuccess = () => {
+    const transacao = pedido.result.transaction('operacoes', 'readwrite');
+    transacao.objectStore('operacoes').clear();
+    transacao.oncomplete = () => { pedido.result.close(); sim(); };
+  };
+}));
 
 async function semInternet(context: BrowserContext, page: Page, sem: boolean) {
   await context.setOffline(sem);
@@ -313,13 +284,12 @@ test('a sessão cai e a mesma pessoa volta: nada é apagado e a baixa chega', as
   await expect(page.getByText(/pendente|Enviando|aceita/)).toBeHidden({ timeout: 20_000 });
 });
 
-test('registro perdido numa queda: sair pergunta ao Firestore e avisa que pode haver algo a enviar', async ({ page, context }) => {
+test('registro perdido nos dois lugares: sair pergunta ao Firestore e avisa que pode haver algo a enviar', async ({ page, context }) => {
   const ref = await comAna(page);
   await semInternet(context, page, true);
   await baixar(page, ref, 2000);
   await naFila(page);
-  // O navegador morreu antes de gravar o localStorage no disco; a fila do Firestore ficou.
-  await page.evaluate(() => Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')).forEach((c) => localStorage.removeItem(c)));
+  await perderRegistros(page);
   await page.reload();
   await uidDe(page);
   await expect(barra(page, 'Sem conexão')).toBeVisible();
@@ -417,12 +387,8 @@ test('dono e saída desatualizados no localStorage não apagam a cópia nem a fi
 for (const via of ['sair', 'sessão cai']) {
   test(`o navegador morre depois da troca de pessoa (${via}): a baixa da Bia não se perde`, async () => {
     test.setTimeout(120_000);
-    const pasta = await mkdtemp(join(tmpdir(), 'perfil-'));
-    const abrir = () => chromium.launchPersistentContext(pasta, {
-      baseURL: 'http://localhost:4173', executablePath: process.env.CHROMIUM_PATH || undefined,
-    });
-    let contexto = await abrir();
-    try {
+    await comPerfil(async ({ abrir, morrer }) => {
+      let contexto = await abrir();
       let page = contexto.pages()[0]!;
       await comAna(page);
       await page.waitForTimeout(15_000); // tempo de o navegador levar ao disco o que sabe da Ana
@@ -438,9 +404,7 @@ for (const via of ['sair', 'sessão cai']) {
       await naFila(page);
       await page.waitForTimeout(3000);
 
-      await matarNavegador(contexto);
-      await new Promise((r) => setTimeout(r, 1500));
-      for (const trava of globSync(`${pasta}/Singleton*`)) await rm(trava, { force: true });
+      await morrer();
       contexto = await abrir();
       await contexto.setOffline(true);
       page = contexto.pages()[0]!;
@@ -450,11 +414,7 @@ for (const via of ['sair', 'sessão cai']) {
       expect((await abrirItem(page, ref)).baixada).toBe(2000);
       await contexto.setOffline(false);
       await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
-    } finally {
-      await contexto.close().catch(() => {});
-      // No Windows, os arquivos demoram um instante para ser liberados.
-      await rm(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    }
+    });
   });
 }
 
@@ -517,7 +477,7 @@ test('fechar o aviso de sair devolve o foco ao botão, mesmo depois da espera', 
   await semInternet(context, page, true);
   await baixar(page, ref, 2000);
   await naFila(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')).forEach((c) => localStorage.removeItem(c)));
+  await perderRegistros(page);
   await page.reload();
   await uidDe(page);
   await botaoSair(page).focus();

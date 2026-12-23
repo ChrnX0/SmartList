@@ -3,6 +3,7 @@
 // recusa que aconteceu depois de o app ser fechado. Por isso cada gravação deixa aqui um registro.
 import { doc, getDocFromServer, waitForPendingWrites, type DocumentSnapshot } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
+import { apagarDaCopia, apagarPessoaDaCopia, esperarCopia, ligarCopia, mudarNaCopia, porNaCopia, type Linha } from './copia-pendentes';
 import { auth, db } from './firebase';
 
 export type Json = string | number | boolean | null | Json[] | { [chave: string]: Json };
@@ -43,13 +44,16 @@ export type Operacao = NovaOperacao & {
 // Uma chave por operação: duas abas gravam ao mesmo tempo sem uma apagar o registro da outra.
 const PREFIXO = 'smartlist:pendente:';
 
+// O que voltou do IndexedDB e não coube no localStorage.
+const reserva = new Map<string, Operacao>();
+
 // As operações feitas nesta aba. É também a reserva para quando o localStorage falha.
 const daAba = new Map<string, Operacao>();
 
 // Cada aba segura uma trava enquanto existe; o navegador a solta quando a aba fecha ou trava de vez.
 // É assim que as outras sabem se quem gravou ainda está lá para dar o resultado.
 const travas = globalThis.navigator?.locks as LockManager | undefined; // navegador antigo não tem
-const esquecidas = new Set<string>(); // para não voltarem se o localStorage não deixar apagar
+const esquecidas = new Set<string>(); // para não voltarem se o localStorage não deixar apagar, ou por algo atrasado
 const nomeTrava = (aba: string) => `smartlist:aba:${aba}`;
 const ABA = globalThis.crypto.randomUUID?.() ?? String(Math.random()); // sem https o navegador não oferece randomUUID
 void travas?.request(nomeTrava(ABA), { mode: 'exclusive' }, () => new Promise(() => {})).catch(() => {});
@@ -57,7 +61,9 @@ void travas?.request(nomeTrava(ABA), { mode: 'exclusive' }, () => new Promise(()
 const meuUid = () => auth.currentUser?.uid ?? '';
 
 // ---------- Guardar ----------
-// O localStorage pode falhar (navegação privada, memória cheia). A gravação de verdade não depende dele.
+// Cada registro fica em dois lugares. O localStorage responde na hora e avisa as outras abas, mas chega ao disco com atraso.
+// O IndexedDB (copia-pendentes.ts) chega na hora, mas demora a responder: serve para devolver, ao abrir, o que uma queda levou.
+// Os dois podem falhar (navegação privada, memória cheia). A gravação de verdade não depende deles.
 
 function tentar<T>(fazer: () => T, senao: T): T {
   try {
@@ -79,6 +85,7 @@ function todas(): Operacao[] {
     const op = lerGuardada(chave);
     if (op && !porId.has(op.id) && !esquecidas.has(op.id)) porId.set(op.id, op);
   }
+  for (const op of reserva.values()) if (!porId.has(op.id)) porId.set(op.id, op);
   return [...porId.values()].sort((a, b) => a.em - b.em);
 }
 
@@ -87,23 +94,78 @@ const minhas = (uid = meuUid()) => todas().filter((op) => op.uid === uid);
 /** Tudo o que está registrado desta pessoa: o que ainda não chegou e as recusas não dispensadas. */
 export const operacoesDaPessoa = (): Operacao[] => minhas();
 
-function guardar(op: Operacao) {
+const noLocalStorage = (op: Operacao) => tentar(() => { localStorage.setItem(PREFIXO + op.id, JSON.stringify(op)); return true; }, false);
+
+function guardar(op: Operacao, naCopia = mudarNaCopia) {
+  if (esquecidas.has(op.id)) return; // a pessoa saiu, ou já viu
   if (daAba.has(op.id)) daAba.set(op.id, op);
-  tentar(() => localStorage.setItem(PREFIXO + op.id, JSON.stringify(op)), undefined);
+  noLocalStorage(op);
+  naCopia(op);
   avisarMudanca();
 }
 
-function esquecer(id: string) {
+function tirarDaqui(id: string) {
   daAba.delete(id);
+  reserva.delete(id);
   esquecidas.add(id);
   tentar(() => localStorage.removeItem(PREFIXO + id), undefined);
+}
+
+function esquecer(id: string) {
+  tirarDaqui(id);
+  apagarDaCopia([id]);
   avisarMudanca();
 }
 
 /** Apaga os registros de uma pessoa; usado quando ela sai deste aparelho. */
 export function esquecerPessoa(uid: string): void {
-  for (const op of minhas(uid)) esquecer(op.id);
+  const ids = minhas(uid).map((op) => op.id);
+  ids.forEach(tirarDaqui);
+  // O IndexedDB pode ter mais, e responder só depois. O que esta aba gravar até lá já é de quem entrou de novo: fica.
+  apagarPessoaDaCopia(uid, ids, (id) => daAba.has(id), (achados) => { achados.forEach(tirarDaqui); avisarMudanca(); });
+  avisarMudanca();
 }
+
+/** Ao abrir: traz do IndexedDB o que falta aqui e devolve o que falta lá, como os registros de uma versão antiga do app. */
+function juntar(daCopia: Linha[]): Linha[] {
+  const aqui = new Map(todas().map((op) => [op.id, op]));
+  const faltaLa = new Map<string, Linha>(aqui);
+  for (const linha of daCopia) {
+    const { id } = linha;
+    const minha = aqui.get(id);
+    if ('apagada' in linha) {
+      if (!minha) continue;
+      // O localStorage voltou velho de uma queda. A marca é renovada: ele pode voltar velho outra vez.
+      tirarDaqui(id);
+      faltaLa.set(id, { id, apagada: Date.now() });
+    } else if (esquecidas.has(id)) {
+      faltaLa.set(id, { id, apagada: Date.now() });
+    } else if (!minha || (linha.recusada && !minha.recusada)) {
+      // Recusada não volta a ser pendente: entre as duas versões, vale a que sabe da recusa.
+      if (!noLocalStorage(linha)) reserva.set(id, linha);
+      faltaLa.delete(id);
+    } else if (linha.recusada === minha.recusada) faltaLa.delete(id);
+  }
+  avisarMudanca();
+  return [...faltaLa.values()];
+}
+
+// Outra aba mexeu num registro. Pode ser de uma versão antiga do app, que só conhece o localStorage.
+globalThis.addEventListener?.('storage', ({ key, newValue }: StorageEvent) => {
+  if (!key?.startsWith(PREFIXO)) return;
+  const id = key.slice(PREFIXO.length);
+  if (newValue !== null) {
+    // Ela abriu bem na hora em que este era apagado aqui, e o trouxe de volta.
+    if (esquecidas.has(id)) tentar(() => localStorage.removeItem(key), undefined);
+    return;
+  }
+  const minha = daAba.get(id);
+  if (minha && !minha.recusada) return; // ainda espera resposta nesta aba
+  // A pessoa tocou em "Entendi" na outra aba: a recusa some daqui também.
+  daAba.delete(id);
+  reserva.delete(id);
+  apagarDaCopia([id]);
+});
 
 // ---------- Contar ----------
 
@@ -112,17 +174,11 @@ function avisarMudanca() { observadores.forEach((avisar) => avisar()); }
 
 /** Chama `avisar` quando algo muda aqui ou em outra aba. Devolve como parar. */
 export function observarPendentes(avisar: () => void): () => void {
-  const deOutraAba = (evento: StorageEvent) => {
-    // A pessoa tocou em "Entendi" na outra aba: a recusa some daqui também.
-    const id = evento.key?.startsWith(PREFIXO) && evento.newValue === null ? evento.key.slice(PREFIXO.length) : '';
-    if (daAba.get(id)?.recusada) daAba.delete(id);
-    avisar();
-  };
   observadores.add(avisar);
-  window.addEventListener('storage', deOutraAba);
+  window.addEventListener('storage', avisar);
   return () => {
     observadores.delete(avisar);
-    window.removeEventListener('storage', deOutraAba);
+    window.removeEventListener('storage', avisar);
   };
 }
 
@@ -180,7 +236,7 @@ export const agora = () => (ultimoInstante = Math.max(Date.now(), ultimoInstante
 export function enviar(nova: NovaOperacao, gravar: () => Promise<void>): void {
   const op: Operacao = { ...nova, id: crypto.randomUUID(), uid: meuUid(), em: agora(), aba: ABA };
   daAba.set(op.id, op);
-  guardar(op); // antes de gravar: se o app fechar no meio, sobra um aviso, nunca um sumiço
+  guardar(op, porNaCopia); // antes de gravar: se o app fechar no meio, sobra um aviso, nunca um sumiço
   void acompanhar(op, gravar);
 }
 
@@ -351,6 +407,7 @@ export function vigiarAntigas(): () => void {
  * Pode demorar (sem internet, não termina): nenhuma tela deve esperar por ela.
  */
 export async function conferirAntigas(): Promise<Operacao[]> {
+  await esperarCopia(5000); // uma gravação que só está lá pode explicar a anterior
   const uid = meuUid();
   const abertas = await abasAbertas();
   const antigas = deFora().filter((op) => !op.aba || !abertas.has(nomeTrava(op.aba)));
@@ -360,7 +417,7 @@ export async function conferirAntigas(): Promise<Operacao[]> {
   const naoAceitas = await Promise.all(antigas.map(async (op) => {
     const resultado = await julgar(op, outras);
     // Outra aba pode ter resolvido esta enquanto conferíamos.
-    if (resultado === 'depois' || !lerGuardada(PREFIXO + op.id)) return null;
+    if (resultado === 'depois' || !(lerGuardada(PREFIXO + op.id) ?? reserva.get(op.id))) return null;
     if (resultado === 'aceita') {
       esquecer(op.id);
       return null;
@@ -374,3 +431,5 @@ export async function conferirAntigas(): Promise<Operacao[]> {
   }));
   return naoAceitas.filter((op) => op !== null);
 }
+
+ligarCopia(juntar);

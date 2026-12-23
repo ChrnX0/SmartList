@@ -3,6 +3,7 @@ import { terminate, waitForPendingWrites } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { desligarAparelho } from './aparelho';
 import { esquecerCancelamentos, haCancelamentosPorVer } from './cancelamentos';
+import { copiaEmDia, copiaPronta, esperarCopia } from './copia-pendentes';
 import { desligarEspera } from './espera';
 import { auth, db } from './firebase';
 import {
@@ -26,7 +27,8 @@ export function useSessao(): Sessao {
     let mudancas = 0;
     const mostrar = (nova: Sessao) => { if (ativo) setSessao(nova); };
     const semUsuario = (estado: Exclude<Sessao['estado'], 'dentro'>) => mostrar({ estado, usuario: null });
-    void terminarSaida(() => semUsuario('saindo')).then((fim) => {
+    // Com a contagem completa antes de alguém aparecer dentro, o número não muda na frente da pessoa.
+    void Promise.all([terminarSaida(() => semUsuario('saindo')), esperarCopia(1000)]).then(([fim]) => {
       if (!ativo) return;
       if (fim !== 'pronto') return semUsuario(fim);
       parar = onAuthStateChanged(auth, async (usuario) => {
@@ -79,6 +81,7 @@ function terminarSaida(aoComecar: () => void): Promise<'pronto' | 'sobras' | 'fa
       if (!(await comPrazo(signOut(auth)))) return false;
       esquecerPessoa(uid);
       esquecerCancelamentos(uid);
+      await copiaEmDia(1000);
       return concluirSaida();
     }).catch(() => false);
     return limpo ? 'pronto' : 'sobras';
@@ -123,8 +126,11 @@ let encerrado = false;
 
 // ---------- Sair ----------
 
-/** Espera o Firestore enviar tudo o que está na fila dele. Sem internet, só termina se a fila estiver vazia. */
-export const filaEnviada = () => waitForPendingWrites(db);
+/**
+ * Espera o Firestore enviar tudo o que está na fila dele e a contagem estar completa. Sem internet, só termina se a fila
+ * estiver vazia. Sem a contagem completa, "não há mais nada" poderia esconder uma recusa.
+ */
+export const filaEnviada = () => Promise.all([waitForPendingWrites(db), copiaPronta()]);
 
 /**
  * Sai do app, a não ser que a pessoa precise saber de algo antes; aí nada acontece e devolve o motivo:
@@ -134,8 +140,8 @@ export const filaEnviada = () => waitForPendingWrites(db);
  */
 export async function sair(haAviso = false): Promise<'saiu' | 'ha-pendentes' | 'talvez-pendentes' | 'ha-recusas'> {
   if (contarPendentes() > 0) return 'ha-pendentes';
-  // A contagem vive no localStorage, que o navegador grava no disco com atraso: numa queda ela pode se perder
-  // e a baixa continuar na fila. Por isso pergunta também ao Firestore.
+  // A contagem pode não saber de tudo: o app acabou de abrir, ou o aparelho não deixou guardar o registro.
+  // Por isso pergunta também ao Firestore.
   const enviou = await comPrazo(filaEnviada(), 2000);
   if (contarPendentes() > 0) return 'ha-pendentes';
   if (!enviou) return 'talvez-pendentes';
@@ -166,7 +172,8 @@ export async function sairMesmoAssim(): Promise<void> {
   esquecerCancelamentos(uid);
   avisarOutrasAbas();
   await umaPorVez(async () => {
-    await comPrazo(terminate(db)); // o banco precisa estar parado para ser apagado
+    // O banco precisa estar parado para ser apagado; e os registros desta pessoa, apagados antes de recarregar.
+    await Promise.all([comPrazo(terminate(db)), copiaEmDia(1000)]);
     await concluirSaida();
   }).catch(console.error); // a marca ficou: a próxima abertura termina
   recomecar();
