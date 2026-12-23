@@ -101,7 +101,7 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
   // O que se lê na tela vem junto e na mesma ordem: é o que diz quem usa o app por voz.
   const lido = !falta ? emFrases(nome, detalhes)
     : apoio === falta ? emFrases(`${nome}: ${falta}`, detalhes)
-      : `${emFrases(comVirgula(nome, apoio), detalhes)}: ${faltaDe(i)}`;
+      : `${emFrases(comVirgula(nome, apoio), detalhes)}${detalhes ? ',' : ':'} ${faltaDe(i)}`;
   return (
     <li className={`${estilos.item} ${parada ? estilos.parada : ''}`} data-item={i.id} aria-label={nome} inert={!!parada} style={{ height: parada?.altura }}>
       <Quem nome={nome} quem={quem} aoTocar={() => acoes.abrirHistorico(i)} />

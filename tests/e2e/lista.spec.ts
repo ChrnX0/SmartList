@@ -4,7 +4,7 @@ import { collection, doc, getDocs, query, setDoc, where, type DocumentData } fro
 import { abrir, botao, elo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, TEXTO, titulo, tudoEnviado } from './apoio';
 
 const linha = (page: Page, nome: string) => page.getByRole('listitem', { name: nome, exact: true });
-const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}(, [^:]+)?: falta`) });
+const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}[,:.].*falta`) });
 const concluir = (page: Page, nome: string) => botao(page, new RegExp(`^Baixa de tudo: ${nome}`));
 const grupo = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}`) });
 /** Depois de uma baixa. A seção aparece quando a linha concluída sai, e por 0,3 s a tela ignora toques no que acabou de mudar de lugar. */

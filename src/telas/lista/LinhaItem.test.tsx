@@ -104,5 +104,5 @@ test('desligada: a baixa não responde até a tela mostrar a anterior', () => {
 test('o que mais o item tem aparece embaixo do nome e no nome do botão', () => {
   abrir({ detalhes: 'Entrega: 12/01' });
   expect(linha().textContent).toContain('Entrega: 12/01');
-  expect(botao(/^Morango, caixa A\. Entrega: 12\/01: faltam 6\. Dar baixa em parte$/)).toBeTruthy();
+  expect(botao(/^Morango, caixa A\. Entrega: 12\/01, faltam 6\. Dar baixa em parte$/)).toBeTruthy();
 });
