@@ -153,7 +153,7 @@ Página oficial: [Spend caps](https://firebase.google.com/docs/projects/billing/
 
 Se o serviço ainda não aparecer na lista, anote e volte aqui depois de publicar as funções (fim do passo 12).
 
-**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora. Depois de uma pausa, para cada acesso de espaço mudado nesse período, tire o acesso e dê de novo; se era para tirar, dê e tire outra vez. Salvar sem mudar nada não adianta.
+**Quando o limite é atingido:** as funções param até o mês virar ou até você liberar. Os avisos param de chegar, as datas de conclusão param de ser marcadas e quem você tirar de um espaço continua vendo as listas dele. Tirar a pessoa da empresa ou direto da lista continua valendo na hora. Depois que as funções voltam, a rotina das 3h30 da madrugada seguinte acerta sozinha os acessos. Se não puder esperar, tire o acesso e dê de novo; se era para tirar, dê e tire outra vez. Salvar sem mudar nada não adianta. As datas de conclusão que faltaram não voltam, mas o item continua concluído.
 
 ## 9. Criar a chave dos avisos (Web Push)
 
@@ -299,35 +299,42 @@ Se `publicar` ficar vermelho em `firebase deploy --only functions`, as regras j�
 
 ### Liberar as Cloud Functions
 
-Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/projects/iam/permissions), [Firebase Cloud Messaging roles](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging), [Eventarc roles](https://docs.cloud.google.com/eventarc/docs/roles-permissions) e [Troubleshoot Cloud Run functions](https://docs.cloud.google.com/functions/docs/troubleshooting)
+Páginas oficiais: [Firebase IAM permissions](https://firebase.google.com/docs/projects/iam/permissions), [Firebase Cloud Messaging roles](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging), [Eventarc roles](https://docs.cloud.google.com/eventarc/docs/roles-permissions), [Troubleshoot Cloud Run functions](https://docs.cloud.google.com/functions/docs/troubleshooting), [Schedule functions](https://firebase.google.com/docs/functions/schedule-functions) e [Cloud Scheduler roles](https://docs.cloud.google.com/scheduler/docs/access-control)
 
-**Por quê:** as Cloud Functions são o código que espalha os acessos, marca as datas de conclusão e envia os avisos no celular. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`. Não convide ninguém antes de as funções estarem publicadas.
+**Por quê:** as Cloud Functions são o código que espalha os acessos, marca as datas de conclusão e envia os avisos no celular. Uma delas roda sozinha toda madrugada e conserta o acesso que tiver ficado para trás. Antes da primeira publicação, o Google precisa ligar alguns serviços e dar permissões. Faça uma vez só, depois dos passos 6 (Blaze), 8 (limite de gasto) e da criação do `publicador-github`. Não convide ninguém antes de as funções estarem publicadas.
 
-> **Não testei esta parte num projeto de verdade.** Se aparecer `ERROR`, pare, copie a mensagem e mande no chat.
+> **Não testei esta parte num projeto de verdade.** A lógica do bloco foi testada só com um `gcloud` de mentira.
 
 1. Abra o [Google Cloud](https://console.cloud.google.com/) com a conta dona do projeto e escolha o SmartList no alto. → O nome do projeto aparece no topo.
 2. Clique em **Activate Cloud Shell**, o ícone `>_` no alto à direita. → Uma janela preta abre embaixo. Se pedir autorização, aceite.
 3. Digite `gcloud config set project ` seguido do ID do projeto (passo 2) e aperte Enter. → `Updated property [core/project]`.
 4. Copie o bloco abaixo inteiro, cole na janela preta e aperte Enter. → Várias linhas; leva alguns minutos.
-5. Espere a última linha. → `PRONTO`.
+5. Espere a última linha. → `PRONTO`. Se aparecer `FALTOU`, a lista diz o que não deu certo e o que fazer. Não siga sem o `PRONTO`.
 6. Espere mais 5 minutos. → Nada muda na tela. Por quê: as permissões demoram um pouco a valer.
 7. No GitHub, repita **Publicar as regras**, acima. → `publicar` fica verde por inteiro.
-8. No Firebase, abra **Functions** (o lugar no menu pode variar). → Seis funções em `southamerica-east1`: `aoCriarHistorico`, que envia os avisos, e cinco com nome começado por `aoMudar` (`AcessoEspaco`, `AcessoLista`, `AcessoMembro`, `Convite` e `Item`).
+8. No Firebase, abra **Functions** (o lugar no menu pode variar). → Sete funções em `southamerica-east1`: `aoCriarHistorico`, que envia os avisos, `refazerAcessos`, que roda às 3h30, e cinco com nome começado por `aoMudar` (`AcessoEspaco`, `AcessoLista`, `AcessoMembro`, `Convite` e `Item`).
 
-**Já tinha rodado o bloco antes de os avisos existirem?** Rode de novo inteiro: repetir não estraga nada, e ele agora traz a permissão de enviar.
+**Já tinha rodado o bloco antes?** Rode de novo inteiro: repetir não estraga nada, e ele agora traz a permissão de enviar avisos e a de agendar.
 
 ```bash
-P=$(gcloud config get-value project)
-N=$(gcloud projects describe $P --format='value(projectNumber)')
-gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com storage.googleapis.com compute.googleapis.com fcm.googleapis.com fcmregistrations.googleapis.com firebaseinstallations.googleapis.com
-gcloud beta services identity create --service=pubsub.googleapis.com --project=$P --quiet
-gcloud beta services identity create --service=eventarc.googleapis.com --project=$P --quiet
-dar() { gcloud projects add-iam-policy-binding $P --member="serviceAccount:$1" --role="$2" --condition=None --quiet > /dev/null || echo "ERROR em $2"; }
+P=$(gcloud config get-value project 2> /dev/null)
+N=$(gcloud projects describe "$P" --format='value(projectNumber)')
+FALTA=""
+fazer() { O_QUE=$1; shift; echo "... $O_QUE"; "$@" > /dev/null || FALTA="$FALTA
+- $O_QUE"; }
+dar() { fazer "papel $2 para $1" gcloud projects add-iam-policy-binding "$P" --member="serviceAccount:$1" --role="$2" --condition=None --quiet; }
+liberar() {
+if [ -z "$N" ]; then FALTA="
+- achar o projeto: repita o item 3 e confira o ID"; return; fi
+fazer "ligar os serviços" gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com storage.googleapis.com compute.googleapis.com cloudscheduler.googleapis.com fcm.googleapis.com fcmregistrations.googleapis.com firebaseinstallations.googleapis.com --project="$P"
+fazer "conta do Pub/Sub" gcloud beta services identity create --service=pubsub.googleapis.com --project="$P" --quiet
+fazer "conta do Eventarc" gcloud beta services identity create --service=eventarc.googleapis.com --project="$P" --quiet
 ROBO=publicador-github@$P.iam.gserviceaccount.com
 dar $ROBO roles/cloudfunctions.admin
 dar $ROBO roles/iam.serviceAccountUser
 dar $ROBO roles/serviceusage.serviceUsageAdmin
 dar $ROBO roles/artifactregistry.admin
+dar $ROBO roles/cloudscheduler.admin
 dar $ROBO roles/firebasecloudmessaging.viewer
 CONTA=$N-compute@developer.gserviceaccount.com
 dar $CONTA roles/cloudbuild.builds.builder
@@ -336,7 +343,10 @@ dar $CONTA roles/eventarc.eventReceiver
 dar $CONTA roles/datastore.user
 dar $CONTA roles/firebasecloudmessaging.admin
 dar service-$N@gcp-sa-pubsub.iam.gserviceaccount.com roles/iam.serviceAccountTokenCreator
-echo PRONTO
+}
+liberar
+if [ -z "$FALTA" ]; then echo PRONTO; else echo "FALTOU:$FALTA
+O que fazer: espere 2 minutos e cole o bloco inteiro de novo. Se faltar outra vez, copie tudo e mande no chat."; fi
 ```
 
 | Quem recebe | Papel | Para quê | Conferido? |
@@ -344,12 +354,15 @@ echo PRONTO
 | Robô do GitHub | Cloud Functions Admin e Service Account User | Publicar as funções | Sim, na documentação do Firebase |
 | Robô | Service Usage Admin | Ligar serviços que o Firebase conferir a cada publicação | Documentado para ligar serviços; exigido a cada publicação é conclusão minha, lendo o programa do Firebase |
 | Robô | Artifact Registry Administrator | Ligar a limpeza das versões antigas, que ocupam espaço pago | O programa do Firebase pede este papel na mensagem de erro |
+| Robô | Cloud Scheduler Admin | Criar e mudar o horário da rotina da madrugada | Sim: é o único papel pronto do Google que cria e muda agendamentos |
 | Robô | Firebase Cloud Messaging API Viewer | Ler a identificação do projeto (`firebase.projects.get`), sem ler os dados | A permissão está nele, na documentação; que ela seja suficiente, não confirmei |
 | Conta que roda as funções | Cloud Build Service Account | Montar as funções | Sim |
 | Conta que roda as funções | Cloud Run Invoker e Eventarc Event Receiver | Receber o aviso de cada mudança no banco | Sim |
 | Conta que roda as funções | Cloud Datastore User | Ler e gravar no banco | Não confirmei se já viria pronta; dar de novo não faz mal |
 | Conta que roda as funções | Firebase Cloud Messaging API Admin | Enviar os avisos no celular | A permissão de enviar (`cloudmessaging.messages.create`) está nele, na documentação; que ele seja suficiente, só o primeiro envio de verdade confirma |
 | Serviço Pub/Sub do Google | Service Account Token Creator | Entregar os avisos | Pela documentação já viria pronto, mas o programa do Firebase procura por ele e para se não achar |
+
+**Quanto custa a rotina:** um agendamento. O Google dá 3 por mês sem cobrar, por conta de faturamento; do quarto em diante são US$ 0,10 por mês cada ([preços do Cloud Scheduler](https://cloud.google.com/scheduler/pricing), visto em 23/12/2026). A rotina também gasta leituras do banco: no meu teste, com 10 pessoas e 100 listas, cerca de 1.500 por dia, 3% das 50 mil grátis.
 
 **Atenção:** com estes papéis, a chave do GitHub passa a poder publicar código que lê e altera todos os dados. Ela já era segredo; agora vale mais ainda.
 
@@ -372,3 +385,5 @@ Página oficial: [Use web apps](https://support.google.com/chrome/answer/9658361
 - [ ] Desligue o modo avião. → "Sem conexão" some sozinho.
 
 **Conte no chat:** o endereço `nome.pages.dev` e o que aconteceu em cada item. Se o login falhar pelo ícone, diga em qual item parou e o que apareceu na tela. Há um plano pronto para esse caso.
+
+**Depois disso:** faça o [ensaio geral](ensaio.md) com três celulares e a [troca para o endereço definitivo](dominio.md) antes de chamar a equipe.
