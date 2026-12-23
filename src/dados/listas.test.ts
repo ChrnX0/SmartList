@@ -33,7 +33,6 @@ vi.mock('firebase/firestore', async (original) => {
     doc: (onde: { path?: string }, path?: string) => (path ? { path } : { path: `${onde.path}/n${++falso.ids}`, id: `n${falso.ids}` }),
     query: (c: { path: string }, ...filtros: string[]) => ({ path: c.path, filtros }),
     where: (...f: string[]) => f.join(' '),
-    limit: (n: number) => `limite ${n}`,
     arrayRemove: (...tira: unknown[]) => ({ tira }),
     arrayUnion: (...poe: unknown[]) => ({ poe }),
     serverTimestamp: () => 'agora',
@@ -114,13 +113,15 @@ test('recusa tira as listas da tela, confere se a pessoa saiu e tenta de novo ca
   expect(tela.current).toMatchObject({ listas: [{ id: 'l1' }], falhou: false });
 });
 
-test('escuta muda: sem resposta do servidor, pergunta de novo por outro caminho', () => {
+test('escuta muda: sem resposta do servidor, desliga e pergunta de novo', () => {
   const tela = naTela();
   act(() => { escuta('listas').dados(resposta([], true)); escuta('espacos').dados(resposta([])); });
   expect(tela.current.confirmado).toBe(false);
+  const [muda, respondeu] = [escuta('listas'), escuta('espacos')];
   act(() => { vi.advanceTimersByTime(10_000); });
-  expect(escuta('listas').filtros).toEqual([expect.stringMatching(/^limite \d+$/)]);
-  expect(escuta('espacos').filtros).toEqual([]); // este respondeu
+  expect(escuta('listas')).not.toBe(muda);
+  expect(escuta('espacos')).toBe(respondeu);
+  expect(escutas).toHaveLength(2);
   act(() => { escuta('listas').dados(resposta([lista()])); });
   expect(tela.current).toMatchObject({ confirmado: true, listas: [{ id: 'l1' }] });
 });

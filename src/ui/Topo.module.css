@@ -1,0 +1,31 @@
+.topo {
+  display: flex;
+  align-items: center;
+  min-height: var(--altura-topo);
+  margin: calc(-1 * var(--espaco-medio)) 0 0 calc(-1 * var(--espaco-medio));
+}
+
+.topo h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--espaco-minimo) 0;
+  font-size: var(--letra-titulo);
+  font-weight: var(--peso-forte);
+  overflow-wrap: anywhere;
+}
+
+.topo button {
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: var(--toque-minimo);
+  height: var(--toque-minimo);
+  padding: 0 0 0 var(--espaco-minimo);
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}

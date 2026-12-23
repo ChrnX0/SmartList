@@ -1,7 +1,7 @@
 // Os espaços e as listas da empresa aberta, sempre atualizados pelo banco, e tudo o que grava neles.
 // O estado fica aqui, e não numa tela, para a pessoa ir e voltar entre as telas sem carregar de novo.
 import {
-  arrayRemove, arrayUnion, collection, doc, limit, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  arrayRemove, arrayUnion, collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
   type QueryConstraint, type QuerySnapshot,
 } from 'firebase/firestore';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -60,11 +60,9 @@ let fontes: Fonte[] = [];
 const RESPOSTA = 10_000;
 
 /**
- * Medido no emulador: depois que a pessoa é removida e volta, a mesma busca pode ficar muda, sem resposta nem erro (ver
- * empresa.ts). O Firestore reaproveita buscas iguais; com um limite diferente a cada tentativa, ela é nova e responde.
+ * Depois que a pessoa é removida e volta, a busca pode ficar muda, sem resposta nem erro (ver empresa.ts). Medido no
+ * emulador, com duas abas: desligar e pedir de novo basta para ela responder.
  */
-const outroCaminho = (tentativa: number) => limit(10_000 - (tentativa % 1000));
-
 function acompanhar(caminho: string, filtros: QueryConstraint[], guardar: (s: QuerySnapshot | null) => void): Fonte {
   let tentativas = 0;
   let marcada: ReturnType<typeof setTimeout> | undefined;
@@ -92,9 +90,8 @@ function acompanhar(caminho: string, filtros: QueryConstraint[], guardar: (s: Qu
   }
 
   function ligar() {
-    const extra = tentativas > 0 ? [outroCaminho(tentativas)] : [];
     marcar();
-    desligar = onSnapshot(query(collection(db, caminho), ...filtros, ...extra), { includeMetadataChanges: true }, (s) => {
+    desligar = onSnapshot(query(collection(db, caminho), ...filtros), { includeMetadataChanges: true }, (s) => {
       if (!s.metadata.fromCache) {
         fonte.confirmado = true;
         fonte.falhou = false;
@@ -174,34 +171,49 @@ export function vigiarListas(): () => void {
 
 // ---------- Listas de onde esta puxa dados ----------
 
+export interface ListasRef {
+  listas: Map<string, Lista>;
+  /** As que o servidor não deixou ler: ver `textoSemAcesso`. */
+  negadas: Set<string>;
+}
+
 /**
- * As listas de origem que a pessoa pode ler. Quem não é organizador pode ler uma delas sem ter papel nela, mas só
- * pedindo direto pelo código. A que o servidor recusa não vem: ver `textoSemAcesso`.
+ * As listas de onde esta puxa dados. Quem não é organizador pode ler uma delas sem ter papel nela, mas só pedindo direto
+ * pelo código. O servidor pode liberar a leitura um instante depois: a recusada é pedida de novo.
  */
-export function useListasRef(lista: Pick<Lista, 'campos' | 'referencias'> | null): Map<string, Lista> {
+export function useListasRef(lista: Pick<Lista, 'campos'> | null): ListasRef {
   const minhas = useListas();
   const empresaId = useEmpresa()?.empresa.id;
-  const [outras, setOutras] = useState(() => new Map<string, Lista>());
+  const [outras, setOutras] = useState(() => new Map<string, Lista | null>()); // null: recusada
   const ids = lista ? referenciasDe(lista.campos) : [];
   const faltam = ids.filter((id) => !minhas.some((l) => l.id === id)).sort().join(' ');
-  const liberadas = [...(lista?.referencias ?? [])].sort().join(' '); // mudou: a que foi recusada pode ter voltado
   useEffect(() => {
     setOutras(new Map());
     if (!empresaId || !faltam) return;
-    const mudar = (id: string, l: Lista | null) => setOutras((antes) => {
-      const depois = new Map(antes);
-      if (l) depois.set(id, l);
-      else depois.delete(id);
-      return depois;
+    const mudar = (id: string, l: Lista | null) => setOutras((antes) => new Map(antes).set(id, l));
+    const parar = faltam.split(' ').map((id) => {
+      let tentativas = 0;
+      let marcada: ReturnType<typeof setTimeout> | undefined;
+      let desligar = () => {};
+      const ligar = () => {
+        desligar = onSnapshot(doc(db, `empresas/${empresaId}/listas/${id}`), (s) => {
+          tentativas = 0;
+          if (s.exists() || !s.metadata.fromCache) mudar(id, s.exists() ? ler<Lista>(s) : null);
+        }, () => {
+          mudar(id, null);
+          marcada = setTimeout(ligar, Math.min(RESPOSTA * 2 ** tentativas++, 5 * 60_000));
+        });
+      };
+      ligar();
+      return () => { clearTimeout(marcada); desligar(); };
     });
-    const parar = faltam.split(' ').map((id) => onSnapshot(doc(db, `empresas/${empresaId}/listas/${id}`),
-      (s) => mudar(id, s.exists() ? ler<Lista>(s) : null), () => mudar(id, null)));
     return () => parar.forEach((p) => p());
-  }, [empresaId, faltam, liberadas]);
-  return new Map(ids.flatMap((id) => {
-    const l = minhas.find((x) => x.id === id) ?? outras.get(id);
-    return l ? [[id, l] as const] : [];
-  }));
+  }, [empresaId, faltam]);
+  const lidas = ids.map((id) => [id, minhas.find((x) => x.id === id) ?? outras.get(id)] as const);
+  return {
+    listas: new Map(lidas.flatMap(([id, l]) => (l ? [[id, l] as const] : []))),
+    negadas: new Set(lidas.flatMap(([id, l]) => (l === null ? [id] : []))),
+  };
 }
 
 // ---------- Gravar ----------

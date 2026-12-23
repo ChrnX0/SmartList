@@ -1,14 +1,18 @@
 import type { User } from 'firebase/auth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { vigiarCancelamentos } from './dados/cancelamentos';
-import { abrirEmpresa, mostrarConvites, useSituacao, vigiarEmpresa, type Situacao } from './dados/empresa';
+import { abrirEmpresa, mostrarConvites, useSituacao, vigiarEmpresa, type EmpresaAtual, type Situacao } from './dados/empresa';
 import { configFaltando } from './dados/firebase';
+import { vigiarListas } from './dados/listas';
 import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
 import { useSessao, type Sessao } from './dados/sessao';
 import { nomeOuEmail } from './dominio/convite';
+import { NovaLista } from './telas/editor-lista/NovaLista';
 import { Entrar } from './telas/entrar/Entrar';
 import { AceitarConvite, NAO_VALE } from './telas/inicio/AceitarConvite';
 import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
+import { Inicio } from './telas/inicio/Inicio';
+import { ListaSimples } from './telas/lista/ListaSimples';
 import { useAvisosDeCancelamento } from './telas/pessoas/Cancelamentos';
 import { Pessoas } from './telas/pessoas/Pessoas';
 import { Aviso } from './ui/Aviso';
@@ -19,6 +23,7 @@ import { Bloco } from './ui/Bloco';
 import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
 import { Escolha } from './ui/Campo';
+import { irPara, useRota } from './ui/rota';
 import { useConectado } from './ui/useConectado';
 import { useFocoDeVolta } from './ui/useFocoDeVolta';
 import estilos from './App.module.css';
@@ -48,6 +53,7 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
       {atual && (
         <>
           <h2 className={estilos.empresa}>{atual.empresa.nome}</h2>
+          <Inicio key={`listas ${atual.empresa.id}`} eu={atual.eu} />
           <Pessoas key={atual.empresa.id} atual={atual} convidados={convidados} incompleta={!conectado && daCopia} />
         </>
       )}
@@ -66,6 +72,17 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
   );
 }
 
+const Titulo = () => <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>;
+
+/** A tela de dentro que o endereço pede, ou null para o início. */
+function telaDaRota(rota: string, { eu }: EmpresaAtual): ReactNode {
+  const { pathname, search } = new URL(rota, window.location.origin);
+  const [, onde, id] = pathname.split('/');
+  if (onde === 'nova') return <NovaLista eu={eu} busca={search} />;
+  if (onde === 'lista' && id) return <ListaSimples key={id} id={id} />;
+  return null;
+}
+
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const recusas = useRecusas();
@@ -77,9 +94,19 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const antes = useRef({ estado, atual });
   const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
   const cancelamentos = useAvisosDeCancelamento();
+  const rota = useRota();
+  const tela = atual && telaDaRota(rota, atual);
 
   useEffect(() => vigiarEmpresa(usuario), [usuario]);
+  useEffect(() => vigiarListas(), [usuario]);
   useEffect(() => vigiarCancelamentos(), [usuario.uid]);
+
+  // A lista do endereço é da empresa que estava aberta: trocar de empresa, ou sair dela, leva ao início.
+  const abertaAntes = useRef(situacao.aberta);
+  useEffect(() => {
+    if (abertaAntes.current && abertaAntes.current !== situacao.aberta) irPara('/', true);
+    abertaAntes.current = situacao.aberta;
+  }, [situacao.aberta]);
 
   useEffect(() => {
     const { estado: estadoAntes, atual: era } = antes.current;
@@ -117,6 +144,7 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
 
   return (
     <>
+      {!tela && <Titulo />}
       <AvisoRecusa
         recusas={recusas}
         aoDispensar={(vistas) => {
@@ -125,21 +153,25 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
           document.getElementById('titulo')?.focus();
         }}
       />
-      <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm}
-        aoRecusar={(empresaId, botao) => { sumindo.current = botao; setRecusado(empresaId); }}
-        aoEsconder={(botao) => {
-          sumindo.current = botao;
-          setAviso({ texto: 'Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".' });
-        }}
-        aoMostrar={(botao) => {
-          sumindo.current = botao;
-          setAviso(null);
-          mostrarConvites();
-        }} />
-      <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
-        <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{usuario.displayName?.trim() && usuario.email && <small>{usuario.email}</small>}</p>
-        <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
-      </Bloco>
+      {tela ?? (
+        <>
+          <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm}
+            aoRecusar={(empresaId, botao) => { sumindo.current = botao; setRecusado(empresaId); }}
+            aoEsconder={(botao) => {
+              sumindo.current = botao;
+              setAviso({ texto: 'Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".' });
+            }}
+            aoMostrar={(botao) => {
+              sumindo.current = botao;
+              setAviso(null);
+              mostrarConvites();
+            }} />
+          <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
+            <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{usuario.displayName?.trim() && usuario.email && <small>{usuario.email}</small>}</p>
+            <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
+          </Bloco>
+        </>
+      )}
       <Aviso texto={aviso?.texto ?? null} acao={{ rotulo: 'Fechar', aoTocar: () => { setAviso(null); document.getElementById('titulo')?.focus(); } }} />
     </>
   );
@@ -181,7 +213,6 @@ function Casca({ pendentes, children }: { pendentes: number; children: ReactNode
     <>
       <BarraConexao pendentes={pendentes} />
       <main className={estilos.tela}>
-        <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>
         {children}
       </main>
       <AvisoVersao />
@@ -193,11 +224,17 @@ function AppConfigurado() {
   // A sessão fica aqui em cima porque a contagem é por pessoa: ela precisa ser refeita quando alguém entra.
   const sessao = useSessao();
   const pendentes = usePendentes();
+  const estavaDentro = useRef(false);
+  useEffect(() => {
+    // A próxima pessoa começa no início, não na lista que a anterior tinha aberta.
+    if (estavaDentro.current && sessao.estado !== 'dentro') irPara('/', true);
+    estavaDentro.current = sessao.estado === 'dentro';
+  }, [sessao.estado]);
   return (
     <Casca pendentes={pendentes}>
       {sessao.estado === 'dentro'
         ? <Dentro usuario={sessao.usuario} pendentes={pendentes} />
-        : <Bloco className={estilos.conteudo}><Conteudo sessao={sessao} /></Bloco>}
+        : <><Titulo /><Bloco className={estilos.conteudo}><Conteudo sessao={sessao} /></Bloco></>}
     </Casca>
   );
 }
@@ -206,6 +243,7 @@ export function App() {
   if (configFaltando.length === 0) return <AppConfigurado />;
   return (
     <Casca pendentes={0}>
+      <Titulo />
       <Bloco className={estilos.conteudo}>
         <p role="alert">O app ainda não foi configurado. Faltam: {configFaltando.join(', ')}.</p>
       </Bloco>

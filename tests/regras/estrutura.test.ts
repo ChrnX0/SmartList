@@ -1,5 +1,5 @@
 // As funções que gravam espaços e listas, no emulador e com as regras de verdade.
-import { collection, doc, getDocFromServer, getDocs, limit, query, where, type Firestore } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocs, query, where, type Firestore } from 'firebase/firestore';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ler } from '../../src/dados/itens';
 import { arquivarEspaco, arquivarLista, criarEspaco, criarLista, salvarEstrutura } from '../../src/dados/listas';
@@ -66,11 +66,11 @@ test('quem está em `criadores` cria só no espaço liberado; quem não está, e
   await respondido(2);
 });
 
-test('busca de listas: a organizadora pede todas, os outros só as suas, também com o limite usado quando a escuta fica muda', async () => {
-  const todas = (b: Firestore) => query(collection(b, `${e}/listas`), limit(9999));
+test('busca de listas: a organizadora pede todas, os outros só as suas', async () => {
+  const todas = (b: Firestore) => query(collection(b, `${e}/listas`));
   expect((await getDocs(todas(como('olga')))).size).toBe(2);
   await expect(getDocs(todas(como('ana')))).rejects.toMatchObject({ code: 'permission-denied' });
-  expect((await getDocs(query(collection(como('ana'), `${e}/listas`), where('leitores', 'array-contains', 'ana'), limit(9999)))).size).toBe(1);
+  expect((await getDocs(query(collection(como('ana'), `${e}/listas`), where('leitores', 'array-contains', 'ana')))).size).toBe(1);
 });
 
 test('duas organizadoras partem da mesma versão, sem uma ver a outra: ficam os campos das duas', async () => {
