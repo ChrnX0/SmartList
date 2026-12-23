@@ -484,8 +484,10 @@ const maior = (a: Papel | undefined, b: Papel): Papel => (a && PAPEIS.indexOf(a)
  * Convite feito para quem já está na empresa: soma os papéis dele aos que a pessoa tem, e o apaga. Nunca baixa um papel
  * nem tira acesso. Quem ainda vai entrar, ou entrou depois do convite, é com `aplicarConvite`.
  * Repetir não faz mal: o convite é o último a sair, e sem ele não há o que somar.
+ * `perdidoAte`: só a rotina diária usa. O aviso de quem entrou até essa hora já não chega mais, então o convite que ficou
+ * também é somado. Nunca por `aplicarConvite`: ele começa do zero, e apagaria o acesso dado à mão depois da entrada.
  */
-export async function somarConvite(db: Firestore, empresaId: string, id: string): Promise<void> {
+export async function somarConvite(db: Firestore, empresaId: string, id: string, perdidoAte?: Timestamp): Promise<void> {
   if (!idValido(id)) return;
   const empresa = db.doc(`empresas/${empresaId}`);
   // O cadastro guarda o e-mail como a pessoa o escreve, então a comparação não dá para fazer na busca.
@@ -493,12 +495,14 @@ export async function somarConvite(db: Firestore, empresaId: string, id: string)
   const membro = membros.docs.find((m) => String(m.get('email')).toLowerCase() === id);
   if (!membro || !idValido(membro.id)) return;
   const convite = await empresa.collection('convites').doc(id).get();
-  if (convite.exists) await somar(db, empresaId, convite, membro);
+  if (convite.exists) await somar(db, empresaId, convite, membro, perdidoAte);
   await conferirAssinadasPor(db, empresaId, membro.id);
 }
 
-async function somar(db: Firestore, empresaId: string, convite: DocumentSnapshot, membro: DocumentSnapshot): Promise<void> {
-  if (convite.get('email') !== convite.id || !membro.createTime || !veioDepois(convite, membro.createTime)) return;
+async function somar(db: Firestore, empresaId: string, convite: DocumentSnapshot, membro: DocumentSnapshot, perdidoAte?: Timestamp): Promise<void> {
+  if (convite.get('email') !== convite.id || !membro.createTime) return;
+  const daEntrada = !veioDepois(convite, membro.createTime);
+  if (daEntrada && !(perdidoAte && membro.createTime.valueOf() < perdidoAte.valueOf())) return;
   const uid = membro.id;
   /** Roda só se o convite e o cadastro ainda são os que foram lidos. Se mudaram, a mudança traz o próprio aviso. */
   const seVale = (fazer: (tx: FirebaseFirestore.Transaction, atual: DocumentSnapshot) => Promise<void>) => db.runTransaction(async (tx) => {
@@ -520,7 +524,8 @@ async function somar(db: Firestore, empresaId: string, convite: DocumentSnapshot
 
   await seVale(async (tx, atual) => {
     // Virar organizador só outro organizador decide, no app. O convite fica, sem papéis, para o app avisar quem o fez.
-    if (convite.get('organizador') !== true || atual.get('organizador') === true) tx.delete(convite.ref);
+    // O da entrada já foi usado: a pessoa entrou organizando, e se hoje não organiza é porque alguém mudou isso depois.
+    if (daEntrada || convite.get('organizador') !== true || atual.get('organizador') === true) tx.delete(convite.ref);
     else if (espacos.length + listas.length > 0) tx.update(convite.ref, { papeisEspaco: {}, papeisLista: {} });
   });
 }
