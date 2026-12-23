@@ -630,9 +630,10 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 
 **Limites que sobram do item (a):**
 - Queda nos primeiros milésimos de segundo depois do toque: o registro e a baixa podem se perder juntos.
-- Aparelho sem IndexedDB ou sem espaço: funciona como antes, só com o `localStorage`.
+- A garantia só vale depois que o IndexedDB abriu: um toque dado antes disso, seguido de queda, ainda pode perder o registro.
+- Aparelho sem IndexedDB ou sem espaço: funciona como antes, só com o `localStorage`. Se couber apagar mas não couber a marca, o registro é apagado sem ela, e um `localStorage` velho depois de uma queda pode trazê-lo de volta.
 - Uma aba com a versão antiga do app que apaga um registro enquanto nenhuma aba nova está aberta: uma recusa já vista pode aparecer mais uma vez.
-- Se o IndexedDB travar durante a saída, os registros da pessoa podem ficar no aparelho. Só ela os vê, quando entrar de novo.
+- Se o IndexedDB travar ou recusar tudo durante a saída, os registros da pessoa podem ficar no aparelho. `copiaEmDia` devolve false nesse caso, mas a saída segue assim mesmo, para não prender ninguém. Só ela os vê, quando entrar de novo.
 - `cancelamentos.ts` guarda o resultado de um convite cancelado só no `localStorage` e tem o mesmo defeito: numa queda logo depois do toque, a pessoa deixa de saber que o convidado já tinha entrado (3 de 3 vezes; fechando direito, nenhuma de 3). O cancelamento em si é contado e, se recusado, avisado. A solução não é a mesma: a chave é o convite, que pode ser cancelado de novo, e a marca de apagado impediria a segunda vez.
 
 **Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
