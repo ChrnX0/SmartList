@@ -19,3 +19,21 @@
   font-size: var(--letra-apoio);
   color: var(--cor-texto-suave);
 }
+
+/* Dentro da folha, que já tem margem. */
+.semBorda {
+  composes: pilha;
+  padding: 0;
+}
+
+.situacao {
+  margin: var(--espaco-medio) var(--espaco-pequeno) 0;
+}
+
+.situacao:empty {
+  display: none;
+}
+
+.criarEspaco {
+  margin-top: var(--espaco-medio);
+}

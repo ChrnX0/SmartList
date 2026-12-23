@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { FieldPath, type DocumentData, type DocumentSnapshot, type Firestore } from './banco.js';
-import { aponta, camposDe, idValido, leitoresDe, PAPEIS, papeisDe, textos, type Papel } from './conferir.js';
+import { aponta, camposDe, idValido, leitoresDe, PAPEIS, papeisDe, textos, versoesQueValem, type Papel } from './conferir.js';
 
 /** Uma lista de verdade tem um ou dois campos de referência. O teto impede uma lista inventada de custar caro. */
 const MAXIMO_REFERENCIAS = 20;
@@ -183,7 +183,7 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
       a.estado = estado;
       return a;
     };
-    // Primeiro bloqueia, olhando todas as versões; depois monta os campos. Bloqueio ganha de aprovação.
+    // Primeiro bloqueia, olhando todas as versões, também as que perderam; depois monta os campos. Bloqueio ganha de aprovação.
     for (const v of versoes) {
       for (const c of camposDe(v)) if (aponta(c) && !conferir(v.estruturaPor, c) && typeof c.id === 'string' && c.id !== '') bloqueados.add(c.id);
     }
@@ -191,7 +191,9 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
     const referencias = new Set<string>();
     // Por destino, as pessoas de quem esta lista depende: onde vale e onde espera.
     const dependencias = { assinantes: new Map<string, Set<string>>(), suspensos: new Map<string, Set<string>>() };
-    const campos = Array.isArray(lista.campos) ? lista.campos.map((c: unknown) => {
+    // Só a versão que vale de cada campo dá leitura, e só ela é gravada: a que perdeu poderia manter aberta uma ligação
+    // que alguém já removeu.
+    const campos = Array.isArray(lista.campos) ? versoesQueValem(lista.campos).map((c) => {
       const campo = camposDe({ campos: [c] })[0];
       if (!campo || !aponta(campo)) return c;
       const a = conferir(lista.estruturaPor, campo);

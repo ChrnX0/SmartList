@@ -43,7 +43,7 @@ export const defeitos = (page: Page) => page.evaluate(() => {
     const larguraMinima = e.closest('[role="group"]') ? 39.5 : 47.5;
     // A caixa de marcar é pequena, mas o texto ao lado também recebe o toque: vale o tamanho do conjunto.
     const toque = e.matches('[type="checkbox"]') ? e.closest('label')!.getBoundingClientRect() : r;
-    if (e.matches('button, input, select') && (toque.width < larguraMinima || toque.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
+    if (e.matches('button, input, select, textarea, a') && (toque.width < larguraMinima || toque.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
   }
   // Dois botões da mesma linha nunca podem ocupar o mesmo lugar.
   for (const linha of document.querySelectorAll('li')) {

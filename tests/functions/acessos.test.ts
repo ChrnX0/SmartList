@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from '../../servidor/src/acessos';
+import { FieldValue } from '../../servidor/src/banco';
+import { versoesQueValem as noServidor } from '../../servidor/src/conferir';
+import { versoesQueValem as noApp } from '../../src/dominio/estrutura';
+import type { Campo } from '../../src/dominio/tipos';
 import { campoRef, comFalha, comPausa, convite, direto as db, espaco, gravadoEm, lista, membro, novaEmpresa, type Empresa } from './apoio';
 
 const recalcular = (e: Empresa, ...listas: string[]) => listas.reduce((antes, l) => antes.then(() => recalcularLista(db, e.id, l)), Promise.resolve());
@@ -138,6 +142,20 @@ describe('referências', () => {
     await e.mudar('listas/c1', { campos: [apagada, campoRef('secreta', 'outro')], estruturaPor: 'olga' });
     await recalcular(e, 'c1');
     expect((await e.ler('listas/secreta')).leitoresRef).toEqual(['caio']);
+  });
+
+  test('o servidor mudou a versão que o aparelho conhecia: a do aparelho vale, sem reviver a ligação, e a ordem fica', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', secreta());
+    await e.gravar('listas/c1', doCaio([campoRef('secreta', 'produto', { ordem: 2.5 })]));
+    await recalcular(e, 'c1');
+    const [limpo] = (await e.ler('listas/c1')).campos;
+    expect(limpo).toEqual({ ...apagada, ordem: 2.5 });
+    // O aparelho tira a versão que conhecia, que não está mais lá, e põe a dele.
+    await e.mudar('listas/c1', { campos: [limpo, campoRef('secreta', 'produto', { nome: 'Sabor', ordem: 7 })], estruturaPor: 'olga' });
+    await recalcular(e, 'c1');
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [{ ...apagada, nome: 'Sabor', ordem: 7 }] });
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
   });
 
   test('a organizadora assinou antes de o servidor ver a versão do Caio: o aviso da versão dele ainda apaga', async () => {
@@ -287,6 +305,111 @@ describe('referências', () => {
     await recalcular(e, 'l1');
     expect(await e.ler('listas/l1')).toMatchObject({ leitores: ['ana'], leitoresRef: [], referencias: ['l1'] });
     expect((await e.ler('listas/l1')).campos[1]).toEqual({ id: 'nada', nome: 'Produto', tipo: 'referencia', removido: true });
+  });
+});
+
+/** Duas gravações feitas sem uma saber da outra deixam o mesmo campo em duas versões: vale a última. */
+describe('duas versões do mesmo campo', () => {
+  const velha = campoRef('produtos', 'r', { nome: 'Item', ordem: 0 });
+  const removida = campoRef('produtos', 'r', { ordem: 0, removido: true });
+  const outro = { id: 'x', nome: 'Loja', tipo: 'texto', ordem: 1 };
+  async function pedido(campos: unknown[], referencias: string[] = []) {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista({ nome: 'Produtos' }));
+    await e.gravar('listas/pedido', lista({ papeis: { bia: 'leitor' }, campos: [velha], referencias: ['produtos'] }));
+    await recalcular(e, 'pedido');
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['bia']);
+    await e.mudar('listas/pedido', { campos, referencias });
+    return e;
+  }
+  const leitoresRef = async (e: Empresa) => (await e.ler('listas/produtos')).leitoresRef;
+
+  test('renomeado por Otto e removido por Olga: ninguém mais lê Produtos, nem quem entrar depois', async () => {
+    const e = await pedido([velha, outro, removida]);
+    await recalcular(e, 'pedido');
+    expect(await e.ler('listas/pedido')).toMatchObject({ referencias: [], campos: [removida, outro] });
+    expect(await leitoresRef(e)).toEqual([]);
+    expect(await e.ler('listas/produtos/servidor/leitoresRef')).toMatchObject({ contagem: {} });
+    await e.mudar('listas/pedido', { papeis: { bia: 'leitor', caio: 'leitor' } });
+    await recalcular(e, 'pedido');
+    expect((await e.ler('listas/pedido')).leitores).toEqual(['bia', 'caio']);
+    expect(await leitoresRef(e)).toEqual([]);
+  });
+
+  test('na ordem inversa vale a versão ativa: a leitura fica, e sobra só ela', async () => {
+    const e = await pedido([removida, velha], ['produtos']);
+    await recalcular(e, 'pedido');
+    expect(await e.ler('listas/pedido')).toMatchObject({ referencias: ['produtos'], campos: [velha] });
+    expect(await leitoresRef(e)).toEqual(['bia']);
+    const hora = () => gravadoEm(db, `${e.caminho}/listas/pedido`);
+    const antes = await hora();
+    await recalcular(e, 'pedido');
+    expect(await hora()).toEqual(antes);
+  });
+
+  test('o campo volta, idêntico ao que era, enquanto o servidor limpa: a volta não se perde', async () => {
+    const e = await pedido([velha, removida]);
+    const { pausado, leu, soltar } = comPausa(db);
+    const limpeza = recalcularLista(pausado, e.id, 'pedido');
+    await leu; // vai gravar só a removida
+    // Como o app grava: tira as versões que conhece e põe a dele no fim, no mesmo lote.
+    const alvo = db.doc(`${e.caminho}/listas/pedido`);
+    const lote = db.batch();
+    lote.update(alvo, { campos: FieldValue.arrayRemove(velha, removida), estruturaPor: 'olga' });
+    lote.update(alvo, { campos: FieldValue.arrayUnion(velha), estruturaPor: 'olga' });
+    const volta = lote.commit().then(() => recalcularLista(db, e.id, 'pedido'));
+    await new Promise((r) => setTimeout(r, 300));
+    soltar();
+    await Promise.all([limpeza, volta]);
+    expect(await e.ler('listas/pedido')).toMatchObject({ referencias: ['produtos'], campos: [velha] });
+    expect(await leitoresRef(e)).toEqual(['bia']);
+  }, 60_000);
+
+  test('gravação da fila de um aparelho que só conhecia a versão apagada: vale a dele, e sobra uma só', async () => {
+    const e = await pedido([velha, removida]);
+    await recalcular(e, 'pedido');
+    const daFila = { ...velha, nome: 'Sabor' };
+    const alvo = db.doc(`${e.caminho}/listas/pedido`);
+    await alvo.update({ campos: FieldValue.arrayRemove(velha), estruturaPor: 'olga' }); // não está mais lá
+    await alvo.update({ campos: FieldValue.arrayUnion({ ...daFila, removido: true }), estruturaPor: 'olga' });
+    await recalcular(e, 'pedido');
+    expect((await e.ler('listas/pedido')).campos).toEqual([{ ...daFila, removido: true }]);
+    expect(await leitoresRef(e)).toEqual([]);
+    await alvo.update({ campos: FieldValue.arrayUnion(daFila), estruturaPor: 'olga' });
+    await recalcular(e, 'pedido');
+    expect((await e.ler('listas/pedido')).campos).toEqual([daFila]);
+    expect(await leitoresRef(e)).toEqual(['bia']);
+  });
+
+  test('o bloqueio olha também a versão que perdeu, e continua depois que ela some', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', lista());
+    const inocente = { id: 'produto', nome: 'Produto', tipo: 'texto', ordem: 0 };
+    await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('secreta'), inocente] }));
+    await recalcular(e, 'c1');
+    expect((await e.ler('listas/c1')).campos).toEqual([inocente]);
+    expect(await e.ler('listas/c1/servidor/referencias')).toMatchObject({ bloqueados: ['produto'] });
+    await e.mudar('listas/c1', { campos: [inocente, campoRef('secreta')], estruturaPor: 'olga' });
+    await recalcular(e, 'c1');
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [{ id: 'produto', nome: 'Produto', tipo: 'referencia', removido: true }] });
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+  });
+
+  test('o que não é mapa ou não tem id de texto fica como está, mesmo repetido', async () => {
+    const estranhos = [null, 7, 7, 'x', {}, {}, { id: 7, nome: 'a' }, { id: 7, nome: 'b' }, { id: '', nome: 'a' }, { id: '', nome: 'b' }];
+    const e = await pedido([velha, ...estranhos, removida]);
+    await recalcular(e, 'pedido');
+    expect((await e.ler('listas/pedido')).campos).toEqual([removida, ...estranhos]);
+  });
+
+  test('o app e o servidor escolhem a mesma versão', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => (nome: string, mais: Partial<Campo> = {}): Campo => ({ id, nome, tipo: 'texto', ...mais }));
+    const exemplos: Campo[][] = [
+      [], [a!('1')], [a!('1'), a!('2')], [a!('1'), b!('1'), a!('2')], [b!('1'), a!('1', { removido: true }), a!('2'), b!('2', { removido: true })],
+      [a!('1', { ordem: 9 }), a!('2')], [a!('1'), b!('1'), c!('1'), b!('2'), a!('2'), b!('3')], [velha as Campo, removida as Campo], [removida as Campo, velha as Campo],
+    ];
+    for (const campos of exemplos) expect(noServidor(campos), JSON.stringify(campos)).toEqual(noApp(campos));
+    expect(noServidor(exemplos[6]!)).toEqual([a!('2'), b!('3'), c!('1')]);
   });
 });
 

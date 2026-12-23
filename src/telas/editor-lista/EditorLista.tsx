@@ -1,0 +1,406 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import type { EmpresaAtual } from '../../dados/empresa';
+import { NOME_MAXIMO, salvarEstrutura, useListas, type ListasRef } from '../../dados/listas';
+import {
+  ativos, conferirEstrutura, igual, incluirCampo, juntarEstrutura, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel, podePuxarProdutos, puxarProdutos,
+  referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura,
+} from '../../dominio/estrutura';
+import type { Campo as CampoLista, Lista, NivelGrupo, TipoCampo } from '../../dominio/tipos';
+import { Bloco } from '../../ui/Bloco';
+import { Botao } from '../../ui/Botao';
+import { Campo, CampoLongo, Escolha } from '../../ui/Campo';
+import { Folha } from '../../ui/Folha';
+import { Icone } from '../../ui/Icone';
+import linhas from '../../ui/Linhas.module.css';
+import { segurarSaida, voltar } from '../../ui/rota';
+import { Topo } from '../../ui/Topo';
+import estilos from '../inicio/Inicio.module.css';
+import { SemLista, useLista } from '../lista/ListaSimples';
+import { descreverCampo, emPalavras, NOMES_TIPOS } from '../lista/textos';
+import meus from './EditorLista.module.css';
+
+const estruturaDe = ({ campos, agrupamento, unidades, temQuantidade }: Lista): Estrutura => ({ campos, agrupamento, unidades, temQuantidade });
+const mesma = (a: Estrutura, b: Estrutura) => igual([a.campos, a.agrupamento, a.unidades], [b.campos, b.agrupamento, b.unidades]);
+const mensagem = (erro: unknown) => (erro instanceof RangeError ? erro.message : 'Não foi possível mudar. Tente de novo.');
+/** Uma por linha, sem linha vazia nem repetida. */
+const separar = (texto: string) => [...new Set(texto.split('\n').map((l) => l.trim()).filter(Boolean))];
+const novoId = () => `c${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+
+/** Os botões de mudar de lugar. Na ponta, o botão fica apagado mas continua com o foco. */
+function SubirDescer({ nome, primeiro, ultimo, aoMover }: { nome: string; primeiro: boolean; ultimo: boolean; aoMover: (passo: -1 | 1) => void }) {
+  return (
+    <>
+      <button type="button" className={meus.mover} aria-label={`Subir ${nome}`} aria-disabled={primeiro} onClick={() => !primeiro && aoMover(-1)}>
+        <Icone nome="seta" className={meus.paraCima} />
+      </button>
+      <button type="button" className={meus.mover} aria-label={`Descer ${nome}`} aria-disabled={ultimo} onClick={() => !ultimo && aoMover(1)}>
+        <Icone nome="seta" />
+      </button>
+    </>
+  );
+}
+
+function Opcoes({ valor, aoMudar }: { valor: string; aoMudar: (v: string) => void }) {
+  return <CampoLongo rotulo="Opções, uma em cada linha" value={valor} onChange={(e) => aoMudar(e.target.value)} />;
+}
+
+/**
+ * O que a pessoa digita por cima de um valor que outra pode mudar com a folha aberta. Sem tocar, acompanha o valor atual;
+ * `mudou` compara com o que ela viu ao começar a digitar.
+ */
+function useRascunho(atual: string) {
+  const [digitado, setDigitado] = useState<{ visto: string; texto: string } | null>(null);
+  return {
+    texto: digitado?.texto ?? atual,
+    mudou: !!digitado && digitado.texto !== digitado.visto,
+    escrever: (texto: string) => setDigitado((d) => ({ visto: d?.visto ?? atual, texto })),
+  };
+}
+
+type MudancaCampo = Partial<Pick<CampoLista, 'nome' | 'opcoes'>>;
+
+/** `aoMudar` recebe só o que a pessoa mudou nesta folha. */
+function MudarCampo({ campo, aoMudar, aoRemover }: { campo: CampoLista; aoMudar: (m: MudancaCampo) => void; aoRemover: () => void }) {
+  const nome = useRascunho(campo.nome);
+  const opcoes = useRascunho((campo.opcoes ?? []).join('\n'));
+  const [erro, setErro] = useState<string | null>(null);
+  const entrada = useRef<HTMLInputElement>(null);
+  function pronto(e: FormEvent) {
+    e.preventDefault();
+    if (!nome.texto.trim()) {
+      setErro('Digite o nome do campo.');
+      entrada.current?.focus();
+      return;
+    }
+    aoMudar({ ...(nome.mudou && { nome: nome.texto.trim() }), ...(opcoes.mudou && { opcoes: separar(opcoes.texto) }) });
+  }
+  return (
+    <form className={estilos.semBorda} onSubmit={pronto} noValidate>
+      <Campo rotulo="Nome do campo" ref={entrada} data-foco-inicial value={nome.texto} maxLength={NOME_MAXIMO} erro={erro} onChange={(e) => { nome.escrever(e.target.value); setErro(null); }} />
+      <p className={estilos.apoio}>Tipo: {NOMES_TIPOS[campo.tipo]}. O tipo não muda depois de criado: para outro tipo, crie um campo novo.</p>
+      {campo.tipo === 'escolha' && <Opcoes valor={opcoes.texto} aoMudar={opcoes.escrever} />}
+      <Botao type="submit" principal>Pronto</Botao>
+      <Botao onClick={aoRemover}>Remover campo</Botao>
+      <p className={estilos.apoio}>O campo removido vai para "Campos removidos". O que já foi preenchido nele não se perde.</p>
+    </form>
+  );
+}
+
+function NovoCampo({ e, origens, aoIncluir }: { e: Estrutura; origens: Lista[]; aoIncluir: (c: CampoLista) => void }) {
+  const [nome, setNome] = useState('');
+  const [tipo, setTipo] = useState<TipoCampo>('texto');
+  const [opcoes, setOpcoes] = useState('');
+  const [origemId, setOrigemId] = useState(origens[0]?.id ?? '');
+  const [erro, setErro] = useState<{ onde: 'nome' | 'tipo'; texto: string } | null>(null);
+  const entrada = useRef<HTMLInputElement>(null);
+  const origem = origens.find((l) => l.id === origemId) ?? origens[0];
+
+  function incluir(ev: FormEvent) {
+    ev.preventDefault();
+    if (!nome.trim()) {
+      setErro({ onde: 'nome', texto: 'Digite o nome do campo.' });
+      entrada.current?.focus();
+      return;
+    }
+    if (tipo === 'referencia' && !origem) return setErro({ onde: 'tipo', texto: 'Ainda não há outra lista com um campo de texto para puxar os itens.' });
+    const novo: CampoLista = {
+      id: novoId(), nome: nome.trim(), tipo, ...(tipo === 'escolha' && { opcoes: separar(opcoes) }),
+      ...(tipo === 'referencia' && { listaRef: origem!.id, listaRefNome: origem!.nome }),
+    };
+    try {
+      conferirEstrutura(e.campos, [...e.campos, novo]);
+      aoIncluir(novo);
+    } catch (falha) {
+      setErro({ onde: 'tipo', texto: mensagem(falha) });
+    }
+  }
+
+  return (
+    <form className={estilos.semBorda} onSubmit={incluir} noValidate>
+      <Campo rotulo="Nome do campo" ref={entrada} data-foco-inicial value={nome} maxLength={NOME_MAXIMO} erro={erro?.onde === 'nome' ? erro.texto : null}
+        onChange={(ev) => { setNome(ev.target.value); setErro(null); }} />
+      <Escolha rotulo="Tipo" valor={tipo} opcoes={Object.entries(NOMES_TIPOS).map(([id, n]) => ({ id, nome: n }))}
+        aoEscolher={(t) => { setTipo(t as TipoCampo); setErro(null); }} />
+      <p role="alert">{erro?.onde === 'tipo' && erro.texto}</p>
+      {tipo === 'escolha' && <Opcoes valor={opcoes} aoMudar={setOpcoes} />}
+      {tipo === 'referencia' && origem && <Escolha rotulo="Lista de onde vêm os itens" valor={origem.id} opcoes={origens} aoEscolher={setOrigemId} />}
+      <Botao type="submit" principal>Incluir campo</Botao>
+    </form>
+  );
+}
+
+/** `aoMudar` recebe `null` se a pessoa não mudou nada. */
+function MudarUnidades({ unidades, aoMudar }: { unidades: string[]; aoMudar: (u: string[] | null) => void }) {
+  const { texto, mudou, escrever } = useRascunho(unidades.join('\n'));
+  return (
+    <form className={estilos.semBorda} onSubmit={(ev) => { ev.preventDefault(); aoMudar(mudou ? separar(texto) : null); }}>
+      <CampoLongo rotulo="Unidades, uma em cada linha" data-foco-inicial value={texto} onChange={(ev) => escrever(ev.target.value)} />
+      <Botao type="submit" principal>Pronto</Botao>
+    </form>
+  );
+}
+
+/** Uma escolha por toque: cada linha faz e fecha. */
+function EscolherLinha({ itens, vazio }: { itens: { chave: string; nome: string; aoTocar: () => void }[]; vazio: string }) {
+  if (itens.length === 0) return <p>{vazio}</p>;
+  return (
+    <ul className={`${linhas.linhas} ${meus.naFolha}`}>
+      {itens.map((i) => <li key={i.chave}><button type="button" className={linhas.linha} onClick={i.aoTocar}><span>{i.nome}</span></button></li>)}
+    </ul>
+  );
+}
+
+function Secao({ titulo, nota, children }: { titulo: string; nota?: ReactNode; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <section>
+      <h2 id={id} tabIndex={-1} className={linhas.titulo}>{titulo}</h2>
+      {nota && <p className={linhas.nota}>{nota}</p>}
+      <Bloco>{children(id)}</Bloco>
+    </section>
+  );
+}
+
+type Aberta = { qual: 'campo'; id: string } | { qual: 'novo' | 'grupo' | 'unidades' | 'puxar' | 'sair' };
+
+/** O que a pessoa já mudou e a versão da lista de onde partiu. */
+interface Rascunho { base: Lista; e: Estrutura }
+const porSalvar = ({ base, e }: Rascunho) => !mesma(e, estruturaDe(base));
+
+/** Enquanto houver mudança por salvar (`suja`), fechar a página ou sair da tela pergunta antes. */
+function SairSemSalvar({ suja, aberta, ficar, aoPerguntar, aoFechar, aoSair }: {
+  suja: boolean; aberta: boolean; ficar: string; aoPerguntar: () => void; aoFechar: () => void; aoSair: () => void;
+}) {
+  const perguntar = useRef(aoPerguntar);
+  useEffect(() => { perguntar.current = aoPerguntar; });
+  useEffect(() => {
+    if (!suja) return;
+    const aoSairDaPagina = (ev: BeforeUnloadEvent) => ev.preventDefault();
+    window.addEventListener('beforeunload', aoSairDaPagina);
+    const soltar = segurarSaida(() => { perguntar.current(); return true; });
+    return () => { window.removeEventListener('beforeunload', aoSairDaPagina); soltar(); };
+  }, [suja]);
+  return (
+    <Folha aberta={aberta} titulo="Sair sem salvar?" aoFechar={aoFechar}>
+      <div className={estilos.semBorda}>
+        <p>O que você mudou nos campos será perdido.</p>
+        <Botao data-foco-inicial onClick={aoFechar}>{ficar}</Botao>
+        <Botao principal onClick={aoSair}>Sair sem salvar</Botao>
+      </div>
+    </Folha>
+  );
+}
+
+/** A lista saiu da tela, quase sempre porque a busca falhou. O que a pessoa mudou espera por ela em `guardado`. */
+function EsperarLista({ id, jaViu, guardado }: { id: string; jaViu: boolean; guardado: RefObject<Rascunho | null> }) {
+  const [suja, setSuja] = useState(() => !!guardado.current && porSalvar(guardado.current));
+  const [perguntando, setPerguntando] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  useEffect(() => { if (saindo) voltar(); }, [saindo]); // depois de a guarda ser solta
+  function sair() { guardado.current = null; setSuja(false); setPerguntando(false); setSaindo(true); }
+  return (
+    <>
+      <SemLista id={id} jaViu={jaViu} aoVoltar={() => (suja ? setPerguntando(true) : voltar())} />
+      <SairSemSalvar suja={suja} aberta={perguntando} ficar="Continuar aqui"
+        aoPerguntar={() => setPerguntando(true)} aoFechar={() => setPerguntando(false)} aoSair={sair} />
+    </>
+  );
+}
+
+function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: ListasRef; origens: Lista[]; guardado: RefObject<Rascunho | null> }) {
+  // `base` é o que o banco tinha quando `e` partiu dele. Se outra pessoa muda a lista, `e` recebe a mudança e segue.
+  const [{ base, e }, setEstado] = useState<Rascunho>(() => guardado.current ?? { base: lista, e: estruturaDe(lista) });
+  if (lista !== base) {
+    const mudou = !mesma(estruturaDe(lista), estruturaDe(base));
+    setEstado({ base: lista, e: mudou ? juntarEstrutura(estruturaDe(base), e, estruturaDe(lista)) : e });
+  }
+  useEffect(() => { guardado.current = { base, e }; }, [guardado, base, e]);
+  const [aberta, setAberta] = useState<Aberta | null>(null);
+  const [recado, setRecado] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const suja = porSalvar({ base, e });
+  const mostrar = ativos(e.campos);
+  const removidos = e.campos.filter((c) => c.removido);
+  const daNome = mostrar.find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
+  const suspensos = mostrar.filter((c) => referenciaSuspensa(c, base) && base.campos.some((b) => b.id === c.id));
+  const nomeNivel = (n: NivelGrupo) => nomeDoNivel(n, e, refs.listas);
+  const chaveNivel = (n: NivelGrupo) => `${n.campoId}/${n.campoRefId ?? ''}`;
+
+  function mudar(nova: Estrutura, dizer = '') {
+    setEstado((s) => ({ ...s, e: nova }));
+    setErro(null);
+    setRecado(dizer);
+    setAberta(null);
+  }
+
+  /** O botão tocado some da tela com a linha dele: o foco vai para o título da tela. */
+  const focarTitulo = () => requestAnimationFrame(() => { if (document.activeElement === document.body) document.getElementById('titulo')?.focus(); });
+
+  function devolver(c: CampoLista) {
+    try {
+      mudar(trazerDeVolta(e, c.id), `${c.nome} voltou para os campos.`);
+      focarTitulo();
+    } catch (falha) {
+      setErro(mensagem(falha));
+    }
+  }
+
+  function moverNivel(i: number, passo: -1 | 1) {
+    const agrupamento = [...e.agrupamento];
+    [agrupamento[i], agrupamento[i + passo]] = [agrupamento[i + passo]!, agrupamento[i]!];
+    mudar({ ...e, agrupamento }, `${nomeNivel(e.agrupamento[i]!)}: lugar ${i + passo + 1} de ${agrupamento.length}`);
+  }
+
+  const [saindo, setSaindo] = useState(false);
+  useEffect(() => { if (saindo) voltar(`/lista/${lista.id}`); }, [saindo, lista.id]);
+  /** Só volta depois de a guarda ser solta, no efeito acima. */
+  function sair() { setEstado({ base, e: estruturaDe(base) }); setAberta(null); setSaindo(true); }
+
+  function salvar() {
+    try {
+      salvarEstrutura(base, e);
+      sair();
+    } catch (falha) {
+      setErro(mensagem(falha));
+    }
+  }
+
+  const campoAberto = aberta?.qual === 'campo' ? mostrar.find((c) => c.id === aberta.id) : undefined;
+  const fechar = () => setAberta(null);
+  return (
+    <>
+      <Topo titulo={`Campos de ${lista.nome}`} aoVoltar={() => (suja ? setAberta({ qual: 'sair' }) : voltar(`/lista/${lista.id}`))} />
+      <p role="status" className={linhas.nota}>{recado}</p>
+
+      <Secao titulo="Campos" nota={!daNome && 'Sem um campo de texto, os itens ficam sem nome.'}>
+        {(id) => (
+          <>
+            <ul className={linhas.linhas} aria-labelledby={id}>
+              {mostrar.map((c, i) => (
+                <li key={c.id} className={linhas.linha}>
+                  <span>{c.nome}<small>{descreverCampo(c, suspensos.includes(c) ? base : { referencias: c.listaRef ? [c.listaRef] : [] }, refs)}</small>{c === daNome && <small>Dá nome aos itens</small>}</span>
+                  <div className={meus.acoes}>
+                    <SubirDescer nome={c.nome} primeiro={i === 0} ultimo={i === mostrar.length - 1}
+                      aoMover={(passo) => mudar(moverCampo(e, c.id, passo), `${c.nome}: lugar ${i + passo + 1} de ${mostrar.length}`)} />
+                    <Botao aria-label={`Alterar ${c.nome}`} onClick={() => setAberta({ qual: 'campo', id: c.id })}>Alterar</Botao>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'novo' })}><span>Novo campo</span></button>
+            {podePuxarProdutos(e) && (
+              <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'puxar' })}><span>Puxar produtos de outra lista</span></button>
+            )}
+          </>
+        )}
+      </Secao>
+      {suspensos.length > 0 && (
+        <p className={`${linhas.nota} ${meus.explica}`}>
+          Quem ligou {suspensos.length === 1 ? 'esse campo à outra lista' : 'esses campos às outras listas'} perdeu o acesso a ela. Os dados voltam sozinhos quando o acesso voltar. Se preferir, crie um campo novo.
+        </p>
+      )}
+
+      <Secao titulo="Grupos" nota={e.agrupamento.length === 0 ? 'Os itens aparecem numa lista só, sem grupos.' : 'O primeiro é o grupo de fora.'}>
+        {(id) => (
+          <>
+            {e.agrupamento.length > 0 && (
+              <ol className={linhas.linhas} aria-labelledby={id}>
+                {e.agrupamento.map((n, i) => (
+                  <li key={chaveNivel(n)} className={linhas.linha}>
+                    <span>{nomeNivel(n)}</span>
+                    <div className={meus.acoes}>
+                      <SubirDescer nome={`grupo ${nomeNivel(n)}`} primeiro={i === 0} ultimo={i === e.agrupamento.length - 1} aoMover={(passo) => moverNivel(i, passo)} />
+                      <Botao aria-label={`Tirar grupo ${nomeNivel(n)}`} onClick={() => { mudar({ ...e, agrupamento: e.agrupamento.filter((x) => x !== n) }, `Grupo ${nomeNivel(n)} tirado.`); focarTitulo(); }}>Tirar</Botao>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'grupo' })}><span>Novo grupo</span></button>
+          </>
+        )}
+      </Secao>
+
+      {mostrar.some((c) => c.tipo === 'quantidade') && (
+        <Secao titulo="Unidades">
+          {() => (
+            <div className={linhas.linha}>
+              <span>{e.unidades.length > 0 ? emPalavras(e.unidades) : 'Nenhuma'}</span>
+              <Botao aria-label="Alterar unidades" onClick={() => setAberta({ qual: 'unidades' })}>Alterar</Botao>
+            </div>
+          )}
+        </Secao>
+      )}
+
+      {removidos.length > 0 && (
+        <Secao titulo="Campos removidos" nota="O que foi preenchido neles continua guardado.">
+          {(id) => (
+            <ul className={linhas.linhas} aria-labelledby={id}>
+              {removidos.map((c) => (
+                <li key={c.id} className={linhas.linha}>
+                  <span>
+                    {c.nome}
+                    <small>{NOMES_TIPOS[c.tipo]}</small>
+                    {c.tipo === 'referencia' && !c.listaRef && <small>{c.listaRefNome ? `A ligação com a lista ${c.listaRefNome} foi desfeita` : 'A ligação com a outra lista foi desfeita'}. Para puxar de novo, crie um campo novo.</small>}
+                  </span>
+                  {(c.tipo !== 'referencia' || c.listaRef) && <Botao aria-label={`Trazer ${c.nome} de volta`} onClick={() => devolver(c)}>Trazer de volta</Botao>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Secao>
+      )}
+
+      <div className={meus.salvar}>
+        <p role="alert">{erro}</p>
+        <Botao principal onClick={salvar}>Salvar campos</Botao>
+      </div>
+
+      <Folha aberta={!!campoAberto} titulo={`Alterar ${campoAberto?.nome ?? 'campo'}`} aoFechar={fechar}>
+        {campoAberto && (
+          <MudarCampo key={campoAberto.id} campo={campoAberto} aoMudar={(mudanca) => mudar(mudarCampos(e, (c) => (c.id === campoAberto.id ? { ...c, ...mudanca } : c)))}
+            aoRemover={() => { mudar(removerCampo(e, campoAberto.id), `${campoAberto.nome} foi para "Campos removidos".`); focarTitulo(); }} />
+        )}
+      </Folha>
+      <Folha aberta={aberta?.qual === 'novo'} titulo="Novo campo" aoFechar={fechar}>
+        <NovoCampo e={e} origens={origens} aoIncluir={(c) => mudar(incluirCampo(e, c), `${c.nome} incluído no fim dos campos.`)} />
+      </Folha>
+      <Folha aberta={aberta?.qual === 'grupo'} titulo="Novo grupo" aoFechar={fechar}>
+        <EscolherLinha vazio="Todos os campos que servem já são grupos." itens={niveisPossiveis(e, refs.listas).map(({ nivel, nome }) => ({
+          chave: chaveNivel(nivel), nome, aoTocar: () => mudar({ ...e, agrupamento: [...e.agrupamento, nivel] }, `Grupo ${nome} incluído.`),
+        }))} />
+      </Folha>
+      <Folha aberta={aberta?.qual === 'unidades'} titulo="Unidades" aoFechar={fechar}>
+        <MudarUnidades unidades={e.unidades} aoMudar={(unidades) => mudar(unidades ? { ...e, unidades } : e)} />
+      </Folha>
+      <Folha aberta={aberta?.qual === 'puxar'} titulo="Puxar produtos de outra lista" aoFechar={fechar}>
+        <div className={estilos.semBorda}>
+          {origens.length > 0 && <p>O campo Produto passa a usar os itens da lista escolhida, com os grupos Tipo e Subtipo de lá, se houver. Os campos Produto, Tipo e Subtipo de agora vão para "Campos removidos".</p>}
+          <EscolherLinha vazio="Ainda não há outra lista. Crie antes uma com os produtos e os campos Tipo e Subtipo." itens={origens.map((o) => ({
+            chave: o.id, nome: o.nome, aoTocar: () => { mudar(puxarProdutos(e, o, novoId()), `Produto agora vem da lista ${o.nome}.`); focarTitulo(); },
+          }))} />
+        </div>
+      </Folha>
+      <SairSemSalvar suja={suja} aberta={aberta?.qual === 'sair'} ficar="Continuar editando"
+        aoPerguntar={() => setAberta({ qual: 'sair' })} aoFechar={fechar} aoSair={sair} />
+    </>
+  );
+}
+
+/** Campos, grupos e unidades de uma lista. As regras do banco só deixam o organizador mudar. */
+export function EditorLista({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) {
+  const { lista, jaViu } = useLista(id);
+  // Fica aqui, e não no Editor, para não se perder se a busca falhar: a lista sai da tela até o servidor responder.
+  const guardado = useRef<Rascunho | null>(null);
+  const listas = useListas(); // organizador lê todas, e quem não organiza não passa daqui
+  if (!lista) return <EsperarLista id={id} jaViu={jaViu} guardado={guardado} />;
+  if (!eu.organizador) {
+    return (
+      <>
+        <Topo titulo={lista.nome} aoVoltar={() => voltar(`/lista/${id}`)} />
+        <Bloco className={estilos.pilha}><p role="status">Só quem organiza a empresa muda os campos.</p></Bloco>
+      </>
+    );
+  }
+  return <Editor lista={lista} refs={{ listas: new Map(listas.map((l) => [l.id, l])), negadas: new Set() }} origens={servemDeOrigem(listas, id)} guardado={guardado} />;
+}

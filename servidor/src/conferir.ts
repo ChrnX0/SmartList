@@ -23,6 +23,24 @@ export const textos = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x)
 /** Os campos da lista que são mapas; o resto não tem como ser referência. */
 export const camposDe = (lista: DocumentData): Record<string, unknown>[] => (Array.isArray(lista.campos) ? lista.campos.filter(ehMapa) : []);
 
+/**
+ * Os campos com uma versão só de cada. Duas gravações feitas sem uma saber da outra podem deixar o mesmo campo em duas
+ * versões: vale a última, no lugar da primeira. O que não é mapa ou não tem `id` de texto fica como está.
+ * É a mesma regra de `versoesQueValem` do app (src/dominio/estrutura.ts); um teste compara as duas.
+ */
+export function versoesQueValem(campos: unknown[]): unknown[] {
+  const idDe = (c: unknown) => (ehMapa(c) && typeof c.id === 'string' && c.id !== '' ? c.id : null);
+  const ultimas = new Map(campos.map((c) => [idDe(c), c]));
+  const postos = new Set<string>();
+  return campos.flatMap((c) => {
+    const id = idDe(c);
+    if (id === null) return [c];
+    if (postos.has(id)) return [];
+    postos.add(id);
+    return [ultimas.get(id)];
+  });
+}
+
 /** Tem alguma coisa em `listaRef`? Vazio e nulo contam como "não aponta para nada". */
 export const aponta = (campo: Record<string, unknown>) => campo.listaRef !== undefined && campo.listaRef !== null && campo.listaRef !== '';
 

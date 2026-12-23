@@ -13,6 +13,17 @@ export function Campo({ rotulo, erro, ...resto }: ComponentProps<'input'> & { ro
   );
 }
 
+/** Para texto de várias linhas, como uma opção em cada uma. */
+export function CampoLongo({ rotulo, ...resto }: ComponentProps<'textarea'> & { rotulo: string }) {
+  const id = useId();
+  return (
+    <div className={estilos.campo}>
+      <label htmlFor={id}>{rotulo}</label>
+      <textarea rows={5} {...resto} id={id} />
+    </div>
+  );
+}
+
 interface PropsEscolha { rotulo: string; valor: string; opcoes: { id: string; nome: string }[]; aoEscolher: (id: string) => void }
 
 /** Escolha de uma opção entre várias, com a lista do próprio aparelho. */

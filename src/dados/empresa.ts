@@ -78,6 +78,10 @@ export const useSituacao = (): Situacao => useSyncExternalStore(observar, () => 
 /** A empresa aberta, ou null enquanto não se sabe ou se não há nenhuma. */
 export const useEmpresa = (): EmpresaAtual | null => useSyncExternalStore(observar, () => situacao.atual);
 
+/** O mesmo, para os outros módulos de dados. */
+export const empresaAberta = (): EmpresaAtual | null => situacao.atual;
+export const observarEmpresa = observar;
+
 function publicar(nova: Situacao = montar()) {
   situacao = nova;
   observadores.forEach((avisar) => avisar());
@@ -263,7 +267,7 @@ function atualizarMeus() {
 }
 
 /** Só uma resposta do servidor tira ou devolve uma empresa. Sem internet, fica como está. */
-async function conferirCadastro(id: string) {
+export async function conferirCadastro(id: string) {
   const estado = d;
   if (!d.usuario) return;
   let cadastro: Membro | null = null;

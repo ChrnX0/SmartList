@@ -1,0 +1,187 @@
+import { expect, test } from 'vitest';
+import {
+  arrumarCampos, arrumarLista, conferirEstrutura, incluirCampo, juntarEstrutura, moverCampo, niveisPossiveis, podePuxarProdutos, puxarProdutos, referenciaSuspensa, referenciasDe, servemDeOrigem,
+  textoSemAcesso, trazerDeVolta, type Estrutura,
+} from './estrutura';
+import { lista } from './exemplos';
+import { MODELOS } from './modelos';
+import type { Campo } from './tipos';
+
+const texto = (id: string, mais: Partial<Campo> = {}): Campo => ({ id, nome: id, tipo: 'texto', ...mais });
+const quantidade = (id = 'q'): Campo => ({ id, nome: 'Quantidade', tipo: 'quantidade' });
+const ref = (id: string, listaRef: string, mais: Partial<Campo> = {}): Campo => ({ id, nome: id, tipo: 'referencia', listaRef, ...mais });
+const est = (campos: Campo[], mais: Partial<Estrutura> = {}): Estrutura => ({ campos: arrumarCampos(campos), agrupamento: [], unidades: [], temQuantidade: campos.some((c) => c.tipo === 'quantidade' && !c.removido), ...mais });
+const ids = (e: { campos: Campo[] }) => e.campos.map((c) => c.id);
+const doModelo = (m: keyof typeof MODELOS) => { const e = structuredClone(MODELOS[m]) as Estrutura; return { ...e, campos: arrumarCampos(e.campos) }; };
+const pedido = () => doModelo('pedidoLoja');
+const naTela = (e: { campos: Campo[] }) => e.campos.filter((c) => !c.removido).map((c) => c.id);
+
+test('referências vêm só dos campos de referência que não foram removidos, sem repetir', () => {
+  expect(referenciasDe([texto('a'), ref('b', 'l1'), ref('c', 'l2', { removido: true }), ref('d', 'l1'), ref('e', 'l3'), texto('f', { listaRef: 'l9' })])).toEqual(['l1', 'l3']);
+});
+
+test('recusa segundo campo de quantidade; removido não conta', () => {
+  expect(() => conferirEstrutura([quantidade()], [quantidade(), quantidade('q2')])).toThrow(new RangeError('A lista já tem um campo de quantidade'));
+  expect(() => conferirEstrutura([], [{ ...quantidade(), removido: true }, quantidade('q2')])).not.toThrow();
+});
+
+test('recusa trocar o tipo ou a lista de origem de um campo que já existe, e campo sem nome', () => {
+  expect(() => conferirEstrutura([texto('a')], [{ ...texto('a'), tipo: 'numero' }])).toThrow('O tipo de um campo não pode mudar');
+  expect(() => conferirEstrutura([ref('a', 'l1')], [ref('a', 'l2')])).toThrow('O tipo de um campo não pode mudar');
+  expect(() => conferirEstrutura([], [texto('a', { nome: '  ' })])).toThrow('Todo campo precisa de um nome');
+  expect(() => conferirEstrutura([texto('a')], [texto('a', { nome: 'Outro' }), texto('b')])).not.toThrow();
+});
+
+test('referência apagada pelo servidor não volta, nem com a lista de origem de novo; só como campo novo', () => {
+  const { listaRef: _, ...apagada } = ref('a', 'l1', { removido: true });
+  expect(() => conferirEstrutura([apagada], [{ ...apagada, removido: false }])).toThrow('Este campo não pode voltar');
+  expect(() => conferirEstrutura([apagada], [ref('a', 'l1')])).toThrow('Este campo não pode voltar');
+  expect(() => conferirEstrutura([apagada], [apagada, ref('b', 'l1')])).not.toThrow();
+  expect(() => trazerDeVolta(est([apagada]), 'a')).toThrow('Este campo não pode voltar');
+});
+
+test('campo removido volta igual; quantidade não volta se já houver outra', () => {
+  const removido = texto('a', { removido: true, nome: 'Tipo' });
+  expect(trazerDeVolta(est([removido, texto('b')]), 'a').campos).toEqual([texto('a', { nome: 'Tipo', ordem: 0 }), texto('b', { ordem: 1 })]);
+  expect(() => trazerDeVolta(est([{ ...quantidade(), removido: true }, quantidade('q2')]), 'q')).toThrow('A lista já tem um campo de quantidade');
+});
+
+// ---------- Duas pessoas ao mesmo tempo ----------
+
+test('juntar: em campos diferentes, fica o que cada uma mudou, criou e moveu', () => {
+  const base = est([texto('a'), texto('b')]);
+  const minha = incluirCampo(moverCampo({ ...base, campos: base.campos.map((c) => (c.id === 'a' ? { ...c, nome: 'Novo' } : c)) }, 'a', 1), texto('meu'));
+  const atual = incluirCampo({ ...base, campos: base.campos.map((c) => (c.id === 'b' ? { ...c, nome: 'Dela' } : c)) }, texto('dela'));
+  const junta = juntarEstrutura(base, minha, atual);
+  expect(junta.campos.map((c) => c.nome)).toEqual(['Dela', 'Novo', 'dela', 'meu']);
+});
+
+test('juntar: sem eu mexer na ordem, vale a ordem da outra pessoa e o meu campo entra no fim', () => {
+  const base = est([texto('a'), texto('b')]);
+  expect(ids(juntarEstrutura(base, incluirCampo(base, texto('meu')), moverCampo(incluirCampo(base, texto('dela')), 'a', 1)))).toEqual(['b', 'a', 'dela', 'meu']);
+});
+
+test('juntar: campo que faltar na minha versão vira removido, nunca some', () => {
+  const base = est([texto('a'), texto('b')]);
+  expect(juntarEstrutura(base, est([texto('a')]), base).campos).toEqual([texto('a', { ordem: 0 }), texto('b', { ordem: 1, removido: true })]);
+});
+
+test('juntar: a referência que o servidor apagou no meio continua apagada, com o meu nome novo', () => {
+  const base = est([texto('t'), ref('a', 'l1')]);
+  const atual = est([texto('t'), { id: 'a', nome: 'a', tipo: 'referencia', removido: true }]);
+  expect(juntarEstrutura(base, est([texto('t'), ref('a', 'l1', { nome: 'Produto' })]), atual).campos[1]).toEqual({ id: 'a', nome: 'Produto', tipo: 'referencia', ordem: 1, removido: true });
+});
+
+test('juntar: agrupamento e unidades só mudam se eu mexi, e nível de campo removido sai', () => {
+  const base = est([texto('a'), texto('b')], { agrupamento: [{ campoId: 'a' }], unidades: ['kg'] });
+  const atual = { ...base, agrupamento: [{ campoId: 'b' }], unidades: ['caixa'] };
+  expect(juntarEstrutura(base, base, atual)).toMatchObject({ agrupamento: [{ campoId: 'b' }], unidades: ['caixa'] });
+  expect(juntarEstrutura(base, { ...base, unidades: ['litro'] }, atual)).toMatchObject({ agrupamento: [{ campoId: 'b' }], unidades: ['litro'] });
+  expect(juntarEstrutura(base, est([texto('a', { removido: true }), texto('b')], { agrupamento: [{ campoId: 'a' }, { campoId: 'b' }] }), base).agrupamento).toEqual([{ campoId: 'b' }]);
+});
+
+// ---------- Ordem ----------
+
+test('arrumar: duas versões do mesmo campo viram uma, e a segunda quantidade vai para os removidos', () => {
+  expect(arrumarCampos([texto('dela', { ordem: 2 }), texto('a', { ordem: 0 }), texto('b', { ordem: 1 }), texto('a', { nome: 'Novo', ordem: 0 })]))
+    .toEqual([texto('a', { nome: 'Novo', ordem: 0 }), texto('b', { ordem: 1 }), texto('dela', { ordem: 2 })]);
+  expect(arrumarCampos([quantidade('q1'), quantidade('q2')])).toEqual([{ ...quantidade('q1'), ordem: 0 }, { ...quantidade('q2'), ordem: 1, removido: true }]);
+});
+
+test('arrumar: a tela segue `ordem`, com empate por id; sem ordem, segue a posição', () => {
+  expect(ids({ campos: arrumarCampos([texto('c', { ordem: 1 }), texto('z', { ordem: 0.5 }), texto('b', { ordem: 1 }), texto('a', { ordem: 0 })]) })).toEqual(['a', 'z', 'b', 'c']);
+  expect(arrumarCampos([texto('z'), texto('a')])).toEqual([texto('z', { ordem: 0 }), texto('a', { ordem: 1 })]);
+});
+
+test('arrumar a lista: `temQuantidade` vem dos campos, e grupo de campo removido não vale', () => {
+  const l = lista({ campos: [texto('a'), texto('b', { removido: true })], temQuantidade: true, agrupamento: [{ campoId: 'b' }, { campoId: 'a' }] });
+  expect(arrumarLista(l)).toMatchObject({ temQuantidade: false, agrupamento: [{ campoId: 'a' }] });
+  expect(arrumarLista({ ...l, campos: [quantidade()], temQuantidade: false }).temQuantidade).toBe(true);
+});
+
+test('mover muda a ordem só do campo movido; os removidos no meio não contam', () => {
+  const e = est([texto('a'), texto('x', { removido: true }), texto('b'), texto('c')]);
+  const nova = moverCampo(e, 'a', 1);
+  expect(naTela(nova)).toEqual(['b', 'a', 'c']);
+  expect(nova.campos.filter((c) => c.ordem !== e.campos.find((x) => x.id === c.id)!.ordem).map((c) => c.id)).toEqual(['a']);
+  expect(naTela(moverCampo(e, 'c', -1))).toEqual(['a', 'c', 'b']);
+  expect(naTela(moverCampo(nova, 'a', -1))).toEqual(['a', 'b', 'c']);
+  expect(naTela(moverCampo(moverCampo(e, 'a', 1), 'a', 1))).toEqual(['b', 'c', 'a']);
+  expect(moverCampo(e, 'a', -1)).toBe(e);
+});
+
+test('mover quando não cabe mais valor entre os vizinhos: ajeita só os seguintes que atrapalham', () => {
+  const empate = est([texto('a', { ordem: 0 }), texto('b', { ordem: 1 }), texto('c', { ordem: 1 }), texto('d', { ordem: 9 })]);
+  const nova = moverCampo(empate, 'a', 1);
+  expect(naTela(nova)).toEqual(['b', 'a', 'c', 'd']);
+  expect(nova.campos.map((c) => c.ordem)).toEqual([1, expect.any(Number), expect.any(Number), 9]);
+  // Cem trocas no mesmo vão: metade da metade da metade… até o número acabar.
+  let e = est([texto('a'), texto('b'), texto('c'), texto('d')]);
+  let certa = ['a', 'b', 'c', 'd'];
+  for (let i = 0; i < 100; i++) {
+    e = moverCampo(e, certa[2]!, -1);
+    certa = [certa[0]!, certa[2]!, certa[1]!, certa[3]!];
+    expect(naTela(e)).toEqual(certa);
+  }
+  expect(new Set(e.campos.map((c) => c.ordem)).size).toBe(4);
+});
+
+// ---------- Puxar produtos ----------
+
+const produtos = lista({
+  id: 'produtos', nome: 'Produtos',
+  campos: [texto('sabor', { nome: 'Sabor' }), { id: 'x1', nome: 'Tipo', tipo: 'escolha', opcoes: [] }, { id: 'x2', nome: 'subtipo ', tipo: 'texto' }],
+});
+
+test('puxar produtos troca Produto por uma referência e agrupa por Tipo e Subtipo da lista escolhida', () => {
+  const nova = puxarProdutos(pedido(), produtos, 'novo');
+  expect(nova.campos.filter((c) => !c.removido)).toEqual([
+    { id: 'novo', nome: 'Produto', tipo: 'referencia', listaRef: 'produtos', listaRefNome: 'Produtos', ordem: 0 }, { id: 'quantidade', nome: 'Quantidade', tipo: 'quantidade', ordem: 3 },
+  ]);
+  expect(nova.campos.filter((c) => c.removido).map((c) => c.id)).toEqual(['produto', 'tipo', 'subtipo']);
+  expect(nova.agrupamento).toEqual([{ campoId: 'novo', campoRefId: 'x1' }, { campoId: 'novo', campoRefId: 'x2' }]);
+  expect(() => conferirEstrutura(pedido().campos, nova.campos)).not.toThrow();
+});
+
+test('puxar de lista sem Subtipo mantém o Subtipo do pedido', () => {
+  const nova = puxarProdutos(pedido(), { ...produtos, campos: produtos.campos.slice(0, 2) }, 'novo');
+  expect(nova.agrupamento).toEqual([{ campoId: 'novo', campoRefId: 'x1' }, { campoId: 'subtipo' }]);
+  expect(nova.campos.find((c) => c.id === 'subtipo')?.removido).toBeUndefined();
+});
+
+test('só oferece puxar onde há o campo Produto em texto, e só de lista que dá nome aos itens', () => {
+  expect(podePuxarProdutos(pedido())).toBe(true);
+  expect(podePuxarProdutos(puxarProdutos(pedido(), produtos, 'novo'))).toBe(false);
+  expect(podePuxarProdutos(doModelo('manutencao'))).toBe(false);
+  const listas = [lista({ id: 'eu', campos: [texto('a')] }), produtos, lista({ id: 'velha', arquivada: true, campos: [texto('a')] }), lista({ id: 'sem', campos: [quantidade()] })];
+  expect(servemDeOrigem(listas, 'eu').map((l) => l.id)).toEqual(['produtos']);
+});
+
+test('puxar mantém os grupos dos campos que continuam, e troca os que saem no mesmo lugar', () => {
+  const doCliente = doModelo('pedidoCliente');
+  expect(puxarProdutos(doCliente, produtos, 'novo').agrupamento).toEqual([{ campoId: 'cliente' }, { campoId: 'novo', campoRefId: 'x1' }, { campoId: 'novo', campoRefId: 'x2' }]);
+  expect(puxarProdutos(doCliente, { ...produtos, campos: [texto('sabor')] }, 'novo').agrupamento).toEqual([{ campoId: 'cliente' }]);
+  const misto = incluirCampo(pedido(), texto('setor'));
+  misto.agrupamento.push({ campoId: 'setor' });
+  expect(puxarProdutos(misto, produtos, 'novo').agrupamento.map((n) => n.campoRefId ?? n.campoId)).toEqual(['x1', 'x2', 'setor']);
+});
+
+// ---------- Agrupar e referência suspensa ----------
+
+test('dá para agrupar por qualquer campo, menos quantidade, e pelos campos da lista puxada', () => {
+  const e = est([texto('Local'), quantidade(), ref('p', 'produtos', { nome: 'Produto' }), texto('fora', { removido: true })], { agrupamento: [{ campoId: 'p', campoRefId: 'x1' }] });
+  expect(niveisPossiveis(e, new Map([['produtos', produtos]]))).toEqual([
+    { nivel: { campoId: 'Local' }, nome: 'Local' }, { nivel: { campoId: 'p' }, nome: 'Produto' },
+    { nivel: { campoId: 'p', campoRefId: 'sabor' }, nome: 'Sabor, de Produtos' }, { nivel: { campoId: 'p', campoRefId: 'x2' }, nome: 'subtipo, de Produtos' },
+  ]);
+});
+
+test('suspensa: o campo aponta, mas o servidor tirou a lista das referências', () => {
+  const campo = ref('p', 'produtos', { listaRefNome: 'Produtos' });
+  expect(referenciaSuspensa(campo, { referencias: ['produtos'] })).toBe(false);
+  expect(referenciaSuspensa(campo, { referencias: [] })).toBe(true);
+  expect(referenciaSuspensa(texto('a'), { referencias: [] })).toBe(false);
+  expect(textoSemAcesso(campo)).toBe('Sem acesso à lista Produtos');
+  expect(textoSemAcesso(campo, 'Sabores')).toBe('Sem acesso à lista Sabores');
+  expect(textoSemAcesso(ref('p', 'x'))).toBe('Sem acesso à lista de onde vem este campo');
+});
