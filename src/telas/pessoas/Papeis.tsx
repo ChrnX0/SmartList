@@ -34,11 +34,12 @@ export function EscolherPapel({ pergunta, semAcesso, valor, aoEscolher }: {
   );
 }
 
-/** O que segura o acesso da pessoa da folha: 'entrando' tem um convite em uso; 'conferindo' ainda não se sabe; 'demorou' já não segura. */
-type Segura = 'entrando' | 'conferindo' | 'demorou' | null;
+/** O que segura o acesso da pessoa da folha: 'entrando' tem um convite em uso; 'conferindo' ainda não se sabe. Os outros já não seguram: demorou demais. */
+type Segura = 'entrando' | 'conferindo' | 'demorou' | 'convites demoraram' | null;
 const Espera = createContext<Segura>(null);
 const CONFERINDO = 'Conferindo os convites…';
 const DEMORA = 'Está demorando. Se mudar agora, confira depois se ficou.';
+const DEMORAM_CONVITES = 'A conferência dos convites está demorando. Se mudar agora, confira depois se ficou.';
 
 function Entrando() {
   return useConectado() ? 'Entrando na empresa. O acesso aparece em instantes.' : 'Entrando na empresa. O acesso aparece quando a internet voltar.';
@@ -50,7 +51,7 @@ export function Salvar({ aoSalvar }: { aoSalvar: () => void }) {
   const preso = espera === 'entrando' || espera === 'conferindo';
   return (
     <>
-      <p role="status">{espera === 'entrando' ? <Entrando /> : espera === 'conferindo' ? CONFERINDO : espera && DEMORA}</p>
+      <p role="status">{espera === 'entrando' ? <Entrando /> : espera === 'conferindo' ? CONFERINDO : espera === 'demorou' ? DEMORA : espera && DEMORAM_CONVITES}</p>
       <Botao principal aria-disabled={preso} onClick={() => { if (!preso) aoSalvar(); }}>Salvar</Botao>
     </>
   );
@@ -74,7 +75,7 @@ export function PessoasComPapel({ atual, acessoDe, miolo }: {
   const toque = useToqueDuplo(pessoa?.uid ?? '');
   const fechar = () => { sumindo.current = tocado.current; setAberta(null); }; // o "Alterar" tocado pode não estar mais lá
   useEffect(() => { if (aberta && !pessoa) fechar(); });
-  const geral: Segura = faltamConvites === 'esperando' ? 'conferindo' : faltamConvites;
+  const geral: Segura = faltamConvites && (faltamConvites === 'esperando' ? 'conferindo' : 'convites demoraram');
   const espera = (uid: string): Segura => { const dela = entrando.get(uid); return dela === 'esperando' ? 'entrando' : dela ?? geral; };
   const id = useId();
   const todas = [...membros.values()].sort(porNome);
@@ -82,7 +83,7 @@ export function PessoasComPapel({ atual, acessoDe, miolo }: {
     <section {...toque}>
       <h2 id={id} className={estilos.titulo}>Quem tem acesso</h2>
       <p role="status" className={estilos.nota}>{!conectado && daCopia && 'Sem internet, pode faltar alguém aqui.'}</p>
-      <p role="status" className={estilos.nota}>{geral === 'conferindo' ? CONFERINDO : geral && DEMORA}</p>
+      <p role="status" className={estilos.nota}>{geral === 'conferindo' ? CONFERINDO : geral && DEMORAM_CONVITES}</p>
       <Bloco>
         <ul className={estilos.lista} aria-labelledby={id}>
           {todas.map((m) => (

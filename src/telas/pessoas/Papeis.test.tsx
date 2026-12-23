@@ -44,13 +44,16 @@ test('sem saber dos convites, "Alterar" fica à vista e espera', () => {
   expect(within(screen.getByRole('dialog')).getByText('Conferindo os convites…')).toBeTruthy();
 });
 
-test.each(['o convite', 'a lista de convites'])('%s demora: "Alterar" e "Salvar" voltam, com aviso', (qual) => {
-  banco.situacao = { ...banco.situacao, ...(qual === 'o convite' ? { entrando: new Map([['bia', 'demorou']]) } : { faltamConvites: 'demorou' }) };
+test.each([
+  ['o convite', DEMORA, { entrando: new Map([['bia', 'demorou']]) }],
+  ['a lista de convites', 'A conferência dos convites está demorando. Se mudar agora, confira depois se ficou.', { faltamConvites: 'demorou' }],
+])('%s demora: "Alterar" e "Salvar" voltam, com aviso', (_, texto, demora) => {
+  banco.situacao = { ...banco.situacao, ...demora };
   render(tela());
-  expect(screen.getAllByText(DEMORA)).toHaveLength(1);
+  expect(screen.getAllByText(texto)).toHaveLength(1);
   expect(alterar()!.getAttribute('aria-disabled')).toBe('false');
   fireEvent.click(alterar()!);
-  expect(within(screen.getByRole('dialog')).getByText(DEMORA)).toBeTruthy();
+  expect(within(screen.getByRole('dialog')).getByText(texto)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
   expect(salvou).toHaveBeenCalledTimes(1);
 });
@@ -69,5 +72,22 @@ test('o convite aparece com a folha aberta: nada é gravado por cima, e a escolh
   rerender(tela());
   expect((screen.getByLabelText('Escolha') as HTMLInputElement).value).toBe('editor');
   fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+  expect(salvou).toHaveBeenCalledTimes(1);
+});
+
+test('a espera acaba com a folha aberta: "Salvar" volta, e a escolha fica', () => {
+  const { rerender } = render(tela());
+  fireEvent.click(alterar()!);
+  fireEvent.change(screen.getByLabelText('Escolha'), { target: { value: 'editor' } });
+  banco.situacao = { ...banco.situacao, entrando: new Map([['bia', 'esperando']]) };
+  rerender(tela());
+  const salvar = screen.getByRole('button', { name: 'Salvar' });
+  expect(salvar.getAttribute('aria-disabled')).toBe('true');
+  banco.situacao = { ...banco.situacao, entrando: new Map([['bia', 'demorou']]) };
+  rerender(tela());
+  expect(within(screen.getByRole('dialog')).getByText(DEMORA)).toBeTruthy();
+  expect(salvar.getAttribute('aria-disabled')).toBe('false');
+  expect((screen.getByLabelText('Escolha') as HTMLInputElement).value).toBe('editor');
+  fireEvent.click(salvar);
   expect(salvou).toHaveBeenCalledTimes(1);
 });
