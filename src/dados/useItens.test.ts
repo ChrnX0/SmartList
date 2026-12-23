@@ -412,7 +412,25 @@ test('recusa durante a espera: desliga todas, não insiste, e reabrir não mostr
   expect(escutas).toEqual([]);
   const { result } = renderHook(() => useItens(ref('l6')));
   responder(busca(CONCLUIDOS, 'l6'), [feito('c')], true);
-  expect(result.current).toMatchObject({ concluidos: [], situacao: 'carregando' });
+  // Só os concluídos chegaram a ser recusados; os abertos são da mesma lista e também não podem aparecer.
+  responder(busca(ABERTOS, 'l6'), [item({ id: 'a' })], true);
+  expect(result.current).toMatchObject({ abertos: [], concluidos: [], situacao: 'carregando' });
+});
+
+test('recusa durante a espera não esconde a lista puxada, que tem acesso próprio', () => {
+  puxando();
+  const tela = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  responder(l2(), [item({ id: 'p1' })]);
+  tela.unmount();
+  act(() => { busca(ABERTOS).falhou(recusa); });
+  const { result } = renderHook(() => useItens(ref()));
+  responder(l2(), [item({ id: 'p1' })], true);
+  expect(result.current.refs.get('l2')!.size).toBe(1);
+  // O servidor volta a aceitar: a marca sai, para não valer nos outros testes.
+  responder(busca(ABERTOS), []);
+  responder(busca(CONCLUIDOS), []);
+  expect(result.current.situacao).toBe('pronta');
 });
 
 test('lista recusada antes de sair não fica em espera', () => {

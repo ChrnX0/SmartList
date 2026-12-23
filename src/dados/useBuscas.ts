@@ -58,6 +58,7 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
     // Sair da tela troca esta caixa: a busca que ficou em espera não escreve mais nada nela.
     const caixa = chegou.current;
     const naTela = () => chegou.current === caixa;
+    const minhas = ligadas.current;
     // O banco avisa cada busca em separado, uma logo depois da outra; esperar um instante junta os avisos.
     const publicar = () => {
       marcada.current ??= setTimeout(() => {
@@ -87,7 +88,10 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
           if (!s) recusadas.add(chave);
           else if (!s.metadata.fromCache) recusadas.delete(chave);
           if (!naTela()) {
-            if (!s) desligarEspera();
+            if (s) return;
+            // Desligar cala as outras antes da recusa delas: as da mesma lista ficam marcadas aqui. As puxadas têm acesso próprio.
+            if (!nome.startsWith('ref:')) for (const n of minhas.keys()) if (!n.startsWith('ref:')) recusadas.add(`${dono}/${n}`);
+            desligarEspera();
             return;
           }
           docs = s ? docsDe(s) : [];
@@ -120,7 +124,7 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
     chegou.current = new Map();
     const paradas = [...ligadas.current.values()].map((l) => l.parar);
     const recusada = [...ligadas.current.keys()].some((nome) => recusadas.has(`${dono}/${nome}`));
-    ligadas.current.clear();
+    ligadas.current = new Map(); // outro mapa, e não o mesmo vazio: as que esperam ainda consultam o antigo
     if (vale && paradas.length > 0 && !recusada) porEmEspera(dono, vale, paradas);
     else paradas.forEach((parar) => parar());
   }, [dono]);
