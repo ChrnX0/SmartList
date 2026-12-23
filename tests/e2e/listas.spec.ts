@@ -210,6 +210,73 @@ test('trocar de empresa sai da lista aberta e não mostra nada da outra', async 
   expect(new URL(page.url()).pathname).toBe('/');
 });
 
+/** As buscas de itens da lista l1, pelo que o app manda ao servidor: quantas já pediu e quais continuam ligadas. */
+function escutasDeItens(page: Page) {
+  const vistas = { pedidas: 0, ligadas: new Set<number>() };
+  page.on('request', (r) => {
+    if (!r.url().includes('/Listen/channel')) return;
+    for (const [nome, valor] of new URLSearchParams(r.postData() ?? '')) {
+      if (!nome.endsWith('___data__')) continue;
+      const { addTarget, removeTarget } = JSON.parse(valor);
+      if (removeTarget) vistas.ligadas.delete(removeTarget);
+      if (!addTarget?.query?.parent.endsWith('/listas/l1') || addTarget.query.structuredQuery.from[0].collectionId !== 'itens') continue;
+      vistas.pedidas++;
+      vistas.ligadas.add(addTarget.targetId);
+    }
+  });
+  return vistas;
+}
+
+test('sair da lista e voltar aproveita as buscas; trocar de empresa logo depois de sair as desliga', async ({ page }) => {
+  const escutas = escutasDeItens(page);
+  const uid = await abrir(page, pessoa('Ana'));
+  const eu = membro(uid, 'Ana', true);
+  await montar([eu], { 'espacos/s1': espaco('Cozinha') }, 'Sorvetes Dois');
+  await montar([eu], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([]), ...MORANGO }, 'Sorvetes Um');
+  const empresa = page.getByRole('combobox', { name: 'Empresa' });
+  await empresa.selectOption({ label: 'Sorvetes Um' });
+  for (let vez = 0; vez < 3; vez++) {
+    await elo(page, 'Pedido da semana').click();
+    await expect(morango(page)).toBeVisible();
+    await expect.poll(() => escutas.ligadas.size).toBe(2);
+    await page.goBack();
+    await expect(elo(page, 'Pedido da semana')).toBeVisible();
+  }
+  expect(escutas.pedidas).toBe(2);
+  await empresa.selectOption({ label: 'Sorvetes Dois' });
+  await expect.poll(() => escutas.ligadas.size).toBe(0);
+});
+
+for (const [como, perder] of [
+  ['a sessão acaba', (page: Page) => page.evaluate(() => window.bancada!.derrubarSessao())],
+  ['a pessoa perde o acesso', async (page: Page, e: string) => {
+    await mudar(`${e}/listas/l1`, { papeis: {}, leitores: [] });
+    await expect(elo(page, 'Pedido da semana')).toBeHidden();
+    // O emulador só confere de novo quem já está ouvindo quando a ligação volta.
+    const recusada = page.waitForEvent('console', (m) => m.type() === 'error' && m.text().startsWith('FirebaseError'));
+    await semInternet(page, true);
+    await semInternet(page, false);
+    await recusada;
+  }],
+] as const) {
+  test(`${como} logo depois de sair da lista: as buscas dela não insistem`, async ({ page }) => {
+    const escutas = escutasDeItens(page);
+    const uid = await abrir(page, pessoa('Bia'));
+    const e = await montar([membro(uid, 'Bia')], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([uid]), ...MORANGO });
+    await elo(page, 'Pedido da semana').click();
+    await expect(morango(page)).toBeVisible();
+    await expect.poll(() => escutas.pedidas).toBe(2);
+    await page.goBack();
+    await expect(elo(page, 'Pedido da semana')).toBeVisible();
+    await perder(page, e);
+    await expect(elo(page, 'Pedido da semana')).toBeHidden();
+    await page.waitForTimeout(2000); // o que já estava a caminho
+    const antes = escutas.pedidas;
+    await page.waitForTimeout(12_000); // uma busca recusada e ainda viva perguntaria de novo em 10 segundos
+    expect(escutas.pedidas).toBe(antes);
+  });
+}
+
 test('no mesmo aparelho, Bia não vê as listas da Ana nem volta à tela em que ela estava', async ({ page }) => {
   const uid = await abrir(page, pessoa('Ana'));
   await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([]), ...MORANGO });
