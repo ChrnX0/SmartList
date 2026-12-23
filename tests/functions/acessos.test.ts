@@ -993,6 +993,21 @@ describe('convite para quem já entrou', () => {
     expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
   });
 
+  test('o recálculo falha depois de o convite sair: o aviso repetido, sem convite, ainda decide a referência que esperava', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista());
+    await e.gravar('convites/caio@teste.com', convite('caio', { papeisLista: { produtos: 'leitor' } }));
+    await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('produtos')] }));
+    await recalcular(e, 'c1');
+    // Dar o papel, apagar o convite, refazer Produtos e, na quarta transação, o pedido que puxa dela.
+    await expect(somarConvite(comFalha(db, 4), e.id, 'caio@teste.com')).rejects.toThrow();
+    expect(await e.existe('convites/caio@teste.com')).toBe(false);
+    expect((await e.ler('listas/c1')).referencias).toEqual([]);
+    await somarConvite(db, e.id, 'caio@teste.com');
+    expect((await e.ler('listas/c1')).referencias).toEqual(['produtos']);
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['caio']);
+  });
+
   test('referência que esperava é decidida pela soma, e convite sem papéis não a deixa esperando', async () => {
     const e = await novaEmpresa(db);
     await e.gravar('listas/produtos', lista());
