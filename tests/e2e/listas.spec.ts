@@ -465,6 +465,21 @@ test('referência suspensa diz "Sem acesso à lista Produtos", nunca "Sem nome",
   await expect(page.getByText('Sem acesso à lista Produtos')).toBeHidden();
 });
 
+test('quem perde a lista puxada não volta a ver a cópia dela quando o app pergunta de novo', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Bia'));
+  const e = await montar([membro(uid, 'Bia')], {
+    'espacos/s1': espaco('Fábrica'), 'listas/l2': { ...PRODUTOS, leitoresRef: [uid] },
+    'listas/l1': lista([uid], { campos: [REF], agrupamento: [{ campoId: 'r', campoRefId: 't' }], referencias: ['l2'] }),
+  });
+  await elo(page, 'Pedido da semana').click();
+  await expect(page.getByText('Agrupada por Tipo, de Produtos')).toBeVisible();
+  await semRegras(async (b) => { await updateDoc(doc(b, `${e}/listas/l2`), { leitoresRef: [] }); await updateDoc(doc(b, `${e}/listas/l1`), { referencias: [] }); });
+  await expect(campos(page)).toContainText('Sem acesso à lista Produtos');
+  await vigiarTexto(page, 'Agrupada por Tipo');
+  await page.waitForTimeout(12_000); // a primeira pergunta de novo vem depois de 10 segundos
+  expect(await piscou(page)).toBeNull();
+});
+
 test('no editor: a suspensa é explicada; a que o servidor apagou só volta como campo novo, com id novo', async ({ page }) => {
   const { listaRef: _, ...semLista } = REF;
   const { e } = await abrirEditor(page, { 'listas/l2': PRODUTOS }, {

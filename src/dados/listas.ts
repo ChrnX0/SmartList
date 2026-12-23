@@ -2,9 +2,9 @@
 // O estado fica aqui, e não numa tela, para a pessoa ir e voltar entre as telas sem carregar de novo.
 import {
   arrayRemove, arrayUnion, collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
-  type QueryConstraint, type QuerySnapshot,
+  type DocumentSnapshot, type FirestoreError, type QueryConstraint, type QuerySnapshot, type SnapshotMetadata, type Unsubscribe,
 } from 'firebase/firestore';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, versoesQueValem, type Estrutura } from '../dominio/estrutura';
 import { MODELOS } from '../dominio/modelos';
 import type { Campo, Espaco, Lista } from '../dominio/tipos';
@@ -29,6 +29,7 @@ const vazio = () => ({
   listas: [] as Lista[],
   crus: new Map<string, Lista>(), // como estão no banco, antes de `arrumarLista`
   espacos: [] as Espaco[],
+  recusadas: new Set<string>(), // listas puxadas que o servidor não deixou ler: a cópia do aparelho não serve
   situacao: { confirmado: false, falhou: false } as SituacaoListas,
 });
 let d = vazio();
@@ -56,6 +57,8 @@ function publicar() {
 /** Uma busca que se mantém ligada: tenta de novo quando é recusada ou quando o servidor não responde. */
 interface Fonte { confirmado: boolean; falhou: boolean; parar: () => void; insistir: () => void }
 let fontes: Fonte[] = [];
+/** As das listas puxadas, que duram só enquanto a tela delas está aberta. */
+const avulsas = new Set<Fonte>();
 
 const RESPOSTA = 10_000;
 
@@ -63,7 +66,11 @@ const RESPOSTA = 10_000;
  * Depois que a pessoa é removida e volta, a busca pode ficar muda, sem resposta nem erro (ver empresa.ts). Medido no
  * emulador, com duas abas: desligar e pedir de novo basta para ela responder.
  */
-function acompanhar(caminho: string, filtros: QueryConstraint[], guardar: (s: QuerySnapshot | null) => void): Fonte {
+function acompanhar<S extends { metadata: SnapshotMetadata }>(
+  escutar: (dados: (s: S) => void, falhou: (erro: FirestoreError) => void) => Unsubscribe,
+  guardar: (s: S | null) => void, // null: recusado
+  desconfiar = false, // só aceita resposta do servidor, desde o começo
+): Fonte {
   let tentativas = 0;
   let marcada: ReturnType<typeof setTimeout> | undefined;
   let desligar = () => {};
@@ -91,25 +98,22 @@ function acompanhar(caminho: string, filtros: QueryConstraint[], guardar: (s: Qu
 
   function ligar() {
     marcar();
-    desligar = onSnapshot(query(collection(db, caminho), ...filtros), { includeMetadataChanges: true }, (s) => {
+    desligar = escutar((s) => {
       if (!s.metadata.fromCache) {
         fonte.confirmado = true;
-        fonte.falhou = false;
+        fonte.falhou = desconfiar = false;
         tentativas = 0;
         clearTimeout(marcada);
       }
       // Depois de uma recusa, a cópia do aparelho ainda tem o que a pessoa não pode mais ver.
-      if (fonte.falhou) return;
+      if (desconfiar) return;
       guardar(s);
       publicar();
     }, (erro) => {
       console.error(erro);
       fonte.confirmado = false;
-      fonte.falhou = true;
-      if (erro.code === 'permission-denied') {
-        guardar(null);
-        void conferirCadastro(caminho.split('/')[1]!); // quase sempre quer dizer que a pessoa saiu da empresa
-      }
+      fonte.falhou = desconfiar = true;
+      if (erro.code === 'permission-denied') guardar(null);
       marcar();
       publicar();
     });
@@ -117,6 +121,16 @@ function acompanhar(caminho: string, filtros: QueryConstraint[], guardar: (s: Qu
   ligar();
   return fonte;
 }
+
+/** Uma coleção da empresa inteira, ou o que os filtros deixarem. */
+const colecao = (empresaId: string, nome: string, filtros: QueryConstraint[], guardar: (s: QuerySnapshot | null) => void) =>
+  acompanhar<QuerySnapshot>(
+    (dados, falhou) => onSnapshot(query(collection(db, `empresas/${empresaId}/${nome}`), ...filtros), { includeMetadataChanges: true }, dados, falhou),
+    (s) => {
+      guardar(s);
+      if (!s) void conferirCadastro(empresaId); // quase sempre quer dizer que a pessoa saiu da empresa
+    },
+  );
 
 const maisNova = (a: Lista, b: Lista) => (b.criadoEm?.toMillis() ?? 0) - (a.criadoEm?.toMillis() ?? 0) || a.nome.localeCompare(b.nome, 'pt-BR');
 const naOrdem = (a: Espaco, b: Espaco) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR');
@@ -135,12 +149,12 @@ function seguirEmpresa() {
   esquecer();
   d.chave = chave;
   if (atual) {
-    const e = `empresas/${atual.empresa.id}`;
+    const { id } = atual.empresa;
     // As regras recusam uma busca que possa trazer lista proibida: só o organizador pede todas.
     const minhas = atual.eu.organizador ? [] : [where('leitores', 'array-contains', atual.eu.uid)];
     fontes = [
-      acompanhar(`${e}/listas`, minhas, guardarListas),
-      acompanhar(`${e}/espacos`, [], (s) => { d.espacos = (s?.docs ?? []).map((x) => ler<Espaco>(x)).sort(naOrdem); }),
+      colecao(id, 'listas', minhas, guardarListas),
+      colecao(id, 'espacos', [], (s) => { d.espacos = (s?.docs ?? []).map((x) => ler<Espaco>(x)).sort(naOrdem); }),
     ];
   }
   publicar();
@@ -152,7 +166,7 @@ function esquecer() {
   d = vazio();
 }
 
-const aoVoltar = () => { if (document.visibilityState === 'visible') fontes.forEach((f) => f.insistir()); };
+const aoVoltar = () => { if (document.visibilityState === 'visible') [...fontes, ...avulsas].forEach((f) => f.insistir()); };
 
 /** Começa a acompanhar a empresa que estiver aberta. Devolve como parar, o que também esquece o que foi lido. */
 export function vigiarListas(): () => void {
@@ -179,36 +193,41 @@ export interface ListasRef {
 
 /**
  * As listas de onde esta puxa dados. Quem não é organizador pode ler uma delas sem ter papel nela, mas só pedindo direto
- * pelo código. O servidor pode liberar a leitura um instante depois: a recusada é pedida de novo.
+ * pelo código. O servidor pode liberar a leitura depois: a recusada é pedida de novo.
  */
-export function useListasRef(lista: Pick<Lista, 'campos'> | null): ListasRef {
+export function useListasRef(lista: Pick<Lista, 'campos' | 'referencias'> | null): ListasRef {
   const minhas = useListas();
   const empresaId = useEmpresa()?.empresa.id;
   const [outras, setOutras] = useState(() => new Map<string, Lista | null>()); // null: recusada
   const ids = lista ? referenciasDe(lista.campos) : [];
   const faltam = ids.filter((id) => !minhas.some((l) => l.id === id)).sort().join(' ');
+  const ligadas = lista?.referencias.join(' ') ?? '';
+  const desta = useRef(new Map<string, Fonte>());
   useEffect(() => {
     setOutras(new Map());
     if (!empresaId || !faltam) return;
-    const mudar = (id: string, l: Lista | null) => setOutras((antes) => new Map(antes).set(id, l));
-    const parar = faltam.split(' ').map((id) => {
-      let tentativas = 0;
-      let marcada: ReturnType<typeof setTimeout> | undefined;
-      let desligar = () => {};
-      const ligar = () => {
-        desligar = onSnapshot(doc(db, `empresas/${empresaId}/listas/${id}`), (s) => {
-          tentativas = 0;
-          if (s.exists() || !s.metadata.fromCache) mudar(id, s.exists() ? arrumarLista(ler<Lista>(s)) : null);
-        }, () => {
-          mudar(id, null);
-          marcada = setTimeout(ligar, Math.min(RESPOSTA * 2 ** tentativas++, 5 * 60_000));
-        });
+    const agora = new Map(faltam.split(' ').map((id) => {
+      const guardar = (s: DocumentSnapshot | null) => {
+        if (s && !s.exists() && s.metadata.fromCache) return; // não está no aparelho, mas pode existir
+        if (!s) d.recusadas.add(id);
+        else if (!s.metadata.fromCache) d.recusadas.delete(id);
+        setOutras((antes) => new Map(antes).set(id, s?.exists() ? arrumarLista(ler<Lista>(s)) : null));
       };
-      ligar();
-      return () => { clearTimeout(marcada); desligar(); };
-    });
-    return () => parar.forEach((p) => p());
+      const alvo = doc(db, `empresas/${empresaId}/listas/${id}`);
+      const suspensa = !ligadas.split(' ').includes(id);
+      return [id, acompanhar<DocumentSnapshot>((dados, falhou) => onSnapshot(alvo, { includeMetadataChanges: true }, dados, falhou), guardar, suspensa || d.recusadas.has(id))];
+    }));
+    desta.current = agora;
+    agora.forEach((f) => avulsas.add(f));
+    return () => agora.forEach((f) => { f.parar(); avulsas.delete(f); });
+    // `ligadas` só diz como começar; o efeito abaixo cuida de quando muda.
   }, [empresaId, faltam]);
+  // O servidor acabou de mexer nas ligações: a que foi recusada pode ter voltado a valer.
+  const ligadasAntes = useRef(ligadas);
+  useEffect(() => {
+    if (ligadasAntes.current !== ligadas) desta.current.forEach((f) => f.insistir());
+    ligadasAntes.current = ligadas;
+  }, [ligadas]);
   const lidas = ids.map((id) => [id, minhas.find((x) => x.id === id) ?? outras.get(id)] as const);
   return {
     listas: new Map(lidas.flatMap(([id, l]) => (l ? [[id, l] as const] : []))),

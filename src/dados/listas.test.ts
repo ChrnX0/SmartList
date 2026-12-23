@@ -39,7 +39,8 @@ vi.mock('firebase/firestore', async (original) => {
     setDoc: gravar,
     updateDoc: gravar,
     writeBatch: () => ({ update: gravar, set: gravar, commit: async () => {} }),
-    onSnapshot: (alvo: { path: string; filtros?: string[] }, _: unknown, dados: Escuta['dados'], falhou: Escuta['falhou']) => {
+    onSnapshot: (alvo: { path: string; filtros?: string[] }, ...resto: unknown[]) => {
+      const [dados, falhou] = resto.filter((r) => typeof r === 'function') as [Escuta['dados'], Escuta['falhou']];
       const parar = () => { if (falso.escutas.includes(escuta)) falso.escutas.splice(falso.escutas.indexOf(escuta), 1); };
       const escuta = { alvo: alvo.path, filtros: alvo.filtros ?? [], dados, falhou: (e: unknown) => { parar(); falhou(e); } };
       falso.escutas.push(escuta);
@@ -47,8 +48,8 @@ vi.mock('firebase/firestore', async (original) => {
     },
   };
 });
-const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, salvarEstrutura, useEspacos, useListas, useSituacaoListas, vigiarListas } = await import('./listas');
-const { renderHook, act } = await import('@testing-library/react');
+const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
+const { renderHook, act, cleanup } = await import('@testing-library/react');
 
 const empresa = (organizador: boolean, id = 'e1', uid = 'ana'): EmpresaAtual => {
   const eu = membro({ id: uid, uid, organizador });
@@ -73,7 +74,7 @@ beforeEach(() => {
   falso.atual = empresa(true);
   parar = vigiarListas();
 });
-afterEach(() => { parar(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); parar(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const naTela = () => renderHook(() => ({ listas: useListas(), espacos: useEspacos(), ...useSituacaoListas() })).result;
 
@@ -124,6 +125,100 @@ test('escuta muda: sem resposta do servidor, desliga e pergunta de novo', () => 
   expect(escutas).toHaveLength(2);
   act(() => { escuta('listas').dados(resposta([lista()])); });
   expect(tela.current).toMatchObject({ confirmado: true, listas: [{ id: 'l1' }] });
+});
+
+test('depois de uma recusa, a cópia do aparelho não volta para a tela; a resposta do servidor, sim', () => {
+  const tela = naTela();
+  act(() => { escuta('listas').dados(resposta([lista()])); escuta('listas').falhou(recusa); vi.advanceTimersByTime(10_000); });
+  act(() => { escuta('listas').dados(resposta([lista()], true)); });
+  expect(tela.current).toMatchObject({ listas: [], falhou: true });
+  act(() => { escuta('listas').dados(resposta([lista()])); });
+  expect(tela.current).toMatchObject({ listas: [{ id: 'l1' }], falhou: false });
+});
+
+/** Como o navegador diz: aba escondida ou sem internet. `voltar` avisa o app, como o navegador faria. */
+const parados = [
+  ['com a aba escondida', () => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'), () => document.dispatchEvent(new Event('visibilitychange'))],
+  ['sem internet', () => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false), () => window.dispatchEvent(new Event('online'))],
+] as const;
+
+test.each(parados)('%s, não pergunta de novo; ao voltar, pergunta na hora', (_nome, sumir, avisar) => {
+  naTela();
+  act(() => { escuta('listas').falhou(recusa); });
+  const volta = sumir();
+  act(() => { vi.advanceTimersByTime(60 * 60_000); });
+  expect(escuta('listas')).toBeUndefined();
+  volta.mockRestore();
+  act(() => { avisar(); });
+  expect(escuta('listas')).toBeDefined();
+});
+
+test('quem já respondeu não é perguntado de novo ao voltar', () => {
+  act(() => { escuta('listas').dados(resposta([])); escuta('espacos').dados(resposta([])); });
+  const antes = [...escutas];
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(escutas).toEqual(antes);
+});
+
+// ---------- Listas de onde esta puxa dados ----------
+
+const PUXA: Campo = { id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', ordem: 0 };
+const daLista = (existe = true, fromCache = false) => ({ exists: () => existe, id: 'l2', data: () => ({ ...lista(), nome: 'Produtos' }), metadata: { fromCache } });
+const comRef = (referencias = ['l2']) => renderHook((l: Lista) => useListasRef(l), { initialProps: lista({ campos: [PUXA], referencias }) });
+const mostra = ({ listas, negadas }: { listas: Map<string, Lista>; negadas: Set<string> }) => ({ listas: [...listas.keys()], negadas: [...negadas] });
+
+test('lista puxada recusada: a cópia do aparelho não aparece mais, e a pergunta fica cada vez mais rara, até 5 minutos', () => {
+  const { result } = comRef();
+  act(() => { escuta('l2').dados(daLista(true, true)); });
+  expect(mostra(result.current)).toEqual({ listas: ['l2'], negadas: [] });
+  for (const espera of [10, 20, 40, 80, 160, 300, 300]) {
+    // O banco entrega primeiro a cópia, e só depois a recusa do servidor.
+    if (espera > 10) act(() => { escuta('l2').dados(daLista(true, true)); });
+    if (espera > 10) expect(mostra(result.current)).toEqual({ listas: [], negadas: ['l2'] });
+    act(() => { escuta('l2').falhou(recusa); });
+    act(() => { vi.advanceTimersByTime(espera * 1000 - 1); });
+    expect(escuta('l2')).toBeUndefined();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(escuta('l2')).toBeDefined();
+  }
+  act(() => { escuta('l2').dados(daLista()); });
+  expect(mostra(result.current)).toEqual({ listas: ['l2'], negadas: [] });
+  act(() => { escuta('l2').falhou(recusa); vi.advanceTimersByTime(10_000); });
+  expect(escuta('l2')).toBeDefined(); // o servidor respondeu no meio: a espera recomeça curta
+});
+
+test.each(parados)('lista puxada recusada, %s: não pergunta; ao voltar, pergunta na hora', (_nome, sumir, avisar) => {
+  comRef();
+  act(() => { escuta('l2').falhou(recusa); });
+  const volta = sumir();
+  act(() => { vi.advanceTimersByTime(60 * 60_000); });
+  expect(escuta('l2')).toBeUndefined();
+  volta.mockRestore();
+  act(() => { avisar(); });
+  expect(escuta('l2')).toBeDefined();
+});
+
+test('lista puxada: abrir a tela de novo também não mostra a cópia recusada, nem a de uma ligação suspensa', () => {
+  const primeira = comRef();
+  act(() => { escuta('l2').falhou(recusa); });
+  primeira.unmount();
+  const segunda = comRef();
+  act(() => { escuta('l2').dados(daLista(true, true)); });
+  expect(mostra(segunda.result.current).listas).toEqual([]);
+  act(() => { escuta('l2').dados(daLista()); });
+  segunda.unmount();
+  const suspensa = comRef([]);
+  act(() => { escuta('l2').dados(daLista(true, true)); });
+  expect(mostra(suspensa.result.current).listas).toEqual([]);
+  expect(escutas.filter((x) => x.alvo.endsWith('/l2'))).toHaveLength(1);
+});
+
+test('lista puxada: quando o servidor devolve a ligação, pergunta na hora', () => {
+  const { rerender } = comRef([]);
+  act(() => { escuta('l2').falhou(recusa); });
+  expect(escuta('l2')).toBeUndefined();
+  rerender(lista({ campos: [PUXA], referencias: ['l2'] }));
+  expect(escuta('l2')).toBeDefined();
 });
 
 // ---------- Gravar ----------
