@@ -474,19 +474,31 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 **O que é:** escolher quem acessa cada lista ou espaço e abrir o pedido da semana a partir do anterior.
 
 **Files:**
-- Create: `src/telas/lista/Compartilhar.tsx`, `src/telas/inicio/CompartilharEspaco.tsx`, `src/telas/inicio/Arquivadas.tsx`
-- Modify: `src/dados/listas.ts`, `src/dados/itens.ts`
-- Test: `tests/regras/duplicar.test.ts`, `tests/e2e/compartilhar.spec.ts`
+- Create: `src/telas/lista/{Compartilhar,Duplicar}.tsx`, `src/telas/inicio/{CompartilharEspaco,Arquivadas}.tsx`, `src/telas/pessoas/Papeis.tsx`
+- Modify: `src/dados/{listas,itens,pendentes}.ts`, `src/dominio/permissao.ts`, `src/ui/toqueDuplo.ts`, `servidor/src/{acessos,index}.ts`
+- Test: `tests/regras/duplicar.test.ts`, `tests/functions/{acessos,gatilhos}.test.ts`, `tests/e2e/compartilhar.spec.ts`
 
 **Interfaces:**
 - Produces: `definirPapel(lista: Lista, uid: string, papel: Papel | null): void`; `definirPapelEspaco(espaco: Espaco, uid: string, papel: Papel | null): void`; `definirCriador(espaco: Espaco, uid: string, pode: boolean): void`; `duplicarLista(lista: Lista, nome: string, itens: Item[] | null): string`
 
-- [ ] **Step 1: testes que falham.** `definirPapel(…, null)` tira a pessoa de `papeis` **e** de `leitores` na mesma gravação, para valer na hora; Bia com a lista aberta perde o acesso e vê "Você não tem mais acesso a esta lista", sem os itens; Loja A, em `criadores`, cria lista no espaço liberado e não em outro.
-- [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; a lista nova vai numa gravação própria, antes dos itens (no mesmo lote, as regras ainda não a enxergam); 20 itens viram 4 lotes de no máximo 5, porque cada item faz 4 consultas e o limite é 20 por lote.
-- [ ] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
-- [ ] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
-- [ ] **Step 3c, vindo da Tarefa 8 (Step 6):** convite com papéis de lista ou de espaço, para quem já entrou, fica sem efeito e sem aviso. Nada na Tarefa 9 põe papéis num convite. Resolver aqui, antes da primeira tela que faça isso.
-- [ ] **Step 4:** PASS. Commit `feat: compartilhamento, duplicar e arquivar`.
+- [x] **Step 1: testes que falham.** `definirPapel(…, null)` tira a pessoa de `papeis` **e** de `leitores` na mesma gravação, para valer na hora; Bia com a lista aberta perde o acesso e vê "Você não tem mais acesso a esta lista", sem os itens; Loja A, em `criadores`, cria lista no espaço liberado e não em outro.
+- [x] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; a lista nova vai numa gravação própria, antes dos itens (no mesmo lote, as regras ainda não a enxergam); 20 itens viram 4 lotes de no máximo 5, porque cada item faz 4 consultas e o limite é 20 por lote.
+- [x] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
+- [x] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
+- [x] **Step 3c, vindo da Tarefa 8 (Step 6):** convite com papéis de lista ou de espaço, para quem já entrou, fica sem efeito e sem aviso. Nada na Tarefa 9 põe papéis num convite. Resolver aqui, antes da primeira tela que faça isso.
+- [ ] **Step 4:** PASS, em vários commits pequenos. **Falta:** rodar os testes de navegador novos, a bateria completa, e ver as capturas.
+
+**Decisões da Tarefa 11:**
+- Cada papel é gravado sozinho, nunca o mapa inteiro: dois organizadores ao mesmo tempo não se apagam. **Divergência do Step 1:** quem ainda tem acesso pelo espaço não sai de `leitores` ao perder o papel direto, e a tela diz que a pessoa continua vendo a lista.
+- **Papel das lojas em Produtos: o dono ainda não decidiu.** O recomendado, `leitor`, está na constante `PAPEL_SUGERIDO_NAS_PUXADAS` (`src/dominio/permissao.ts`; `null` desliga). É só uma oferta, já marcada, para quem passa a poder criar listas no espaço; quem organiza pode desmarcar. Quem já podia criar não recebe a oferta: o papel se dá em Compartilhar, na lista.
+- Quem duplica sem papel na lista puxada lê, antes, qual campo não vai na cópia.
+- Os itens da cópia vêm do servidor, todos os não excluídos. Sem internet, a tela avisa e só duplica os campos: a cópia do aparelho pode estar incompleta. Se um lote for recusado, o aviso diz quais itens faltaram ("Cópia dos itens 6 a 10 de 12 para a lista X").
+- Lista arquivada é só leitura para todos, também para organizador. Dela só dá para duplicar, ver o histórico e desarquivar. Toques em [−] e [+] ainda por gravar são gravados; o que estava preenchido no editor de item se perde, com aviso.
+- **Espaço arquivado:** aparece em Arquivadas, mas só sai do início quando não tem lista em uso. Tirá-lo antes esconderia listas que a equipe ainda usa.
+- Quem criou a lista e perdeu o acesso direto não a arquiva, mesmo que a veja pelo espaço: é o que as regras aceitam.
+- O convite para quem já entrou é somado no servidor (gatilho `aoMudarConvite`): nunca baixa um papel nem tira nada. **Falta publicar as funções.**
+- Corrigidos no servidor dois defeitos antigos: um aviso de entrada repetido ou atrasado podia zerar o acesso de quem acabou de entrar, ou de quem recebeu um convite novo.
+- Histórico: o segundo toque em "Desfazer" caía no "Desfazer" de outra baixa, que descia para ali. Corrigido, com o mesmo cuidado nas telas novas.
 
 ---
 
