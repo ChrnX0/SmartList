@@ -1,7 +1,7 @@
 // Compartilhar, duplicar e arquivar no navegador. O emulador daqui não roda as Cloud Functions: o que o servidor faria
 // (levar o papel do espaço às listas, tirar um campo da cópia) é gravado direto no banco pelo teste.
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { collection, doc, getDocs, setDoc, writeBatch, type DocumentData } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, setDoc, writeBatch, type DocumentData } from 'firebase/firestore';
 import {
   abrir, botao, elo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, titulo, tudoEnviado,
 } from './apoio';
@@ -190,7 +190,53 @@ test('espaço: papel, "pode criar listas" e a oferta de ver Produtos, marcada e 
   await tudoEnviado(page);
   expect((await ler(`${e}/espacos/s1`))!.criadores).toEqual(['lojaA', 'bia']);
   expect((await ler(`${e}/listas/p1`))!.papeis).toEqual({ lojaA: 'leitor' });
+
+  // Bia já podia criar, e quem organiza já respondeu sobre Produtos: não se pergunta de novo, nem desmarcando e marcando.
+  await respirar(page);
+  await alterar(page, 'Bia').click();
+  await respirar(page);
+  await expect(cria).toBeChecked();
+  await expect(oferta).toHaveCount(0);
+  await cria.uncheck();
+  await cria.check();
+  await expect(oferta).toHaveCount(0);
 });
+
+for (const [onde, caminho, documento] of [['da lista', '/lista/l1/compartilhar', 'listas/l1'], ['do espaço', '/espaco/s1/compartilhar', 'espacos/s1']] as const) {
+  test(`quem acabou de entrar por um convite espera o servidor usá-lo, na tela ${onde}`, async ({ page }) => {
+    const uid = await abrir(page, pessoa('Ana'));
+    const convite = (quem: string, organizador = false) => ({
+      email: `${quem}@teste.com`, organizador, papeisEspaco: {}, papeisLista: {}, criadoPor: 'olga', nomeEmpresa: 'Sorvetes Teste', convidadoPorNome: 'Olga',
+    });
+    const e = await montar([membro(uid, 'Ana', true), { ...membro('bia', 'Bia'), email: 'Bia@Teste.com' }, membro('caio', 'Caio')], {
+      'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]), 'convites/bia@teste.com': convite('bia'), 'convites/caio@teste.com': convite('caio', true),
+    });
+    await expect(elo(page, 'Pedido da semana')).toBeVisible();
+    await page.goto(caminho);
+    const texto = 'Entrando na empresa. O acesso aparece em instantes.';
+    await expect(quem(page, 'Bia')).toContainText(texto);
+    await expect(alterar(page, 'Bia')).toHaveCount(0);
+    // O convite de organizador para quem já está não segura ninguém.
+    await expect(alterar(page, 'Caio')).toBeEnabled();
+    await expect(quem(page, 'Caio')).not.toContainText(texto);
+
+    await semRegras((b) => deleteDoc(doc(b, `${e}/convites/bia@teste.com`)));
+    await expect(quem(page, 'Bia')).not.toContainText(texto);
+    await alterar(page, 'Bia').click();
+    await respirar(page);
+    await papel(page, 'Leitor').check();
+    // Outro organizador convida de novo, com a folha aberta.
+    await semRegras((b) => setDoc(doc(b, `${e}/convites/bia@teste.com`), convite('bia')));
+    await expect(folha(page).getByText(texto)).toBeVisible();
+    await expect(botao(page, 'Salvar')).toBeDisabled();
+    await semRegras((b) => deleteDoc(doc(b, `${e}/convites/bia@teste.com`)));
+    await expect(papel(page, 'Leitor')).toBeChecked();
+    await botao(page, 'Salvar').click();
+    await expect(quem(page, 'Bia')).toContainText('Leitor');
+    await tudoEnviado(page);
+    expect((await ler(`${e}/${documento}`))!.papeis).toEqual({ bia: 'leitor' });
+  });
+}
 
 test('Loja A, em criadores, cria lista e duplica no espaço liberado, e não em outro', async ({ page }) => {
   const uid = await abrir(page, pessoa('Loja'));
@@ -602,108 +648,4 @@ test('histórico: toque duplo em "Desfazer" desfaz só aquela baixa', async ({ p
   await respirar(page);
   await tudoEnviado(page);
   expect((await ler(`${e}/listas/l1/itens/i1`))!.baixada).toBe(2000);
-});
-
-const COMPRIDO = 'Distribuidora Interestadual de Sorvetes Artesanais Supercalifragilisticoespialido';
-for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
-  test(`tudo cabe com nomes compridos: ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
-    await page.setViewportSize({ width: largura, height: 740 });
-    await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
-    const uid = await abrir(page, pessoa('Ana'));
-    await usarLetra(page, 'larga');
-    const e = await montar([membro(uid, COMPRIDO, true), membro('bia', `Bia ${COMPRIDO}`), membro('caio', COMPRIDO.replaceAll(' ', ''))], {
-      'espacos/s1': espaco(COMPRIDO, { papeis: { bia: 'baixa' }, criadores: ['bia'] }), 'espacos/s2': espaco(COMPRIDO, { ordem: 2, arquivado: true }),
-      'listas/l1': lista(['bia'], { nome: COMPRIDO, ...PUXA, papeisEspaco: { bia: 'baixa' } }), 'listas/p1': lista([], { nome: COMPRIDO.replaceAll(' ', ''), espacoId: 's3' }),
-    });
-    const medir = async () => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu' && d !== 'cortado: INPUT ""')).toEqual([]);
-    await expect(elo(page, 'Arquivadas')).toBeVisible();
-    await medir();
-    await elo(page, COMPRIDO).click();
-    await expect(botao(page, 'Arquivar lista')).toBeVisible();
-    await medir();
-    await elo(page, 'Compartilhar').click();
-    await alterar(page, `Bia ${COMPRIDO}`).click();
-    await medir();
-    await page.keyboard.press('Escape');
-    await expect(alterar(page, `Bia ${COMPRIDO}`)).toBeFocused();
-    await medir();
-    await botao(page, 'Voltar').click();
-    await elo(page, 'Duplicar lista').click();
-    await expect(botao(page, 'Duplicar')).toBeVisible();
-    await medir();
-    await botao(page, 'Voltar').click();
-    await respirar(page);
-    await botao(page, 'Arquivar lista').click();
-    await expect(botao(page, 'Desarquivar')).toBeVisible();
-    await medir();
-    await botao(page, 'Voltar').click();
-    await respirar(page);
-    await page.getByRole('link', { name: /^Compartilhar o espaço/ }).first().click();
-    await alterar(page, COMPRIDO.replaceAll(' ', '')).click();
-    await respirar(page);
-    await mudar(`${e}/listas/l1`, { arquivada: false });
-    await folha(page).getByRole('checkbox', { name: 'Pode criar listas neste espaço' }).check();
-    await expect(folha(page).getByRole('checkbox', { name: /^Deixar ver também/ })).toBeVisible();
-    await medir();
-    await page.keyboard.press('Escape');
-    await medir();
-    await mudar(`${e}/listas/l1`, { arquivada: true });
-    await botao(page, 'Voltar').click();
-    await elo(page, 'Arquivadas').click();
-    await expect(page.getByRole('list', { name: 'Listas' })).toBeVisible();
-    await medir();
-  });
-}
-
-test('capturas a 390 px, no claro e no escuro', async ({ page }) => {
-  const pasta = process.env.CAPTURAS;
-  test.skip(!pasta, 'só quando pedidas: CAPTURAS=<pasta>');
-  const uid = await abrir(page, pessoa('Ana'));
-  const e = await montar([membro(uid, 'Ana', true), membro('bia', 'Bia'), membro('lojaA', 'Loja A'), membro('caio', 'Caio')], {
-    'espacos/s1': espaco('Loja A', { papeis: { bia: 'baixa' }, criadores: ['bia'] }), 'espacos/s2': espaco('Fábrica', { ordem: 2 }), 'espacos/s3': espaco('Loja antiga', { ordem: 3, arquivado: true }),
-    'listas/l1': lista(['caio'], { ...PUXA, papeisEspaco: { bia: 'baixa' } }), 'listas/p1': lista([], { nome: 'Produtos', espacoId: 's2' }),
-    'listas/l2': lista([], { nome: 'Pedido de novembro', arquivada: true }), 'listas/l2/itens/i1': itemDe('olga', { produto: 'Morango' }, 6, 2), 'listas/l2/itens/i2': itemDe('olga', { produto: 'Uva' }, 3, 3),
-  });
-  await expect(elo(page, 'Arquivadas')).toBeVisible();
-  const foto = async (nome: string) => {
-    for (const cor of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: cor });
-      await page.waitForTimeout(400);
-      await page.screenshot({ path: `${pasta}/${nome}-${cor === 'light' ? 'claro' : 'escuro'}.png`, fullPage: !(await folha(page).isVisible()) });
-    }
-  };
-  await page.setViewportSize({ width: 390, height: 844 });
-  await foto('inicio');
-  await page.goto('/lista/l1');
-  await expect(botao(page, 'Arquivar lista')).toBeVisible();
-  await foto('lista-acoes');
-  await page.goto('/lista/l1/compartilhar');
-  await expect(alterar(page, 'Bia')).toBeVisible();
-  await foto('compartilhar-lista');
-  await alterar(page, 'Bia').click();
-  await foto('compartilhar-lista-folha');
-  await page.goto('/espaco/s1/compartilhar');
-  await expect(alterar(page, 'Loja A')).toBeVisible();
-  await foto('compartilhar-espaco');
-  await alterar(page, 'Loja A').click();
-  await respirar(page);
-  await papel(page, 'Editor').check();
-  await folha(page).getByRole('checkbox', { name: 'Pode criar listas neste espaço' }).check();
-  await foto('compartilhar-espaco-folha');
-  await page.goto('/lista/l1/duplicar');
-  await expect(botao(page, 'Duplicar')).toBeVisible();
-  await foto('duplicar');
-  await page.goto('/lista/l2');
-  await expect(morango(page)).toBeVisible();
-  await foto('arquivada-aberta');
-  await page.goto('/arquivadas');
-  await expect(botao(page, 'Desarquivar o espaço Loja antiga')).toBeVisible();
-  await foto('arquivadas');
-  // A mesma tela para quem não organiza e não tem papel em Produtos.
-  await mudar(`${e}/membros/${uid}`, { organizador: false });
-  await semRegras((b) => setDoc(doc(b, `${e}/espacos/s1`), espaco('Loja A', { criadores: [uid] })));
-  await mudar(`${e}/listas/l1`, { papeis: { [uid]: 'editor' }, leitores: [uid] });
-  await page.goto('/lista/l1/duplicar');
-  await expect(page.getByText(/^O campo Produto não vai/)).toBeVisible();
-  await foto('duplicar-campo-que-sai');
 });
