@@ -326,7 +326,7 @@ const toqueNaPagina = (page: Page, empresaId: string, listaId: string) => page.e
 const ADIADO = 'Você tocou em um aviso. Termine aqui e depois toque em Abrir para ver a lista dele.';
 const NAO_PARTICIPA = 'Você não faz mais parte da empresa desse aviso.';
 
-test('toque no aviso da própria lista, no meio de algo em outra tela dela: o texto serve, e Abrir leva à lista', async ({ page, context }) => {
+test('toque no aviso da própria lista, no meio de algo em outra tela dela: o texto serve, e o digitado fica', async ({ page, context }) => {
   await preparar(context);
   const { empresaId } = await comPedido(page, true);
   await page.goto('/lista/l1/duplicar');
