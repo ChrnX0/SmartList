@@ -116,7 +116,7 @@ Regra central: **todo item criado ou alterado vai no mesmo lote que um registro 
 // src/dominio/tipos.ts
 export type Papel = 'editor' | 'baixa' | 'leitor';           // organizador fica em membros
 export type TipoCampo = 'texto'|'numero'|'escolha'|'data'|'pessoa'|'marcacao'|'quantidade'|'referencia';
-export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; listaRefNome?: string; removido?: boolean; ordem: number; auto?: true }
+export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; listaRefNome?: string; removido?: boolean; ordem: number }
 export interface NivelGrupo { campoId: string; campoRefId?: string }   // campoRefId: agrupar por campo da lista referenciada
 export type Valor = string | number | boolean | null;                  // referencia = itemId; pessoa = uid; data = "AAAA-MM-DD"
 export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'exclusao'|'recuperacao';
@@ -125,10 +125,16 @@ export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'
 `Empresa`, `Membro`, `Convite`, `Espaco`, `Lista`, `Item` e `Historico` seguem os campos acima, com `id: string`. `Lista.campos: Campo[]`, `Lista.agrupamento: NivelGrupo[]`. Datas de servidor são `Timestamp | null`.
 
 **Campos mudados por duas pessoas ao mesmo tempo:**
-- A tela ordena por `ordem`, que pode ter vírgula, e desempata pelo `id`. A posição no array não diz nada. Lista antiga, sem `ordem`, usa a posição, e a primeira mudança nos campos dá ordem a todos.
+- A tela ordena por `ordem`, que pode ter vírgula, e desempata pelo `id`. A posição no array não diz nada. Se faltar `ordem`, vale a posição.
 - Salvar tira do array a versão conhecida e põe a nova só dos campos que a pessoa mudou, criou ou moveu. Mudanças em campos diferentes nunca se perdem.
-- **Limite:** se as duas mudarem o **mesmo** campo sem se verem, vale a última versão inteira, também no que só a outra mudou. Ex.: uma troca o nome e a outra as opções de Tipo; fica só o que chegou por último.
-- O array pode ficar com duas versões do mesmo campo. Vale a última; a marcada com `auto`, que só acertou a lista sem ninguém mudar o campo, perde para qualquer outra. Quem lê `campos` no app usa sempre `arrumarLista`.
+- O array pode ficar com duas versões do mesmo campo. Vale a última. Quem lê `campos` no app usa sempre `arrumarLista`.
+- O servidor segue a mesma regra (`versoesQueValem`, um teste compara as duas): só a versão que vale dá leitura em outra lista, e ele apaga as que perderam. Para **bloquear**, olha todas. O app não faz essa limpeza: tirar versões do array pelo aparelho pode apagar um campo.
+
+**Limites que ficam quando duas pessoas mexem sem uma ver a outra** (uma delas sem internet, por exemplo). Se uma já viu a mudança da outra, nada disto acontece.
+- **O mesmo campo:** vale inteira a versão que chegou por último. Ex.: uma troca o nome e a outra as opções de Tipo; fica só o que chegou por último.
+- **Só mover também conta:** mover um campo desfaz o que a outra mudou **nesse** campo. Ex.: Otto põe opções em Tipo; Olga, sem ver, só sobe Tipo; as opções do Otto somem. Os outros campos não são afetados.
+- **Unidades e grupos** são gravados inteiros, e vale a última gravação. Ex.: uma inclui "pote" e a outra "balde"; fica só a unidade de quem gravou por último.
+- **Aviso de recusa, caso raro:** se o app fecha antes da resposta, ao abrir ele procura no banco a versão que gravou. Se a gravação foi recusada, mas havia lá uma versão velha igual, ele entende que deu certo e não avisa. O contrário também pode acontecer: a gravação foi aceita, outra pessoa mudou o mesmo campo depois e o servidor apagou a versão que perdeu; o app avisa que ela pode não ter sido aceita.
 - `temQuantidade` é calculado dos campos na leitura. Continua gravado porque as regras exigem; nada no servidor depende dele.
 
 ## Arquivos
