@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, type MouseEvent as CliqueReact } from 'react';
+
 const TEMPO = 500;
 const PERTO = 48; // px
 
@@ -24,4 +26,25 @@ export function ignorarSegundoToque(ponto: Ponto, onde = '*') {
   };
   window.addEventListener('click', ouvir, true);
   return parar;
+}
+
+/** Para o `onClick` de quem muda o que está debaixo do dedo, como abrir outra tela: o segundo toque ali não faz nada. */
+export function segurarToque(e: CliqueReact): void {
+  const ponto = pontoDe(e);
+  if (ponto) ignorarSegundoToque(ponto);
+}
+
+/**
+ * O mesmo para uma tela com folhas: vale quando um toque muda `oQueAparece`. Pelo Esc, ou por outra pessoa, não há segundo
+ * toque. O que esta função devolve vai no elemento de fora da tela.
+ */
+export function useToqueDuplo(oQueAparece: string) {
+  const ponto = useRef<Ponto | null>(null);
+  useLayoutEffect(() => (ponto.current ? ignorarSegundoToque(ponto.current) : undefined), [oQueAparece]);
+  return {
+    onClickCapture(e: CliqueReact) {
+      ponto.current = pontoDe(e);
+      setTimeout(() => { ponto.current = null; }); // o React já terá desenhado a resposta
+    },
+  };
 }
