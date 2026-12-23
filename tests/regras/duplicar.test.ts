@@ -145,7 +145,7 @@ const porItens = (quantos: number) => semRegras(async (b) => {
 const agora = new Date();
 
 describe('duplicar', () => {
-  test('a organizadora leva campos com o mesmo id, grupos, unidades, acesso e itens zerados', async () => {
+  test('a organizadora leva campos com o mesmo id, grupos, unidades e itens zerados; o acesso, quem leva é o servidor', async () => {
     await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), {
       campos: [{ id: 'produto', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', ordem: 0 }, { id: 'antigo', nome: 'Antigo', tipo: 'numero', removido: true, ordem: 1 },
         { id: 'qtd', nome: 'Quantidade', tipo: 'quantidade', ordem: 2 }],
@@ -159,11 +159,11 @@ describe('duplicar', () => {
     const copia = await lista(id);
     expect(copia).toMatchObject({
       nome: 'Pedido novo', espacoId: 's1', campos: original.campos, agrupamento: original.agrupamento, unidades: original.unidades, temQuantidade: true,
-      referencias: ['l2'], papeis: { ...original.papeis, olga: 'editor' }, papeisEspaco: {}, leitoresRef: [], estruturaPor: 'olga', criadoPor: 'olga',
+      referencias: ['l2'], papeis: { olga: 'editor' }, papeisEspaco: {}, leitoresRef: [], estruturaPor: 'olga', criadoPor: 'olga',
       duplicadaDe: 'l1', arquivada: false, concluidaEm: null,
     });
-    expect([...copia.leitores].sort()).toEqual(['ana', 'bia', 'leo', 'olga']);
-    expect(await consegueLer('ana', id)).toBe(true);
+    expect(copia.leitores).toEqual(['olga']);
+    expect(await consegueLer('ana', id)).toBe(false);
 
     const itens = (await todosDe<Item>(`listas/${id}/itens`)).sort((a, b) => a.pedida - b.pedida);
     expect(itens).toHaveLength(2);
@@ -213,6 +213,18 @@ describe('duplicar', () => {
     await respondido();
     expect(await lista(id)).toMatchObject({ papeis: { caio: 'editor' }, leitores: ['caio'], duplicadaDe: 'l1', estruturaPor: 'caio' });
     expect(await todosDe(`listas/${id}/itens`)).toHaveLength(1);
+  });
+
+  test('com a lista velha no aparelho, a cópia não devolve o acesso que outro organizador tirou', async () => {
+    const velha = await lista();
+    entrar('otto');
+    definirPapel(velha, 'ana', null);
+    await respondido();
+    entrar('olga');
+    const id = duplicarLista(velha, 'Cópia', null);
+    await respondido();
+    expect((await lista(id)).papeis).not.toHaveProperty('ana');
+    expect(await consegueLer('ana', id)).toBe(false);
   });
 
   test('sem poder criar no espaço, a lista e cada lote são recusados, e cada aviso diz o que era', async () => {

@@ -79,7 +79,7 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
         </label>
         {!conectado && <p role="status">Sem internet, os itens não vão: a cópia deste aparelho pode estar incompleta. Dá para duplicar só os campos, ou esperar a internet voltar.</p>}
         {saem.map((t) => <p key={t}>{t}</p>)}
-        <p className={estilos.apoio}>A lista nova fica no mesmo espaço, com os mesmos campos. Quem tem acesso a esta também terá à nova.</p>
+        <p className={estilos.apoio}>A lista nova fica no mesmo espaço, com os mesmos campos. Quem tem acesso a esta recebe acesso à nova em instantes.</p>
         <p role="status">{busca === 'buscando' ? 'Buscando os itens…' : busca === 'falhou' && 'Não foi possível buscar os itens, e nada foi duplicado. Tente de novo.'}</p>
         <Botao type="submit" principal aria-disabled={busca === 'buscando'} onClick={segurarToque}>Duplicar</Botao>
       </form>

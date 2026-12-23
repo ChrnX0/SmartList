@@ -215,7 +215,8 @@ function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis
 /**
  * Cópia da lista no mesmo espaço, com os itens dados ou, com null, sem nenhum. Os campos mantêm o `id`: é por ele que o
  * servidor sabe quais ligações com outras listas a cópia pode ter.
- * Quem não organiza cria só para si, e o servidor depois dá acesso a quem tem a original.
+ * Nasce só com quem duplicou, e o servidor depois dá acesso a quem tem a original. Copiar daqui os papéis devolveria o
+ * acesso a quem outro organizador acabou de tirar, sem este aparelho saber.
  * A lista vai numa gravação própria e primeiro: as regras só aceitam item em lista que já existe.
  */
 export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null): string {
@@ -223,7 +224,7 @@ export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null):
   const { campos, agrupamento, temQuantidade, unidades } = structuredClone(arrumarLista(lista));
   const id = gravarNova({
     campos, agrupamento, temQuantidade, unidades, nome, espacoId: lista.espacoId, referencias: referenciasDe(campos), duplicadaDe: lista.id,
-    papeis: { ...(atual.eu.organizador && lista.papeis), [uid]: 'editor' },
+    papeis: { [uid]: 'editor' },
   });
   if (itens) copiarItens({ empresaId: atual.empresa.id, listaId: id }, itens, nome.trim());
   return id;

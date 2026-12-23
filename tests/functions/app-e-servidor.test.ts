@@ -4,7 +4,7 @@
 import { doc, getDocFromServer, updateDoc } from 'firebase/firestore';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ler } from '../../src/dados/itens';
-import { salvarEstrutura } from '../../src/dados/listas';
+import { definirPapel, duplicarLista, salvarEstrutura } from '../../src/dados/listas';
 import { contarPendentes } from '../../src/dados/pendentes';
 import { arrumarLista, incluirCampo, mudarCampos, removerCampo, type Estrutura } from '../../src/dominio/estrutura';
 import type { Lista } from '../../src/dominio/tipos';
@@ -20,12 +20,16 @@ beforeEach(async () => { e = await montarEmpresa(); });
 const lista = async (id: string) => ler<Lista>(await getDocFromServer(doc(como('olga'), `${e}/listas/${id}`)));
 /** `antes` é o que a pessoa estava vendo, mesmo que o banco já tenha mudado. */
 async function salvar(uid: string, antes: Lista, mudar: (e: Estrutura) => Estrutura) {
+  entrar(uid);
+  salvarEstrutura(antes, mudar(arrumarLista(antes)));
+  await enviado();
+}
+function entrar(uid: string) {
   falso.db = como(uid);
   falso.auth.currentUser = { uid };
-  falso.atual = { empresa: { id: e.split('/')[1] }, eu: { uid } };
-  salvarEstrutura(antes, mudar(arrumarLista(antes)));
-  await vi.waitFor(() => expect(contarPendentes()).toBe(0), 10_000);
+  falso.atual = { empresa: { id: e.split('/')[1] }, eu: { uid, organizador: ['olga', 'otto'].includes(uid) }, membros: new Map() };
 }
+const enviado = () => vi.waitFor(() => expect(contarPendentes()).toBe(0), 10_000);
 const espera = (conferir: () => Promise<void>) => vi.waitFor(conferir, { timeout: 30_000, interval: 300 });
 const leSecreta = (uid: string) => getDocFromServer(doc(como(uid), `${e}/listas/l2`)).then(() => true, () => false);
 
@@ -48,4 +52,21 @@ test('Otto renomeia o campo que puxa da Secreta e Olga, sem ver, o remove: ningu
   await espera(async () => expect((await lista('l1')).leitores).toContain('caio'));
   expect((await lista('l2')).leitoresRef).toEqual([]);
   expect(await leSecreta('caio')).toBe(false);
+}, 120_000);
+
+test('cópia feita com a lista velha no aparelho: leva o acesso de agora, sem quem saiu, e respeita o papel já dado na cópia', async () => {
+  const velha = await lista('l1');
+  expect(velha.papeis).toEqual({ ana: 'editor', bia: 'baixa', leo: 'leitor' });
+  entrar('otto');
+  definirPapel(velha, 'ana', null);
+  await enviado();
+  await espera(async () => expect((await lista('l1')).leitores).not.toContain('ana'));
+
+  entrar('olga');
+  const id = duplicarLista(velha, 'Cópia', null);
+  definirPapel({ ...velha, id, papeis: { olga: 'editor' }, papeisEspaco: {} }, 'bia', 'editor'); // antes de o servidor olhar
+  await enviado();
+  await espera(async () => expect((await lista(id)).papeis).toHaveProperty('leo'));
+  expect((await lista(id)).papeis).toEqual({ olga: 'editor', bia: 'editor', leo: 'leitor' });
+  expect((await lista(id)).leitores).not.toContain('ana');
 }, 120_000);

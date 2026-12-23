@@ -231,7 +231,7 @@ test('duplicar leva todos os itens, também os concluídos além dos 50 primeiro
   await tudoEnviado(page);
   const [copia, ...resto] = await copiaDe(e);
   expect(resto).toEqual([]);
-  expect(copia).toMatchObject({ nome: 'Pedido de janeiro', espacoId: 's1', papeis: { bia: 'editor', [uid]: 'editor' }, criadoPor: uid });
+  expect(copia).toMatchObject({ nome: 'Pedido de janeiro', espacoId: 's1', papeis: { [uid]: 'editor' }, leitores: [uid], criadoPor: uid });
   const itens = await todos(`${e}/listas/${copia!.id}/itens`);
   expect(itens).toHaveLength(61);
   expect(itens.every((i) => i.baixada === 0 && i.concluidoEm === null && i.dataPedido !== '2026-12-22')).toBe(true);
