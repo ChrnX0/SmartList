@@ -536,18 +536,21 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
   6. Anote também se aparece algum aviso genérico do Chrome, do tipo "este site foi atualizado em segundo plano".
 - [x] **Step 6:** PASS. Commit `feat: avisos`.
 
-**Medido:** JavaScript em 339,9 KB gzip (limite 350; antes 312,9). O módulo de mensagens só é baixado por quem liga os avisos, e fica fora do que o app guarda para usar sem internet. As telas novas cabem em 360 e 320 px, com letra larga e a 200%.
+**Medido:** JavaScript em 340,2 KB gzip (limite 350; antes 312,9). O módulo de mensagens (uns 8 KB) entra na cópia que o app guarda no aparelho, mas só é executado por quem liga os avisos: fora da cópia, uma versão aberta antes de uma publicação não conseguia mais ligá-los. Sair com internet que não responde leva 2,4 s com os avisos ligados (antes 13,2 s; sem avisos, 0,3 s), com teste de limite em 4,5 s. As telas novas cabem em 360 e 320 px, com letra larga e a 200%.
 
 **Decisões da Tarefa 12:**
 - **Quem recebe** é calculado na hora do envio, com a lista, o espaço e os membros atuais; `leitores` pode estar atrasado. Cada pessoa recebe a sua mensagem, com o uid dela em `para`, por `sendEach` em lotes de 500. **Divergência:** não é `sendEachForMulticast`, que manda o mesmo texto para todos.
-- **Nome que vem de outra lista** só vai para quem lê essa outra lista; os demais recebem "um item". Ligação suspensa também vira "um item".
+- **Nome que vem de outra lista** só vai para quem a lê pelos papéis de agora, ou por uma ligação já conferida que ainda vale agora (quem a fez ainda lê a outra lista, organiza ou saiu da empresa). `leitores` e `leitoresRef` da outra lista não são usados: podem estar atrasados. Os demais recebem "um item". Ligação suspensa também vira "um item".
 - **Registro com mais de 10 minutos não avisa:** o gatilho normalmente roda em segundos, e uma baixa feita sem internet conta a partir de quando chega ao servidor. O Google guarda o aviso por até 4 horas para um celular desligado: cobre uma parte do turno, e depois disso a lista já mudou.
 - **Com o app na tela, nenhum aviso:** a lista já se atualiza sozinha.
 - **Avisos juntos** trocam o texto em silêncio; só o primeiro toca. O mesmo registro não conta duas vezes.
 - **O aparelho só mostra** o aviso se `para` for a pessoa atual, os avisos estiverem ligados para ela e ela não estiver saindo. Vale também sem internet.
-- **Sair, trocar de conta ou a sessão acabar sozinha** desliga o aparelho e fecha os avisos da barra. Quem voltar toca em "Receber avisos" de novo. O prazo para falar com o servidor é de 3 segundos; sem internet, só a parte local acontece, e o cadastro velho é apagado no primeiro envio que o Google recusar.
+- **Sair, trocar de conta ou a sessão acabar sozinha** desliga o aparelho e fecha os avisos da barra. Quem voltar toca em "Receber avisos" de novo. O prazo para falar com o servidor é de 2 segundos, mais 1 se os avisos estavam sendo ligados naquele instante; sem internet, só a parte local acontece, e o cadastro velho é apagado no primeiro envio que o Google recusar.
+- **O cadastro do aparelho é gravado e apagado pela API REST** do Firestore, com corte, e não pelo SDK: um pedido do SDK sem resposta impedia o banco de ser encerrado e custava mais 10 segundos na saída. Nada fica na fila para a próxima pessoa.
 - **Ligar e desligar uma lista** vale para a pessoa, em todos os aparelhos; ligar o aparelho vale para todas as empresas dela.
-- **Toque no aviso com algo por salvar:** a tela não muda; o pé mostra "Abrir". `definirAviso` recebe `{ id, nome }`, e não só o id, para o aviso de recusa dizer o nome da lista.
+- **Toque no aviso com algo por salvar:** a tela não muda; o pé mostra "Abrir". O mesmo quando a empresa do aviso só chega depois. Se a pessoa não participa mais da empresa, o app diz isso e esquece o toque; enquanto o servidor não confirma as empresas dela, espera, e ir para outra tela também esquece. `definirAviso` recebe `{ id, nome }`, e não só o id, para o aviso de recusa dizer o nome da lista.
+
+**Opção para baixar o peso, não feita:** trocar o Firebase do service worker por código próprio levaria o total a 324,6 KB (medido na revisão, contra 339,9). Dependeria do formato interno das mensagens do Google, que pode mudar sem aviso.
 
 **Limites conhecidos:**
 - O envio de verdade pelo Google e o aviso no Android **não foram testados**: nos testes, os endereços do Google, a inscrição do navegador, a pergunta da permissão e a abertura da janela pelo toque são imitados.
