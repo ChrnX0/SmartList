@@ -18,6 +18,10 @@ const respirar = (page: Page) => page.waitForTimeout(550);
 const todos = (caminho: string) => semRegras(async (b) => (await getDocs(collection(b, caminho))).docs.map((d): DocumentData => ({ id: d.id, ...d.data() })));
 const copiaDe = async (e: string) => (await todos(`${e}/listas`)).filter((l) => l.duplicadaDe === 'l1');
 
+const convite = (quem: string, organizador = false) => ({
+  email: `${quem}@teste.com`, organizador, papeisEspaco: {}, papeisLista: {}, criadoPor: 'olga', nomeEmpresa: 'Sorvetes Teste', convidadoPorNome: 'Olga',
+});
+
 async function outra(browser: Browser, nome: string) {
   const page = await (await browser.newContext()).newPage();
   return { page, uid: await abrir(page, pessoa(nome)) };
@@ -205,9 +209,6 @@ test('espaço: papel, "pode criar listas" e a oferta de ver Produtos, marcada e 
 for (const [onde, caminho, documento] of [['da lista', '/lista/l1/compartilhar', 'listas/l1'], ['do espaço', '/espaco/s1/compartilhar', 'espacos/s1']] as const) {
   test(`quem acabou de entrar por um convite espera o servidor usá-lo, na tela ${onde}`, async ({ page }) => {
     const uid = await abrir(page, pessoa('Ana'));
-    const convite = (quem: string, organizador = false) => ({
-      email: `${quem}@teste.com`, organizador, papeisEspaco: {}, papeisLista: {}, criadoPor: 'olga', nomeEmpresa: 'Sorvetes Teste', convidadoPorNome: 'Olga',
-    });
     const e = await montar([membro(uid, 'Ana', true), { ...membro('bia', 'Bia'), email: 'Bia@Teste.com' }, membro('caio', 'Caio')], {
       'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]), 'convites/bia@teste.com': convite('bia'), 'convites/caio@teste.com': convite('caio', true),
     });
@@ -649,3 +650,55 @@ test('histórico: toque duplo em "Desfazer" desfaz só aquela baixa', async ({ p
   await tudoEnviado(page);
   expect((await ler(`${e}/listas/l1/itens/i1`))!.baixada).toBe(2000);
 });
+
+const COMPRIDO = 'Distribuidora Interestadual de Sorvetes Artesanais Supercalifragilisticoespialido';
+for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
+  test(`tudo cabe com nomes compridos: ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width: largura, height: 740 });
+    await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
+    const uid = await abrir(page, pessoa('Ana'));
+    await usarLetra(page, 'larga');
+    const e = await montar([membro(uid, COMPRIDO, true), membro('bia', `Bia ${COMPRIDO}`), membro('caio', COMPRIDO.replaceAll(' ', '')), membro('lia', `Lia ${COMPRIDO}`)], {
+      'convites/lia@teste.com': convite('lia'),
+      'espacos/s1': espaco(COMPRIDO, { papeis: { bia: 'baixa' }, criadores: ['bia'] }), 'espacos/s2': espaco(COMPRIDO, { ordem: 2, arquivado: true }),
+      'listas/l1': lista(['bia'], { nome: COMPRIDO, ...PUXA, papeisEspaco: { bia: 'baixa' } }), 'listas/p1': lista([], { nome: COMPRIDO.replaceAll(' ', ''), espacoId: 's3' }),
+    });
+    const medir = async () => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu' && d !== 'cortado: INPUT ""')).toEqual([]);
+    await expect(elo(page, 'Arquivadas')).toBeVisible();
+    await medir();
+    await elo(page, COMPRIDO).click();
+    await expect(botao(page, 'Arquivar lista')).toBeVisible();
+    await medir();
+    await elo(page, 'Compartilhar').click();
+    await alterar(page, `Bia ${COMPRIDO}`).click();
+    await medir();
+    await page.keyboard.press('Escape');
+    await expect(alterar(page, `Bia ${COMPRIDO}`)).toBeFocused();
+    await medir();
+    await botao(page, 'Voltar').click();
+    await elo(page, 'Duplicar lista').click();
+    await expect(botao(page, 'Duplicar')).toBeVisible();
+    await medir();
+    await botao(page, 'Voltar').click();
+    await respirar(page);
+    await botao(page, 'Arquivar lista').click();
+    await expect(botao(page, 'Desarquivar')).toBeVisible();
+    await medir();
+    await botao(page, 'Voltar').click();
+    await respirar(page);
+    await page.getByRole('link', { name: /^Compartilhar o espaço/ }).first().click();
+    await alterar(page, COMPRIDO.replaceAll(' ', '')).click();
+    await respirar(page);
+    await mudar(`${e}/listas/l1`, { arquivada: false });
+    await folha(page).getByRole('checkbox', { name: 'Pode criar listas neste espaço' }).check();
+    await expect(folha(page).getByRole('checkbox', { name: /^Deixar ver também/ })).toBeVisible();
+    await medir();
+    await page.keyboard.press('Escape');
+    await medir();
+    await mudar(`${e}/listas/l1`, { arquivada: true });
+    await botao(page, 'Voltar').click();
+    await elo(page, 'Arquivadas').click();
+    await expect(page.getByRole('list', { name: 'Listas' })).toBeVisible();
+    await medir();
+  });
+}
