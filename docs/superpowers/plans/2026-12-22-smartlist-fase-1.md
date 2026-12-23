@@ -486,20 +486,23 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [x] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
 - [x] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
 - [x] **Step 3c, vindo da Tarefa 8 (Step 6):** convite com papéis de lista ou de espaço, para quem já entrou, fica sem efeito e sem aviso. Nada na Tarefa 9 põe papéis num convite. Resolver aqui, antes da primeira tela que faça isso.
-- [x] **Step 4:** PASS, em vários commits pequenos. **Medido:** JavaScript em 311,7 KB gzip (limite 350); as telas novas cabem em 360 e 320 px, com letra larga e a 200%. `CAPTURAS=<pasta>` faz `compartilhar.spec.ts` salvar as telas a 390 px, no claro e no escuro; sem ela, esse teste é pulado.
+- [x] **Step 4:** PASS, em vários commits pequenos. **Medido:** JavaScript em 311,7 KB gzip (limite 350); as telas novas cabem em 360 e 320 px, com letra larga e a 200%.
 
 **Decisões da Tarefa 11:**
 - Cada papel é gravado sozinho, nunca o mapa inteiro: dois organizadores ao mesmo tempo não se apagam. **Divergência do Step 1:** quem ainda tem acesso pelo espaço não sai de `leitores` ao perder o papel direto, e a tela diz que a pessoa continua vendo a lista.
 - **Papel das lojas em Produtos: o dono ainda não decidiu.** O recomendado, `leitor`, está na constante `PAPEL_SUGERIDO_NAS_PUXADAS` (`src/dominio/permissao.ts`; `null` desliga). É só uma oferta, já marcada, para quem passa a poder criar listas no espaço; quem organiza pode desmarcar. Quem já podia criar não recebe a oferta: o papel se dá em Compartilhar, na lista.
 - Quem duplica sem papel na lista puxada lê, antes, qual campo não vai na cópia.
-- Os itens da cópia vêm do servidor, todos os não excluídos. Sem internet, a tela avisa e só duplica os campos: a cópia do aparelho pode estar incompleta. Se um lote for recusado, o aviso diz quais itens faltaram ("Cópia dos itens 6 a 10 de 12 para a lista X").
+- Os itens da cópia vêm do servidor, todos os não excluídos. Sem internet, a tela avisa e só duplica os campos: a cópia do aparelho pode estar incompleta. Se um lote for recusado, o aviso diz os nomes dos itens que faltaram ("Cópia de Morango, Uva e Limão para a lista X"), encurtados em 30 letras.
 - Lista arquivada é só leitura para todos, também para organizador. Dela só dá para duplicar, ver o histórico e desarquivar. Toques em [−] e [+] ainda por gravar são gravados; o que estava preenchido no editor de item se perde, com aviso.
 - **Espaço arquivado:** aparece em Arquivadas, mas só sai do início quando não tem lista em uso. Tirá-lo antes esconderia listas que a equipe ainda usa.
-- Quem criou a lista e perdeu o acesso direto não a arquiva, mesmo que a veja pelo espaço: é o que as regras aceitam.
+- Quem criou a lista pode arquivá-la enquanto a vê, com acesso direto ou só pelo espaço. Sem acesso nenhum, não pode.
+- **A cópia nasce só com quem duplicou**, também quando é um organizador. O servidor dá acesso a quem tem a original naquele momento, e respeita um papel já dado na cópia. Gravar os papéis que o aparelho conhecia devolvia o acesso a quem outro organizador tinha acabado de tirar.
+- **Quem acabou de entrar por um convite:** o servidor usa o convite começando do zero, e apagaria um acesso dado nesse instante. Por isso, em Compartilhar, o lugar de "Alterar" mostra "Entrando na empresa. O acesso aparece em instantes." até o convite sumir; com a folha aberta, "Salvar" espera e a escolha fica. Convite de organizador para quem já é membro não segura ninguém.
 - O convite para quem já entrou é somado no servidor (gatilho `aoMudarConvite`): nunca baixa um papel nem tira nada. **Falta publicar as funções.**
 - Corrigidos no servidor dois defeitos antigos: um aviso de entrada repetido ou atrasado podia zerar o acesso de quem acabou de entrar, ou de quem recebeu um convite novo.
 - **Logo depois de sair da lista**, com as buscas dela ainda ligadas por 60 s: quem perde o acesso não vê mais nada ao reabrir, nem de relance; quem muda de papel vê só os botões do papel novo. Testado no navegador pelas telas de compartilhar, com acesso direto e pelo espaço.
 - Se a busca dos itens falha, nada é duplicado. Quando a rede volta, o Firestore leva uns 2 segundos para notar; até lá, tentar de novo repete o aviso.
+- **Limites conhecidos:** (a) a pessoa saiu da empresa, voltou, e o convite dela foi refeito entre a entrada e o aviso ao servidor, com a limpeza da saída atrasada: o papel antigo pode ficar. (b) Dois organizadores mudam a mesma pessoa, um sem ver o outro: vale o último que chegou ao servidor, inclusive na oferta de Produtos.
 - Histórico: o segundo toque em "Desfazer" caía no "Desfazer" de outra baixa, que descia para ali. Corrigido, com o mesmo cuidado nas telas novas.
 
 ---
