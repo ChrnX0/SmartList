@@ -16,6 +16,9 @@ export type Ref = {
   titulo?: (item: Pick<Item, 'valores'>) => string;
 };
 
+/** O que `desfazerBaixa` precisa saber da baixa. */
+export type Baixa = Pick<Historico, 'id' | 'quantidade'>;
+
 type DadosItem = Pick<Item, 'valores' | 'pedida' | 'unidade' | 'dataPedido'>;
 
 /**
@@ -37,7 +40,7 @@ function exigirQuantidade(milesimos: number) {
 }
 
 /** A data de hoje no relógio do aparelho. `toISOString` não serve: usa outro fuso e, à noite, já daria amanhã. */
-function hoje(): string {
+export function hoje(): string {
   const d = new Date();
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
@@ -58,9 +61,9 @@ interface Gravacao {
 
 /**
  * O único lugar que monta a gravação. O item e o registro no histórico vão no mesmo lote, que vale por
- * inteiro ou não vale: as regras recusam um sem o outro.
+ * inteiro ou não vale: as regras recusam um sem o outro. Devolve o `id` do registro, que é o `ultimo.id` do item.
  */
-function gravarComHistorico(ref: Ref, g: Gravacao): void {
+function gravarComHistorico(ref: Ref, g: Gravacao): string {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Ninguém entrou no app');
   const { tipo, itemId, quantidade = 0 } = g;
@@ -84,6 +87,7 @@ function gravarComHistorico(ref: Ref, g: Gravacao): void {
     lote.update(item, 'ultimo', ultimo, ...campos.flat());
   }
   enviar({ caminho: registro.path, descricao: g.descricao, historicoNovo: true }, () => lote.commit());
+  return registro.id;
 }
 
 /** Cria o item e devolve o `id`. Sem data do pedido, usa a de hoje. */
@@ -100,21 +104,22 @@ export function criarItem(ref: Ref, dados: Omit<DadosItem, 'dataPedido'> & Parti
   return id;
 }
 
-/** Zero, negativo, quebrado ou acima do teto lança `RangeError` e nada é gravado. */
-export function darBaixa(ref: Ref, item: Item, milesimos: number): void {
+/** Zero, negativo, quebrado ou acima do teto lança `RangeError` e nada é gravado. Devolve o que serve para desfazer. */
+export function darBaixa(ref: Ref, item: Item, milesimos: number): Baixa {
   exigirQuantidade(milesimos);
-  gravarComHistorico(ref, {
+  const id = gravarComHistorico(ref, {
     descricao: `Baixa de ${mostrarQuantidade(milesimos)} em ${nome(ref, item)}`, itemId: item.id, tipo: 'baixa', quantidade: milesimos,
   });
+  return { id, quantidade: milesimos };
 }
 
-/** Dá baixa no que falta. Se não falta nada, não grava. */
-export function baixarTudo(ref: Ref, item: Item): void {
+/** Dá baixa no que falta. Se não falta nada, não grava e devolve null. */
+export function baixarTudo(ref: Ref, item: Item): Baixa | null {
   const { restante } = situacao(item);
-  if (restante > 0) darBaixa(ref, item, restante);
+  return restante > 0 ? darBaixa(ref, item, restante) : null;
 }
 
-export function desfazerBaixa(ref: Ref, item: Item, baixa: Historico): void {
+export function desfazerBaixa(ref: Ref, item: Item, baixa: Baixa): void {
   gravarComHistorico(ref, {
     descricao: `Desfazer a baixa de ${mostrarQuantidade(baixa.quantidade)} em ${nome(ref, item)}`,
     itemId: item.id, tipo: 'estorno', quantidade: -baixa.quantidade, alvo: baixa.id,
@@ -156,12 +161,12 @@ export function editarItem(ref: Ref, item: Item, mudancas: Partial<DadosItem>): 
   gravarComHistorico(ref, { descricao: `Edição de ${nome(ref, item)}`, itemId: item.id, tipo: 'edicao', mudancas: dePara, campos });
 }
 
-/** Soma ao pedido (negativo diminui). O resultado precisa ser uma quantidade válida; senão lança `RangeError`. */
-export function somarPedido(ref: Ref, item: Item, delta: number): void {
-  if (delta === 0) return;
+/** Soma ao pedido (negativo diminui). O resultado precisa ser uma quantidade válida; senão lança `RangeError`. Devolve o `id` do registro. */
+export function somarPedido(ref: Ref, item: Item, delta: number): string | null {
+  if (delta === 0) return null;
   const para = item.pedida + delta;
   exigirQuantidade(para);
-  gravarComHistorico(ref, {
+  return gravarComHistorico(ref, {
     descricao: `${delta > 0 ? 'Mais' : 'Menos'} ${mostrarQuantidade(Math.abs(delta))} no pedido de ${nome(ref, item)}`,
     itemId: item.id, tipo: 'edicao', mudancas: { pedida: { de: item.pedida, para } }, campos: [['pedida', increment(delta)]],
   });

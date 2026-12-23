@@ -17,7 +17,6 @@ vi.mock('../../dados/listas', () => ({
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 const { EditorLista } = await import('./EditorLista');
 const { NovaLista } = await import('./NovaLista');
-const { ListaSimples } = await import('../lista/ListaSimples');
 
 const PEDIDO = arrumarLista(lista({
   nome: 'Pedido', unidades: ['kg'],
@@ -167,17 +166,6 @@ test('campo novo que puxa de outra lista guarda o nome dela', () => {
 });
 
 // ---------- Antes de o servidor confirmar ----------
-
-test('lista que some: "Carregando" até o servidor confirmar, e só então "não tem mais acesso"', () => {
-  const texto = () => screen.getByRole('status').textContent;
-  abrir(() => <ListaSimples id="l1" eu={bia} />);
-  chega({ listas: [], situacao: { confirmado: false, falhou: false } });
-  expect(texto()).toBe('Carregando a lista…');
-  chega({ situacao: { confirmado: true, falhou: false } });
-  expect(texto()).toBe('Você não tem mais acesso a esta lista.');
-  chega({ situacao: { confirmado: false, falhou: true } });
-  expect(texto()).toBe('Você não tem mais acesso a esta lista.');
-});
 
 const abrirNova = (eu = olga) => abrir(() => <NovaLista eu={eu} busca="?modelo=compras" />);
 

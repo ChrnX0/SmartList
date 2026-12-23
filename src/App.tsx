@@ -13,7 +13,7 @@ import { Entrar } from './telas/entrar/Entrar';
 import { AceitarConvite, NAO_VALE } from './telas/inicio/AceitarConvite';
 import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
 import { Inicio } from './telas/inicio/Inicio';
-import { ListaSimples } from './telas/lista/ListaSimples';
+import { TelaLista } from './telas/lista/Lista';
 import { useAvisosDeCancelamento } from './telas/pessoas/Cancelamentos';
 import { Pessoas } from './telas/pessoas/Pessoas';
 import { Aviso } from './ui/Aviso';
@@ -76,12 +76,13 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
 const Titulo = () => <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>;
 
 /** A tela de dentro que o endereço pede, ou null para o início. */
-function telaDaRota(rota: string, { eu }: EmpresaAtual): ReactNode {
+function telaDaRota(rota: string, atual: EmpresaAtual): ReactNode {
+  const { eu } = atual;
   const { pathname, search } = new URL(rota, window.location.origin);
   const [, onde, id, parte] = pathname.split('/');
   if (onde === 'nova') return <NovaLista eu={eu} busca={search} />;
   if (onde === 'lista' && id && parte === 'campos') return <EditorLista key={id} id={id} eu={eu} />;
-  if (onde === 'lista' && id) return <ListaSimples key={id} id={id} eu={eu} />;
+  if (onde === 'lista' && id) return <TelaLista key={id} id={id} atual={atual} />;
   return null;
 }
 

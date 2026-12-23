@@ -12,10 +12,10 @@ import { Campo, CampoLongo, Escolha } from '../../ui/Campo';
 import { Folha } from '../../ui/Folha';
 import { Icone } from '../../ui/Icone';
 import linhas from '../../ui/Linhas.module.css';
-import { segurarSaida, voltar } from '../../ui/rota';
+import { voltar } from '../../ui/rota';
 import { Topo } from '../../ui/Topo';
 import estilos from '../inicio/Inicio.module.css';
-import { SemLista, useLista } from '../lista/ListaSimples';
+import { EsperarLista, SairSemSalvar, useLista } from '../lista/SemLista';
 import { descreverCampo, emPalavras, NOMES_TIPOS } from '../lista/textos';
 import meus from './EditorLista.module.css';
 
@@ -167,45 +167,7 @@ type Aberta = { qual: 'campo'; id: string } | { qual: 'novo' | 'grupo' | 'unidad
 interface Rascunho { base: Lista; e: Estrutura }
 const porSalvar = ({ base, e }: Rascunho) => !mesma(e, estruturaDe(base));
 
-/** Enquanto houver mudança por salvar (`suja`), fechar a página ou sair da tela pergunta antes. */
-function SairSemSalvar({ suja, aberta, ficar, aoPerguntar, aoFechar, aoSair }: {
-  suja: boolean; aberta: boolean; ficar: string; aoPerguntar: () => void; aoFechar: () => void; aoSair: () => void;
-}) {
-  const perguntar = useRef(aoPerguntar);
-  useEffect(() => { perguntar.current = aoPerguntar; });
-  useEffect(() => {
-    if (!suja) return;
-    const aoSairDaPagina = (ev: BeforeUnloadEvent) => ev.preventDefault();
-    window.addEventListener('beforeunload', aoSairDaPagina);
-    const soltar = segurarSaida(() => { perguntar.current(); return true; });
-    return () => { window.removeEventListener('beforeunload', aoSairDaPagina); soltar(); };
-  }, [suja]);
-  return (
-    <Folha aberta={aberta} titulo="Sair sem salvar?" aoFechar={aoFechar}>
-      <div className={estilos.semBorda}>
-        <p>O que você mudou nos campos será perdido.</p>
-        <Botao data-foco-inicial onClick={aoFechar}>{ficar}</Botao>
-        <Botao principal onClick={aoSair}>Sair sem salvar</Botao>
-      </div>
-    </Folha>
-  );
-}
-
-/** A lista saiu da tela, quase sempre porque a busca falhou. O que a pessoa mudou espera por ela em `guardado`. */
-function EsperarLista({ id, jaViu, guardado }: { id: string; jaViu: boolean; guardado: RefObject<Rascunho | null> }) {
-  const [suja, setSuja] = useState(() => !!guardado.current && porSalvar(guardado.current));
-  const [perguntando, setPerguntando] = useState(false);
-  const [saindo, setSaindo] = useState(false);
-  useEffect(() => { if (saindo) voltar(); }, [saindo]); // depois de a guarda ser solta
-  function sair() { guardado.current = null; setSuja(false); setPerguntando(false); setSaindo(true); }
-  return (
-    <>
-      <SemLista id={id} jaViu={jaViu} aoVoltar={() => (suja ? setPerguntando(true) : voltar())} />
-      <SairSemSalvar suja={suja} aberta={perguntando} ficar="Continuar aqui"
-        aoPerguntar={() => setPerguntando(true)} aoFechar={() => setPerguntando(false)} aoSair={sair} />
-    </>
-  );
-}
+const PERDE = 'O que você mudou nos campos será perdido.';
 
 function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: ListasRef; origens: Lista[]; guardado: RefObject<Rascunho | null> }) {
   // `base` é o que o banco tinha quando `e` partiu dele. Se outra pessoa muda a lista, `e` recebe a mudança e segue.
@@ -381,7 +343,7 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
           }))} />
         </div>
       </Folha>
-      <SairSemSalvar suja={suja} aberta={aberta?.qual === 'sair'} ficar="Continuar editando"
+      <SairSemSalvar suja={suja} aberta={aberta?.qual === 'sair'} texto={PERDE} ficar="Continuar editando"
         aoPerguntar={() => setAberta({ qual: 'sair' })} aoFechar={fechar} aoSair={sair} />
     </>
   );
@@ -393,7 +355,12 @@ export function EditorLista({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) 
   // Fica aqui, e não no Editor, para não se perder se a busca falhar: a lista sai da tela até o servidor responder.
   const guardado = useRef<Rascunho | null>(null);
   const listas = useListas(); // organizador lê todas, e quem não organiza não passa daqui
-  if (!lista) return <EsperarLista id={id} jaViu={jaViu} guardado={guardado} />;
+  if (!lista) {
+    return (
+      <EsperarLista id={id} jaViu={jaViu} texto={PERDE} porSalvar={() => !!guardado.current && porSalvar(guardado.current)}
+        aoDescartar={() => { guardado.current = null; }} />
+    );
+  }
   if (!eu.organizador) {
     return (
       <>

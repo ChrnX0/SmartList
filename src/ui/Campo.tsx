@@ -24,17 +24,18 @@ export function CampoLongo({ rotulo, ...resto }: ComponentProps<'textarea'> & { 
   );
 }
 
-interface PropsEscolha { rotulo: string; valor: string; opcoes: { id: string; nome: string }[]; aoEscolher: (id: string) => void }
+interface PropsEscolha { rotulo: string; valor: string; opcoes: { id: string; nome: string }[]; aoEscolher: (id: string) => void; erro?: string | null }
 
 /** Escolha de uma opção entre várias, com a lista do próprio aparelho. */
-export function Escolha({ rotulo, valor, opcoes, aoEscolher }: PropsEscolha) {
+export function Escolha({ rotulo, valor, opcoes, aoEscolher, erro = null }: PropsEscolha) {
   const id = useId();
   return (
     <div className={estilos.campo}>
       <label htmlFor={id}>{rotulo}</label>
-      <select id={id} value={valor} onChange={(e) => aoEscolher(e.target.value)}>
+      <select id={id} value={valor} aria-invalid={erro !== null} aria-describedby={`${id}-erro`} onChange={(e) => aoEscolher(e.target.value)}>
         {opcoes.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}
       </select>
+      <p id={`${id}-erro`} role="alert" className={estilos.erro}>{erro}</p>
     </div>
   );
 }
