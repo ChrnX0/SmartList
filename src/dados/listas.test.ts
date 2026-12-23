@@ -48,7 +48,7 @@ vi.mock('firebase/firestore', async (original) => {
     },
   };
 });
-const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
+const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, repetidosNoBanco, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
 const { renderHook, act, cleanup } = await import('@testing-library/react');
 
 const empresa = (organizador: boolean, id = 'e1', uid = 'ana'): EmpresaAtual => {
@@ -318,6 +318,22 @@ test('a outra pessoa criou a quantidade enquanto eu criava a minha: recusa, sem 
   doBanco({ ...l, campos: [...l.campos, q] });
   expect(() => salvarEstrutura(l, { ...l, campos: [...l.campos, { ...q, id: 'q2' }] })).toThrow('A lista já tem um campo de quantidade');
   expect(gravadas).toEqual([]);
+});
+
+test('campo gravado em duas versões conta duas vezes, como na regra do banco: o centésimo é recusado aqui, sem gravar', () => {
+  const l = lista({ campos: Array.from({ length: 99 }, (_, i) => em(i, texto(`c${i}`))) });
+  const comDupla = { ...l, campos: [...l.campos, em(1, texto('c1', { nome: 'Outra versão' }))] };
+  doBanco(comDupla);
+  expect(repetidosNoBanco('l1')).toBe(1);
+  const minha = structuredClone(naTela().current.listas[0]!);
+  const novo = em(99, texto('novo'));
+  expect(() => salvarEstrutura(minha, { ...minha, campos: [...minha.campos, novo] })).toThrow('já chegou a 100 campos');
+  expect(gravadas).toEqual([]);
+  // Mudar o campo repetido junta as versões e abre a vaga.
+  salvarEstrutura(minha, { ...minha, campos: [...minha.campos.map((c) => (c.id === 'c1' ? { ...c, nome: 'Uma só' } : c)), novo] });
+  expect(gravadas).toHaveLength(2);
+  doBanco(l);
+  expect([repetidosNoBanco('l1'), repetidosNoBanco('outra')]).toEqual([0, 0]);
 });
 
 test('arquivar e desarquivar', () => {

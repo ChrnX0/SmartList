@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
-import { NOME_MAXIMO, salvarEstrutura, useListas, type ListasRef } from '../../dados/listas';
+import { NOME_MAXIMO, repetidosNoBanco, salvarEstrutura, useListas, type ListasRef } from '../../dados/listas';
 import {
   ativos, cabeOutroCampo, conferirEstrutura, igual, incluirCampo, juntarEstrutura, LISTA_CHEIA, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel,
   podePuxarProdutos, puxarProdutos, referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura,
@@ -182,6 +182,7 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
   const [erro, setErro] = useState<string | null>(null);
   const suja = porSalvar({ base, e });
   const mostrar = ativos(e.campos);
+  const cabe = cabeOutroCampo(e, repetidosNoBanco(lista.id));
   const removidos = e.campos.filter((c) => c.removido);
   const daNome = mostrar.find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
   const suspensos = mostrar.filter((c) => referenciaSuspensa(c, base) && base.campos.some((b) => b.id === c.id));
@@ -249,10 +250,10 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
                 </li>
               ))}
             </ul>
-            {cabeOutroCampo(e)
+            {cabe
               ? <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'novo' })}><span>Novo campo</span></button>
               : <div className={linhas.linha}><span>{LISTA_CHEIA}</span></div>}
-            {cabeOutroCampo(e) && podePuxarProdutos(e) && (
+            {cabe && podePuxarProdutos(e) && (
               <button type="button" className={`${linhas.linha} ${linhas.acao}`} onClick={() => setAberta({ qual: 'puxar' })}><span>Puxar produtos de outra lista</span></button>
             )}
           </>
