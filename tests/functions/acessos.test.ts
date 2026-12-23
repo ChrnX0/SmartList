@@ -140,6 +140,20 @@ describe('referências', () => {
     expect((await e.ler('listas/secreta')).leitoresRef).toEqual(['caio']);
   });
 
+  test('o servidor mudou a versão que o aparelho conhecia: a do aparelho entra junto, sem reviver a ligação, e a ordem fica', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/secreta', secreta());
+    await e.gravar('listas/c1', doCaio([campoRef('secreta', 'produto', { ordem: 2.5 })]));
+    await recalcular(e, 'c1');
+    const [limpo] = (await e.ler('listas/c1')).campos;
+    expect(limpo).toEqual({ ...apagada, ordem: 2.5 });
+    // O aparelho tira a versão que conhecia, que não está mais lá, e põe a dele.
+    await e.mudar('listas/c1', { campos: [limpo, campoRef('secreta', 'produto', { nome: 'Sabor', ordem: 7 })], estruturaPor: 'olga' });
+    await recalcular(e, 'c1');
+    expect(await e.ler('listas/c1')).toMatchObject({ referencias: [], campos: [limpo, { ...apagada, nome: 'Sabor', ordem: 7 }] });
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+  });
+
   test('a organizadora assinou antes de o servidor ver a versão do Caio: o aviso da versão dele ainda apaga', async () => {
     const e = await novaEmpresa(db);
     await e.gravar('listas/secreta', secreta());

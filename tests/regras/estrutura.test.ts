@@ -1,12 +1,14 @@
 // As funções que gravam espaços e listas, no emulador e com as regras de verdade.
-import { collection, doc, getDocFromServer, getDocs, query, where, type Firestore } from 'firebase/firestore';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { collection, doc, getDocFromServer, getDocs, query, updateDoc, where, type Firestore } from 'firebase/firestore';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ler } from '../../src/dados/itens';
 import { arquivarEspaco, arquivarLista, criarEspaco, criarLista, salvarEstrutura } from '../../src/dados/listas';
 import { aoRecusar, contarPendentes, esquecerPessoa, type Operacao } from '../../src/dados/pendentes';
-import { arrumarCampos } from '../../src/dominio/estrutura';
+import { arrumarCampos, arrumarLista, incluirCampo, moverCampo, mudarCampos, removerCampo, type Estrutura } from '../../src/dominio/estrutura';
+import { tituloItem } from '../../src/dominio/item';
+import { MODELOS } from '../../src/dominio/modelos';
 import type { Campo, Espaco, Lista } from '../../src/dominio/tipos';
-import { como, montarEmpresa } from './apoio';
+import { como, montarEmpresa, semRegras } from './apoio';
 
 const falso = vi.hoisted(() => ({ db: null as unknown, auth: { currentUser: null as { uid: string } | null }, atual: null as unknown }));
 vi.mock('../../src/dados/firebase', () => ({ get db() { return falso.db; }, auth: falso.auth }));
@@ -73,19 +75,57 @@ test('busca de listas: a organizadora pede todas, os outros só as suas', async 
   expect((await getDocs(query(collection(como('ana'), `${e}/listas`), where('leitores', 'array-contains', 'ana')))).size).toBe(1);
 });
 
-test('duas organizadoras partem da mesma versão, sem uma ver a outra: ficam os campos das duas', async () => {
-  const antes = await lista('l1');
-  entrar('otto');
-  salvarEstrutura(antes, { ...antes, campos: [...antes.campos, texto('doOtto')] });
-  await respondido();
-  // A Olga estava sem internet: renomeia, muda a ordem e cria um campo em cima da versão antiga.
-  entrar('olga');
-  salvarEstrutura(antes, { ...antes, campos: [texto('daOlga'), { ...antes.campos[0]!, nome: 'Sabor' }] });
-  await respondido();
-  const { campos, estruturaPor } = await lista('l1');
-  expect(campos.map((c) => c.id).sort()).toEqual(['daOlga', 'doOtto', 'produto']);
-  expect(campos.find((c) => c.id === 'produto')?.nome).toBe('Sabor');
-  expect(estruturaPor).toBe('olga');
+// ---------- Duas organizadoras, sem uma ver a mudança da outra ----------
+
+const renomear = (id: string, nome: string) => (e: Estrutura) => mudarCampos(e, (c) => (c.id === id ? { ...c, nome } : c));
+const nomes = (l: Lista) => l.campos.filter((c) => !c.removido).map((c) => c.nome);
+
+/** As duas partem da mesma versão de um "Pedido de loja". Olga grava por último. Devolve como a tela mostra. */
+async function asDuas(antiga: boolean, otto: (e: Estrutura) => Estrutura, olga: (e: Estrutura) => Estrutura): Promise<Lista> {
+  const modelo = structuredClone(MODELOS.pedidoLoja) as Estrutura;
+  await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), { ...modelo, campos: antiga ? modelo.campos : arrumarCampos(modelo.campos) }));
+  const antes = arrumarLista(await lista('l1'));
+  for (const [uid, mudar] of [['otto', otto], ['olga', olga]] as const) {
+    entrar(uid);
+    salvarEstrutura(antes, mudar(antes));
+    await respondido();
+  }
+  return arrumarLista(await lista('l1'));
+}
+
+describe.each([['lista com ordem', false], ['lista antiga, sem ordem', true]] as const)('%s', (_nome, antiga) => {
+  test('opções e nome que o Otto pôs em outros campos ficam', async () => {
+    const l = await asDuas(antiga, (x) => renomear('produto', 'Sabor')(mudarCampos(x, (c) => (c.id === 'tipo' ? { ...c, opcoes: ['Picolé', 'Massa'] } : c))), renomear('quantidade', 'Qtd'));
+    expect(nomes(l)).toEqual(['Sabor', 'Tipo', 'Subtipo', 'Qtd']);
+    expect(l.campos[1]!.opcoes).toEqual(['Picolé', 'Massa']);
+  });
+
+  test('campo que o Otto criou entra no fim, e o título dos itens continua o mesmo', async () => {
+    const l = await asDuas(antiga, (x) => incluirCampo(x, texto('Observação')), renomear('quantidade', 'Qtd'));
+    expect(nomes(l)).toEqual(['Produto', 'Tipo', 'Subtipo', 'Qtd', 'Observação']);
+    expect(tituloItem({ valores: { produto: 'Morango' } }, l, new Map(), new Map())).toBe('Morango');
+  });
+
+  test('os dois criam campos: ficam os dois, no fim', async () => {
+    expect(nomes(await asDuas(antiga, (x) => incluirCampo(x, texto('doOtto')), (x) => incluirCampo(x, texto('daOlga')))).sort()).toEqual(['Produto', 'Quantidade', 'Subtipo', 'Tipo', 'daOlga', 'doOtto']);
+  });
+
+  test('remoção feita pelo Otto não é desfeita por mudança em outro campo, e a quantidade não se contradiz', async () => {
+    const l = await asDuas(antiga, (x) => removerCampo(x, 'quantidade'), renomear('produto', 'Sabor'));
+    expect(nomes(l)).toEqual(['Sabor', 'Tipo', 'Subtipo']);
+    expect(l.temQuantidade).toBe(false);
+    expect(l.campos).toHaveLength(4);
+  });
+
+  test('os dois movem campos diferentes: valem as duas mudanças', async () => {
+    const l = await asDuas(antiga, (x) => moverCampo(x, 'produto', 1), (x) => moverCampo(x, 'quantidade', -1));
+    expect(nomes(l)).toEqual(['Tipo', 'Produto', 'Quantidade', 'Subtipo']);
+  });
+
+  test('grupo que o Otto pôs fica quando a Olga só mexe em campos', async () => {
+    const l = await asDuas(antiga, (x) => ({ ...x, agrupamento: [{ campoId: 'subtipo' }] }), renomear('tipo', 'Linha'));
+    expect(l.agrupamento).toEqual([{ campoId: 'subtipo' }]);
+  });
 });
 
 test('as duas renomeiam o mesmo campo sem se ver: fica um só, com o nome gravado por último', async () => {

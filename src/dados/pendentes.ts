@@ -10,15 +10,18 @@ export type Json = string | number | boolean | null | Json[] | { [chave: string]
 /** Campos como devem ficar depois da gravação; `null` quando o documento deve sumir. */
 export type Esperado = Record<string, Json> | null;
 
+type PorId = Record<string, { [chave: string]: Json; id: string }[]>;
+
 export type NovaOperacao = {
   /** Documento que serve de prova de que a gravação chegou. */
   caminho: string;
   /** O texto que a pessoa lê se for recusada: "Baixa de 2 em Morango". */
   descricao: string;
 } & (
-  | { /** `caminho` é um registro de histórico criado agora: existir no servidor já é a prova. */ historicoNovo: true; esperado?: undefined; recria?: undefined }
+  | { /** `caminho` é um registro de histórico criado agora: existir no servidor já é a prova. */ historicoNovo: true; esperado?: undefined; porId?: undefined; recria?: undefined }
   | {
       historicoNovo?: false; esperado: Esperado;
+      /** Para listas que outras pessoas também mudam, como `campos`: só os itens que esta gravação pôs, achados pelo `id`. */ porId?: PorId;
       /** Só ao apagar: como o documento estava. É o que separa o antigo de um criado depois no mesmo endereço. */ antes?: Record<string, Json>;
       /** Cria de novo o que uma gravação anterior apaga. `esperado` traz o documento inteiro, com os mapas completos. */ recria?: true;
     }
@@ -223,10 +226,15 @@ function confere(op: Operacao, documento: DocumentSnapshot, outras: Operacao[]):
   // Criado e depois apagado: está como a gravação mais nova deixou.
   if (!documento.exists() && depois.some((o) => o.esperado === null)) return true;
   const campos = Object.entries(op.esperado);
-  return documento.exists() && campos.length > 0 && campos.every(([campo, valor]) => {
+  const itens = Object.entries(op.porId ?? {}).flatMap(([campo, lista]) => lista.map((item) => [campo, item] as const));
+  return documento.exists() && campos.length + itens.length > 0 && campos.every(([campo, valor]) => {
     const atual: unknown = documento.get(campo);
     // Renomear duas vezes: o primeiro nome não está mais lá porque o segundo valeu.
     return igual(atual, valor) || depois.some((o) => o.esperado && campo in o.esperado && igual(atual, o.esperado[campo]));
+  }) && itens.every(([campo, item]) => {
+    const atuais: unknown = documento.get(campo);
+    const esta = (x: Json) => Array.isArray(atuais) && atuais.some((a) => igual(a, x));
+    return esta(item) || depois.some((o) => o.porId?.[campo]?.some((x) => x.id === item.id && esta(x)));
   });
 }
 

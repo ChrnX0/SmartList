@@ -5,7 +5,7 @@ import {
   type QueryConstraint, type QuerySnapshot,
 } from 'firebase/firestore';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { arrumarCampos, conferirEstrutura, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
+import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, versoesQueValem, type Estrutura } from '../dominio/estrutura';
 import { MODELOS } from '../dominio/modelos';
 import type { Campo, Espaco, Lista } from '../dominio/tipos';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
@@ -27,7 +27,7 @@ export interface SituacaoListas {
 const vazio = () => ({
   chave: '', // empresa, pessoa e papel a que os dados abaixo pertencem
   listas: [] as Lista[],
-  crus: new Map<string, Lista>(), // como estão no banco, antes de `arrumarCampos`
+  crus: new Map<string, Lista>(), // como estão no banco, antes de `arrumarLista`
   espacos: [] as Espaco[],
   situacao: { confirmado: false, falhou: false } as SituacaoListas,
 });
@@ -124,7 +124,7 @@ const naOrdem = (a: Espaco, b: Espaco) => a.ordem - b.ordem || a.nome.localeComp
 function guardarListas(s: QuerySnapshot | null) {
   const lidas = (s?.docs ?? []).map((l) => ler<Lista>(l));
   d.crus = new Map(lidas.map((l) => [l.id, l]));
-  d.listas = lidas.map((l) => ({ ...l, campos: arrumarCampos(l.campos ?? []) })).sort(maisNova);
+  d.listas = lidas.map(arrumarLista).sort(maisNova);
 }
 
 /** Troca de empresa, de conta ou de papel: esquece tudo antes de buscar de novo, para nada da anterior ficar na tela. */
@@ -198,7 +198,7 @@ export function useListasRef(lista: Pick<Lista, 'campos'> | null): ListasRef {
       const ligar = () => {
         desligar = onSnapshot(doc(db, `empresas/${empresaId}/listas/${id}`), (s) => {
           tentativas = 0;
-          if (s.exists() || !s.metadata.fromCache) mudar(id, s.exists() ? ler<Lista>(s) : null);
+          if (s.exists() || !s.metadata.fromCache) mudar(id, s.exists() ? arrumarLista(ler<Lista>(s)) : null);
         }, () => {
           mudar(id, null);
           marcada = setTimeout(ligar, Math.min(RESPOSTA * 2 ** tentativas++, 5 * 60_000));
@@ -246,9 +246,10 @@ const VAZIA: Estrutura = { campos: [{ id: 'nome', nome: 'Nome', tipo: 'texto' }]
 /** Cria a lista pronta para usar, só com quem criou. `base`: um dos modelos, ou 'vazia', com um campo de nome. */
 export function criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string {
   const { e, uid } = exigirEmpresa();
+  // Cópia: o modelo é o mesmo para todas as listas e nunca pode mudar.
+  const modelo = structuredClone(base === 'vazia' ? VAZIA : MODELOS[base]) as Estrutura;
   const dados: Omit<Lista, 'id' | 'criadoEm'> = {
-    // Cópia: o modelo é o mesmo para todas as listas e nunca pode mudar.
-    ...(structuredClone(base === 'vazia' ? VAZIA : MODELOS[base]) as Estrutura),
+    ...modelo, campos: arrumarCampos(modelo.campos),
     nome: exigirNome(nome), espacoId, papeis: { [uid]: 'editor' }, papeisEspaco: {}, leitores: [uid], leitoresRef: [], referencias: [],
     estruturaPor: uid, duplicadaDe: null, arquivada: false, concluidaEm: null, criadoPor: uid,
   };
@@ -260,35 +261,53 @@ export function criarLista(espacoId: string, nome: string, base: keyof typeof MO
 /**
  * Grava campos, grupos e unidades. `lista` é a que a pessoa viu ao começar a editar e `e` é como ela deixou: o que outra
  * pessoa mudou no meio do caminho fica. Lança `RangeError`, com o texto para a tela, se a mudança não puder ser feita.
+ *
+ * Grava só os campos que esta pessoa mudou, criou ou moveu. Se outra mudar um campo diferente, mesmo sem internet, valem
+ * as duas mudanças; se for o mesmo campo, vale a versão inteira de quem chegou por último ao servidor.
  */
 export function salvarEstrutura(lista: Lista, e: Estrutura): void {
   const { e: empresa, uid } = exigirEmpresa();
   conferirEstrutura(lista.campos, e.campos);
   const cru = d.crus.get(lista.id) ?? lista;
-  const antes = { ...cru, campos: arrumarCampos(cru.campos) };
-  const depois = juntarEstrutura(lista, e, antes);
+  const antes = arrumarLista(cru);
+  const depois = juntarEstrutura(arrumarLista(lista), { ...e, campos: arrumarCampos(e.campos) }, antes);
   conferirEstrutura(antes.campos, depois.campos); // a outra pessoa também pode ter criado um campo de quantidade
 
   const mudou: Partial<Estrutura> = {};
-  if (!igual(depois.agrupamento, cru.agrupamento)) mudou.agrupamento = depois.agrupamento;
-  if (!igual(depois.unidades, cru.unidades)) mudou.unidades = depois.unidades;
-  const mudouCampos = !igual(depois.campos, cru.campos);
-  if (mudouCampos && depois.temQuantidade !== cru.temQuantidade) mudou.temQuantidade = depois.temQuantidade;
-  if (!mudouCampos && Object.keys(mudou).length === 0) return;
+  if (!igual(depois.agrupamento, antes.agrupamento)) mudou.agrupamento = depois.agrupamento;
+  if (!igual(depois.unidades, antes.unidades)) mudou.unidades = depois.unidades;
+  const estavam = new Map(antes.campos.map((c) => [c.id, c]));
+  const meus = depois.campos.filter((c) => !igual(c, estavam.get(c.id)));
+  if (meus.length === 0 && Object.keys(mudou).length === 0) return;
 
   const caminho = `${empresa}/listas/${lista.id}`;
   const alvo = doc(db, caminho);
-  const esperado = { ...mudou, ...(mudouCampos && { campos: depois.campos }) } as unknown as Record<string, Json>;
-  enviar({ caminho, descricao: `Campos da lista ${lista.nome}`, esperado }, () => {
-    if (!mudouCampos) return updateDoc(alvo, mudou);
-    const assinatura = { referencias: referenciasDe(depois.campos), estruturaPor: uid };
+  // `temQuantidade` fica fora da conferência: outra pessoa também o muda, e quem manda são os campos.
+  const op = { caminho, descricao: `Campos da lista ${lista.nome}`, esperado: { ...mudou } as unknown as Record<string, Json> };
+  if (meus.length === 0) {
+    enviar(op, () => updateDoc(alvo, mudou));
+    return;
+  }
+
+  if (depois.temQuantidade !== cru.temQuantidade) mudou.temQuantidade = depois.temQuantidade;
+  // Os que ninguém mudou, mas que no banco estão sem `ordem` ou com a segunda quantidade. A marca `auto` faz esta versão
+  // perder para a mudança que outra pessoa tenha feito no campo sem este aparelho saber.
+  const gravadas = new Map(versoesQueValem(cru.campos).map((c) => [c.id, c]));
+  const acertos = antes.campos.filter((c) => !meus.some((m) => m.id === c.id) && !igual(c, gravadas.get(c.id)));
+  const entram: Campo[] = [...meus, ...acertos.map((c) => ({ ...c, auto: true as const }))];
+  // Saem as versões conhecidas desses campos. A nova sai também: se já estava lá, volta no fim, e a última é a que vale.
+  const antigas = cru.campos.filter((c) => entram.some((x) => x.id === c.id));
+  const saem = [...antigas, ...meus.filter((c) => estavam.has(c.id))];
+  const [refAntes, refDepois] = [referenciasDe(antes.campos), referenciasDe(depois.campos)];
+  const refSaem = refAntes.filter((id) => !refDepois.includes(id));
+  const refEntram = refDepois.filter((id) => !refAntes.includes(id));
+
+  enviar({ ...op, porId: { campos: meus as unknown as { id: string }[] } }, () => {
     const lote = writeBatch(db);
-    const soNovos = igual(depois.campos.slice(0, cru.campos.length), cru.campos);
-    // Gravar `campos` inteiro apagaria o campo que outra pessoa acabou de criar e que ainda não chegou aqui. Por isso
-    // saem só as versões conhecidas e entram as novas, no mesmo lote: o que este aparelho não conhece fica.
-    if (!soNovos) lote.update(alvo, { campos: arrayRemove(...cru.campos), estruturaPor: uid });
-    const entram: Campo[] = soNovos ? depois.campos.slice(cru.campos.length) : depois.campos;
-    lote.update(alvo, { ...mudou, campos: arrayUnion(...entram), ...assinatura });
+    if (saem.length > 0) {
+      lote.update(alvo, { campos: arrayRemove(...saem), estruturaPor: uid, ...(refSaem.length > 0 && { referencias: arrayRemove(...refSaem) }) });
+    }
+    lote.update(alvo, { ...mudou, campos: arrayUnion(...entram), estruturaPor: uid, ...(refEntram.length > 0 && { referencias: arrayUnion(...refEntram) }) });
     return lote.commit();
   });
 }

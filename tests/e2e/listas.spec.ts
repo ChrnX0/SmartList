@@ -2,6 +2,8 @@
 // (tirar uma referência, liberar leitura) é gravado direto no banco pelo teste.
 import { expect, test, type Page } from '@playwright/test';
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch, type DocumentData } from 'firebase/firestore';
+import { arrumarCampos } from '../../src/dominio/estrutura';
+import type { Campo } from '../../src/dominio/tipos';
 import { entrarComo, semRegras, uidDe, type Pessoa } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
@@ -29,12 +31,14 @@ async function abrir(page: Page, quem: Pessoa) {
 const tudoEnviado = (page: Page) => expect.poll(() => page.evaluate(() => Object.entries(localStorage)
   .filter(([chave, op]) => chave.startsWith('smartlist:pendente:') && !JSON.parse(op).recusada).length), { timeout: 20_000 }).toBe(0);
 const ler = (caminho: string) => semRegras(async (b) => (await getDoc(doc(b, caminho))).data());
+/** Os campos gravados, como a tela os usa: um de cada e em ordem. */
+const camposDe = async (caminho: string) => arrumarCampos((await ler(caminho))!.campos);
 const mudar = (caminho: string, dados: DocumentData) => semRegras((b) => updateDoc(doc(b, caminho), dados));
 
 const membro = (uid: string, nome: string, organizador = false) => ({ uid, nome, email: `${uid.toLowerCase()}@teste.com`, fotoUrl: '', organizador, avisos: {} });
 const TEXTO = { id: 'produto', nome: 'Produto', tipo: 'texto' };
 const PEDIDO = [TEXTO, { id: 'tipo', nome: 'Tipo', tipo: 'escolha', opcoes: [] }, { id: 'subtipo', nome: 'Subtipo', tipo: 'escolha', opcoes: [] },
-  { id: 'quantidade', nome: 'Quantidade', tipo: 'quantidade' }];
+  { id: 'quantidade', nome: 'Quantidade', tipo: 'quantidade' }] as Campo[];
 const lista = (uids: string[], mais: DocumentData = {}) => ({
   nome: 'Pedido da semana', espacoId: 's1', campos: PEDIDO, agrupamento: [{ campoId: 'tipo' }, { campoId: 'subtipo' }], temQuantidade: true,
   unidades: ['unidade', 'caixa A'], papeis: Object.fromEntries(uids.map((u) => [u, 'editor'])), papeisEspaco: {}, leitores: uids, leitoresRef: [],
@@ -311,7 +315,7 @@ test('campo removido some da lista e volta em "Campos removidos" com os dados', 
   await expect(campos(page).getByRole('listitem')).toHaveCount(4);
   await tudoEnviado(page);
   // O mesmo `id`: é por ele que o valor do item continua valendo.
-  expect((await ler(`${e}/listas/l1`))!.campos).toEqual(PEDIDO);
+  expect(await camposDe(`${e}/listas/l1`)).toEqual(arrumarCampos(PEDIDO));
   expect(await ler(`${e}/listas/l1/itens/i1`)).toEqual(item);
 });
 
@@ -336,7 +340,7 @@ test('subir e descer campos e grupos pelo teclado, sem perder o foco', async ({ 
   await expect(page.getByText('Agrupada por Subtipo e Produto')).toBeVisible();
   await tudoEnviado(page);
   const gravada = await ler(`${e}/listas/l1`);
-  expect(gravada!.campos.map((c: { id: string }) => c.id)).toEqual(['tipo', 'subtipo', 'quantidade', 'produto']);
+  expect((await camposDe(`${e}/listas/l1`)).map((c) => c.id)).toEqual(['tipo', 'subtipo', 'quantidade', 'produto']);
   expect(gravada!.agrupamento).toEqual([{ campoId: 'subtipo' }, { campoId: 'produto' }]);
 });
 
@@ -363,8 +367,8 @@ test('segundo campo de quantidade é recusado; nome, opções e unidades mudam, 
   await botao(page, 'Salvar campos').click();
   await expect(page.getByText('Unidades: caixa e kg')).toBeVisible();
   await tudoEnviado(page);
-  const { campos: gravados } = (await ler(`${e}/listas/l1`))!;
-  expect(gravados[1]).toEqual({ id: 'tipo', nome: 'Linha', tipo: 'escolha', opcoes: ['Picolé', 'Massa'] });
+  const gravados = await camposDe(`${e}/listas/l1`);
+  expect(gravados[1]).toEqual({ id: 'tipo', nome: 'Linha', tipo: 'escolha', opcoes: ['Picolé', 'Massa'], ordem: 1 });
   expect(gravados[4]).toMatchObject({ nome: 'Caixas', tipo: 'data' });
 });
 
@@ -440,7 +444,7 @@ test('quem perde o papel de organizador com o editor aberto deixa de editar', as
 
 // ---------- Referência suspensa ou apagada ----------
 
-const REF = { id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos' };
+const REF: Campo = { id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos' };
 
 test('referência suspensa diz "Sem acesso à lista Produtos", nunca "Sem nome", e volta sozinha', async ({ page }) => {
   const uid = await abrir(page, pessoa('Bia'));
@@ -477,10 +481,10 @@ test('no editor: a suspensa é explicada; a que o servidor apagou só volta como
   await botao(page, 'Incluir campo').click();
   await botao(page, 'Salvar campos').click();
   await tudoEnviado(page);
-  const { campos: gravados } = (await ler(`${e}/listas/l1`))!;
-  expect(gravados[2]).toEqual({ ...semLista, id: 'apagada', nome: 'Sabor', removido: true });
+  const gravados = await camposDe(`${e}/listas/l1`);
+  expect(gravados[2]).toEqual({ ...semLista, id: 'apagada', nome: 'Sabor', removido: true, ordem: 2 });
   expect(gravados[3]).toMatchObject({ nome: 'Sabor', listaRef: 'l2' });
-  expect(['r', 'apagada']).not.toContain(gravados[3].id);
+  expect(['r', 'apagada']).not.toContain(gravados[3]!.id);
 });
 
 // ---------- Medidas ----------

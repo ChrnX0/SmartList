@@ -116,13 +116,20 @@ Regra central: **todo item criado ou alterado vai no mesmo lote que um registro 
 // src/dominio/tipos.ts
 export type Papel = 'editor' | 'baixa' | 'leitor';           // organizador fica em membros
 export type TipoCampo = 'texto'|'numero'|'escolha'|'data'|'pessoa'|'marcacao'|'quantidade'|'referencia';
-export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; listaRefNome?: string; removido?: boolean }
+export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; listaRefNome?: string; removido?: boolean; ordem: number; auto?: true }
 export interface NivelGrupo { campoId: string; campoRefId?: string }   // campoRefId: agrupar por campo da lista referenciada
 export type Valor = string | number | boolean | null;                  // referencia = itemId; pessoa = uid; data = "AAAA-MM-DD"
 export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'exclusao'|'recuperacao';
 ```
 
 `Empresa`, `Membro`, `Convite`, `Espaco`, `Lista`, `Item` e `Historico` seguem os campos acima, com `id: string`. `Lista.campos: Campo[]`, `Lista.agrupamento: NivelGrupo[]`. Datas de servidor são `Timestamp | null`.
+
+**Campos mudados por duas pessoas ao mesmo tempo:**
+- A tela ordena por `ordem`, que pode ter vírgula, e desempata pelo `id`. A posição no array não diz nada. Lista antiga, sem `ordem`, usa a posição, e a primeira mudança nos campos dá ordem a todos.
+- Salvar tira do array a versão conhecida e põe a nova só dos campos que a pessoa mudou, criou ou moveu. Mudanças em campos diferentes nunca se perdem.
+- **Limite:** se as duas mudarem o **mesmo** campo sem se verem, vale a última versão inteira, também no que só a outra mudou. Ex.: uma troca o nome e a outra as opções de Tipo; fica só o que chegou por último.
+- O array pode ficar com duas versões do mesmo campo. Vale a última; a marcada com `auto`, que só acertou a lista sem ninguém mudar o campo, perde para qualquer outra. Quem lê `campos` no app usa sempre `arrumarLista`.
+- `temQuantidade` é calculado dos campos na leitura. Continua gravado porque as regras exigem; nada no servidor depende dele.
 
 ## Arquivos
 

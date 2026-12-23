@@ -223,6 +223,37 @@ test.each([
   if (avisos) expect(ops[0]!.incerta).toBe(true);
 });
 
+const tipo = { id: 'tipo', nome: 'Linha' };
+test.each([
+  ['a minha versão está lá, com campo de outra pessoa junto', [{ id: 'dela', nome: 'Prazo' }, { nome: 'Linha', id: 'tipo' }], 0],
+  ['ficou só a versão antiga', [{ id: 'tipo', nome: 'Tipo' }], 1],
+  ['outra pessoa mudou este mesmo campo depois: não dá para saber', [{ id: 'tipo', nome: 'Dela' }], 1],
+  ['mesmo conteúdo em outro campo não prova nada', [{ id: 'outro', nome: 'Linha' }], 1],
+  ['o campo não é uma lista', 'x', 1],
+])('parte de uma lista confere só o que esta pessoa mudou: %s', async (_nome, campos, avisos) => {
+  p.enviar({ ...renomear, esperado: { unidades: ['kg'] }, porId: { campos: [tipo] } }, nunca);
+  falso.lerDoServidor.mockResolvedValue(documento({ campos, unidades: ['kg'] }));
+  expect(await (await abrirAba()).conferirAntigas()).toHaveLength(avisos);
+});
+
+test('parte de uma lista e campo comum na mesma gravação: precisa achar os dois', async () => {
+  p.enviar({ ...renomear, esperado: { unidades: ['kg'] }, porId: { campos: [tipo] } }, nunca);
+  falso.lerDoServidor.mockResolvedValue(documento({ campos: [tipo], unidades: ['caixa'] }));
+  expect(await (await abrirAba()).conferirAntigas()).toHaveLength(1);
+});
+
+test('parte de uma lista mudada duas vezes: a segunda confirma a primeira, mas só no mesmo item', async () => {
+  p.enviar({ ...renomear, esperado: {}, porId: { campos: [tipo] } }, nunca);
+  p.enviar({ ...renomear, esperado: {}, porId: { campos: [{ ...tipo, nome: 'Grupo' }] } }, nunca);
+  p.enviar({ ...renomear, esperado: {}, porId: { campos: [{ id: 'cor', nome: 'Cor' }] } }, nunca);
+  const guardado = Object.entries(localStorage) as [string, string][];
+  falso.lerDoServidor.mockResolvedValue(documento({ campos: [{ id: 'tipo', nome: 'Grupo' }, { id: 'cor', nome: 'Cor' }] }));
+  expect(await (await abrirAba()).conferirAntigas()).toEqual([]);
+  for (const [chave, valor] of guardado) localStorage.setItem(chave, valor);
+  falso.lerDoServidor.mockResolvedValue(documento({ campos: [{ id: 'tipo', nome: 'Tipo' }, { id: 'cor', nome: 'Cor' }] }));
+  expect(await (await abrirAba()).conferirAntigas()).toHaveLength(2);
+});
+
 test('renomear duas vezes: o nome final confirma as duas; se nenhuma chegou, avisa das duas', async () => {
   p.enviar(renomear, nunca);
   p.enviar({ ...renomear, descricao: 'Nome da lista: Loja B', esperado: { nome: 'Loja B' } }, nunca);

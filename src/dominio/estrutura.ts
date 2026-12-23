@@ -40,15 +40,21 @@ function comRemovido({ removido: _, ...campo }: Campo, removido: boolean): Campo
   return removido ? { ...campo, removido } : campo;
 }
 
-const trocarCampos = (e: Estrutura, campos: Campo[]): Estrutura => {
+const lugar = (c: Campo) => c.ordem ?? 0;
+/** Pela `ordem`; no empate, pelo `id`, para todo aparelho mostrar igual. */
+const emOrdem = (campos: Campo[]) => [...campos].sort((a, b) => lugar(a) - lugar(b) || (a.id < b.id ? -1 : 1));
+
+/** Acerta o que depende dos campos. Agrupar por campo removido poria todos os itens em "Sem <campo>". */
+function trocarCampos<T extends Estrutura>(e: T, campos: Campo[]): T {
   const valem = new Set(ativos(campos).map((c) => c.id));
-  // Agrupar por campo removido poria todos os itens em "Sem <campo>".
-  return { ...e, campos, agrupamento: e.agrupamento.filter((n) => valem.has(n.campoId)), temQuantidade: temQuantidade(campos) };
-};
+  return { ...e, campos: emOrdem(campos), agrupamento: (e.agrupamento ?? []).filter((n) => valem.has(n.campoId)), temQuantidade: temQuantidade(campos) };
+}
 
 /** Aplica uma mudança nos campos e acerta o que depende deles. */
 export const mudarCampos = (e: Estrutura, mudar: (c: Campo) => Campo): Estrutura => trocarCampos(e, e.campos.map(mudar));
-export const incluirCampo = (e: Estrutura, campo: Campo): Estrutura => trocarCampos(e, [...e.campos, campo]);
+/** O campo novo entra depois do último, contando os removidos. */
+export const incluirCampo = (e: Estrutura, campo: Campo): Estrutura =>
+  trocarCampos(e, [...e.campos, { ...campo, ordem: Math.max(-1, ...e.campos.map(lugar)) + 1 }]);
 export const removerCampo = (e: Estrutura, id: string): Estrutura => mudarCampos(e, (c) => (c.id === id ? comRemovido(c, true) : c));
 
 /** O campo volta com o mesmo `id`, e por isso com os dados. Lança `RangeError` se não puder voltar. */
@@ -58,15 +64,29 @@ export function trazerDeVolta(e: Estrutura, id: string): Estrutura {
   return nova;
 }
 
-/** Troca de lugar com o campo vizinho que está na tela: os removidos no meio do caminho não contam. */
+/**
+ * Passa para o outro lado do campo vizinho que está na tela: os removidos no meio do caminho não contam.
+ * Muda a `ordem` só deste campo, para não disputar com o que outra pessoa fizer nos outros.
+ */
 export function moverCampo(e: Estrutura, id: string, passo: -1 | 1): Estrutura {
   const naTela = ativos(e.campos);
   const vizinho = naTela[naTela.findIndex((c) => c.id === id) + passo];
-  if (!vizinho) return e;
-  const [de, para] = [id, vizinho.id].map((x) => e.campos.findIndex((c) => c.id === x)) as [number, number];
-  const campos = [...e.campos];
-  [campos[de], campos[para]] = [campos[para]!, campos[de]!];
-  return { ...e, campos };
+  const este = e.campos.find((c) => c.id === id);
+  if (!vizinho || !este) return e;
+  const resto = e.campos.filter((c) => c !== este);
+  const onde = resto.indexOf(vizinho) + (passo === 1 ? 1 : 0);
+  const [antes, depois] = [resto[onde - 1], resto[onde]];
+  const [de, ate] = [antes ? lugar(antes) : lugar(depois!) - 2, depois ? lugar(depois) : lugar(antes!) + 2];
+  const meio = (de + ate) / 2;
+  if (meio > de && meio < ate) return trocarCampos(e, [...resto, { ...este, ordem: meio }]);
+  // Não cabe mais número entre os dois: empurra os seguintes, só até onde for preciso.
+  let ultimo = de;
+  const seguintes = [este, ...resto.slice(onde)].map((c) => {
+    const ordem = c !== este && lugar(c) > ultimo ? lugar(c) : ultimo + 1;
+    ultimo = ordem;
+    return ordem === c.ordem ? c : { ...c, ordem };
+  });
+  return trocarCampos(e, [...resto.slice(0, onde), ...seguintes]);
 }
 
 // ---------- Duas pessoas ao mesmo tempo ----------
@@ -87,30 +107,42 @@ export function juntarEstrutura(base: Estrutura, minha: Estrutura, atual: Estrut
     const junto = comRemovido(agora, !!removido);
     if (meu.nome !== era.nome) junto.nome = meu.nome;
     if (meu.opcoes && !igual(meu.opcoes, era.opcoes)) junto.opcoes = meu.opcoes;
+    if (meu.ordem !== era.ordem) junto.ordem = meu.ordem;
     return junto;
   });
-  const porId = new Map(meus.map((c) => [c.id, c]));
-  const [ordemMinha, ordemBase] = [meus.map((c) => c.id), base.campos.map((c) => c.id)];
-  const mexiNaOrdem = !igual(ordemMinha, [...ordemBase, ...ordemMinha.filter((id) => !daBase.has(id))]);
-  const primeiro = mexiNaOrdem ? ordemMinha : atual.campos.map((c) => c.id);
-  const ordem = [...new Set([...primeiro, ...ordemMinha, ...deAgora.keys()])];
+  const dela = atual.campos.filter((c) => !meus.some((m) => m.id === c.id));
   return trocarCampos({
     ...atual,
     agrupamento: igual(minha.agrupamento, base.agrupamento) ? atual.agrupamento : minha.agrupamento,
     unidades: igual(minha.unidades, base.unidades) ? atual.unidades : minha.unidades,
-  }, ordem.map((id) => porId.get(id) ?? deAgora.get(id)!));
+  }, [...meus, ...dela]);
 }
 
 /**
- * Acerta o que duas gravações feitas sem uma saber da outra podem deixar: o mesmo campo em duas versões (vale a última)
- * ou dois campos de quantidade (o segundo vai para os removidos, de onde ainda pode voltar).
+ * A versão que vale de cada campo gravado. Duas gravações feitas sem uma saber da outra podem deixar o mesmo campo em
+ * duas versões: vale a última, e a que só acertou a lista (`auto`) perde para qualquer outra.
+ */
+export function versoesQueValem(campos: Campo[]): Campo[] {
+  const ids = [...new Set(campos.map((c) => c.id))];
+  return ids.map((id) => {
+    const versoes = campos.filter((c) => c.id === id);
+    const { auto: _, ...vale } = versoes.findLast((c) => !c.auto) ?? versoes.at(-1)!;
+    return vale;
+  });
+}
+
+/**
+ * Os campos como a tela usa: um de cada, em ordem, e no máximo um de quantidade (o segundo vai para os removidos, de
+ * onde ainda pode voltar). Lista antiga não tem `ordem`: vale a posição.
  */
 export function arrumarCampos(campos: Campo[]): Campo[] {
-  const unicos = campos.filter((c, i) => campos.findLastIndex((x) => x.id === c.id) === i);
+  const unicos = emOrdem(versoesQueValem(campos).map((c, i) => ({ ...c, ordem: c.ordem ?? campos.find((x) => x.id === c.id && x.ordem !== undefined)?.ordem ?? i })));
   const primeira = unicos.find(ehQuantidade);
-  if (unicos.length === campos.length && unicos.filter(ehQuantidade).length < 2) return campos;
   return unicos.map((c) => (ehQuantidade(c) && c !== primeira ? comRemovido(c, true) : c));
 }
+
+/** A lista como a tela usa. `temQuantidade` sai dos campos: o gravado pode ter ficado para trás. */
+export const arrumarLista = (l: Lista): Lista => trocarCampos(l, arrumarCampos(l.campos ?? []));
 
 // ---------- Puxar de outra lista ----------
 
@@ -126,6 +158,7 @@ export const servemDeOrigem = (listas: Lista[], daqui: string): Lista[] =>
 
 /**
  * Troca o Produto digitado por um campo que puxa os itens de `origem`, e agrupa pelo Tipo e pelo Subtipo de lá.
+ * Os outros grupos, como Cliente, continuam.
  * Os campos trocados vão para os removidos: o que já foi preenchido neles não se perde.
  */
 export function puxarProdutos(e: Estrutura, origem: Lista, novoId: string): Estrutura {
@@ -139,9 +172,13 @@ export function puxarProdutos(e: Estrutura, origem: Lista, novoId: string): Estr
     else if (aqui) niveis.push({ campoId: aqui.id });
     if (la && aqui) saem.add(aqui.id);
   }
-  const novo: Campo = { id: novoId, nome: produto.nome, tipo: 'referencia', listaRef: origem.id, listaRefNome: origem.nome };
-  const campos = e.campos.flatMap((c) => (c === produto ? [novo, comRemovido(c, true)] : [saem.has(c.id) ? comRemovido(c, true) : c]));
-  return trocarCampos({ ...e, agrupamento: niveis }, campos);
+  const novo: Campo = { id: novoId, nome: produto.nome, tipo: 'referencia', listaRef: origem.id, listaRefNome: origem.nome, ordem: produto.ordem };
+  const campos = [novo, ...e.campos.map((c) => (saem.has(c.id) ? comRemovido(c, true) : c))];
+  // Os níveis novos entram no lugar do primeiro que trocam; se não trocam nenhum, no fim.
+  const troca = (n: NivelGrupo) => saem.has(n.campoId) || niveis.some((x) => x.campoId === n.campoId);
+  const onde = e.agrupamento.findIndex(troca);
+  const ficam = e.agrupamento.filter((n) => !troca(n));
+  return trocarCampos({ ...e, agrupamento: ficam.toSpliced(onde < 0 ? ficam.length : onde, 0, ...niveis) }, campos);
 }
 
 /**
