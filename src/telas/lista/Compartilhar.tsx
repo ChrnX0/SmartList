@@ -19,7 +19,7 @@ function AcessoNaLista({ lista, espaco, pessoa, aoTerminar }: { lista: Lista; es
   const doEspaco = lista.papeisEspaco[pessoa.uid];
   return (
     <>
-      <EscolherPapel pergunta="Acesso a esta lista" valor={papel} aoEscolher={setEscolhido} />
+      <EscolherPapel pergunta="Acesso a esta lista" semAcesso={doEspaco ? 'Fica só com o acesso que vem do espaço.' : 'Não vê a lista.'} valor={papel} aoEscolher={setEscolhido} />
       {doEspaco && (
         <p className={estilos.apoio} role="status">
           {papel ? `${nomeDe(pessoa)} também tem acesso ${espaco}, como ${nomeDoPapel(doEspaco)}. Vale o papel que pode mais.`

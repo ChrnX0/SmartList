@@ -35,7 +35,7 @@ function AcessoAoEspaco({ espaco, listas, pessoa, aoTerminar }: { espaco: Espaco
 
   return (
     <>
-      <EscolherPapel pergunta="Acesso às listas deste espaço" valor={papel} aoEscolher={setEscolhido} />
+      <EscolherPapel pergunta="Acesso às listas deste espaço" semAcesso="Só vê as listas liberadas uma a uma." valor={papel} aoEscolher={setEscolhido} />
       <p className={estilos.apoio}>Vale para todas as listas do espaço, também as que forem criadas depois.</p>
       <label className={pessoas.marcar}>
         <input type="checkbox" checked={cria} onChange={(e) => setMarcado(e.target.checked)} />

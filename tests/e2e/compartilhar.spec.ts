@@ -77,6 +77,7 @@ test('quem também entra pelo espaço: a tela diz de onde vem o acesso e que ela
   await expect(folha(page).getByText('Bia também tem acesso pelo espaço Loja A, como Leitor.')).toBeVisible();
   await respirar(page);
   await papel(page, 'Sem acesso').check();
+  await expect(folha(page).getByText('Fica só com o acesso que vem do espaço.')).toBeVisible();
   await expect(folha(page).getByText(/^Bia continua vendo a lista pelo espaço Loja A, como Leitor\./)).toBeVisible();
   await botao(page, 'Salvar').click();
   await expect(quem(page, 'Bia')).not.toContainText('Editor');
@@ -292,8 +293,11 @@ test('a busca dos itens falha: nada é duplicado, a tela diz, e tentar de novo f
   await expect(page.getByText(/^Não foi possível buscar os itens, e nada foi duplicado\./)).toBeVisible({ timeout: 30_000 });
   expect(await copiaDe(e)).toEqual([]);
   await page.unroute(/:8080\//);
-  await botao(page, 'Duplicar').click();
-  await expect(titulo(page, 'Pedido da semana (cópia)')).toBeVisible({ timeout: 30_000 });
+  // O Firestore leva alguns segundos para notar que a rede voltou; até lá, a tela repete que não deu.
+  await expect(async () => {
+    if (await botao(page, 'Duplicar').isVisible()) await botao(page, 'Duplicar').click();
+    await expect(titulo(page, 'Pedido da semana (cópia)')).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await tudoEnviado(page);
   expect(await copiaDe(e)).toHaveLength(1);
 });
@@ -367,9 +371,10 @@ test('arquivada com a lista aberta em outro aparelho: a tela muda na hora, e os 
   await expect(page.getByText('Lista arquivada: só para leitura.')).toBeVisible({ timeout: 20_000 });
   await expect(botao(page, 'Desarquivar')).toHaveCount(0); // não organiza nem criou
   await expect(botao(page, 'Desfazer')).toHaveCount(0);
+  // Os toques em [+] são juntados por 0,8 s antes de gravar.
+  await expect.poll(async () => (await ler(`${e}/listas/l1/itens/i1`))!.pedida).toBe(7000);
   await tudoEnviado(page);
   await expect(page.getByText(/não foi aceita/)).toBeHidden();
-  expect((await ler(`${e}/listas/l1/itens/i1`))!.pedida).toBe(7000);
   expect((await ler(`${e}/listas/l1/itens/i2`))!.baixada).toBe(4000);
   await morango(page).getByRole('button', { name: /Ver histórico$/ }).click();
   await expect(folha(page).getByRole('listitem')).toHaveCount(1); // o cenário nasce sem o registro da criação
@@ -401,6 +406,7 @@ test('espaço vazio arquivado sai do início e volta por Arquivadas', async ({ p
   await botao(page, 'Voltar').click();
   await expect(titulo(page, 'Loja A')).toBeVisible();
   await expect(titulo(page, 'Loja B')).toHaveCount(0);
+  await respirar(page);
   await elo(page, 'Arquivadas').click();
   await respirar(page);
   await botao(page, 'Desarquivar o espaço Loja B').click();
@@ -409,6 +415,122 @@ test('espaço vazio arquivado sai do início e volta por Arquivadas', async ({ p
   await botao(page, 'Voltar').click();
   await expect(titulo(page, 'Loja B')).toBeVisible();
 });
+
+// ---------- Logo depois de sair da lista (as buscas dela seguem ligadas por 60 s) ----------
+
+test('arquivada por outra pessoa logo depois de sair: some do início e reabre só para leitura', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Bia'));
+  const e = await montar([membro(uid, 'Bia')], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid]), 'listas/l2': lista([uid], { nome: 'Compras' }), ...MORANGO });
+  await elo(page, 'Pedido da semana').click();
+  await expect(morango(page)).toBeVisible();
+  await botao(page, 'Voltar').click();
+  await expect(elo(page, 'Compras')).toBeVisible();
+  await mudar(`${e}/listas/l1`, { arquivada: true });
+  await expect(elo(page, 'Pedido da semana')).toHaveCount(0);
+  await elo(page, 'Arquivadas').click();
+  await elo(page, /^Pedido da semana/).click();
+  await expect(page.getByText('Lista arquivada: só para leitura.')).toBeVisible();
+  await expect(morango(page)).toBeVisible();
+  for (const nome of ['Novo item', /^Baixa de tudo/, /^Aumentar/, 'Desarquivar']) await expect(botao(page, nome)).toHaveCount(0);
+  await mudar(`${e}/listas/l1/itens/i1`, { pedida: 9000 }); // e a lista continua viva
+  await expect(morango(page).getByText('9', { exact: true })).toBeVisible();
+});
+
+/** Anota se algo que casa com o texto aparece na tela, em letras ou no nome de um botão, mesmo por um instante. */
+const vigiar = (page: Page, proibido: string) => page.evaluate((p) => {
+  sessionStorage.removeItem('piscou');
+  const olhar = () => {
+    const nomes = [...document.querySelectorAll('main button')].map((b) => b.getAttribute('aria-label') ?? '');
+    const achado = [document.body.innerText, ...nomes].join('\n').match(new RegExp(p));
+    if (achado) sessionStorage.setItem('piscou', achado[0]);
+  };
+  olhar();
+  new MutationObserver(olhar).observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
+}, proibido);
+const piscou = (page: Page) => page.evaluate(() => sessionStorage.getItem('piscou'));
+
+for (const via of ['direto', 'pelo espaço'] as const) {
+  /** Bia edita a lista, abre, sai pelo Voltar do aparelho, e Ana muda o acesso dela pelas telas de compartilhar. */
+  async function sairEMudar(page: Page, browser: Browser, novo: 'Sem acesso' | 'Leitor' | 'Só dá baixa') {
+    const ana = await abrir(page, pessoa('Ana'));
+    const { page: daBia, uid: bia } = await outra(browser, 'Bia');
+    const direto = via === 'direto';
+    const e = await montar([membro(ana, 'Ana', true), membro(bia, 'Bia')], {
+      'espacos/s1': espaco('Loja A', { papeis: direto ? {} : { [bia]: 'editor' } }), 'espacos/s2': espaco('Fábrica', { ordem: 2 }),
+      'listas/l1': lista(direto ? [bia] : [], direto ? {} : { papeisEspaco: { [bia]: 'editor' }, leitores: [bia] }),
+      'listas/l2': lista([bia], { nome: 'Compras', espacoId: 's2' }), ...MORANGO,
+    });
+    // Ana já deixa a tela pronta, para tudo caber nos 60 segundos.
+    await elo(page, direto ? 'Pedido da semana' : 'Compartilhar o espaço Loja A').click();
+    if (direto) await elo(page, 'Compartilhar').click();
+    await alterar(page, 'Bia').click();
+    await respirar(page);
+    await papel(page, novo).check();
+
+    await elo(daBia, 'Pedido da semana').click();
+    await expect(botao(daBia, 'Novo item')).toBeVisible();
+    await expect(morango(daBia)).toBeVisible();
+    await daBia.goBack();
+    await expect(elo(daBia, 'Compras')).toBeVisible();
+    const saiu = Date.now();
+
+    await botao(page, 'Salvar').click();
+    await tudoEnviado(page);
+    const id = { Leitor: 'leitor', 'Só dá baixa': 'baixa', 'Sem acesso': null }[novo];
+    if (!direto) { // o que a função do servidor faz quando o papel no espaço muda
+      expect((await ler(`${e}/espacos/s1`))!.papeis).toEqual(id ? { [bia]: id } : {});
+      await mudar(`${e}/listas/l1`, { papeisEspaco: id ? { [bia]: id } : {}, leitores: id ? [bia] : [] });
+    }
+    // As listas da Bia vêm numa busca só: se esta mudança, mais nova, chegou, a do acesso também chegou.
+    await mudar(`${e}/listas/l2`, { nome: 'Compras do mês' });
+    await expect(elo(daBia, 'Compras do mês')).toBeVisible();
+    return { daBia, bia, e, saiu };
+  }
+
+  test(`perde o acesso (${via}) logo depois de sair: reabrir não mostra nada da lista, nem de relance`, async ({ page, browser }) => {
+    const { daBia, bia, e, saiu } = await sairEMudar(page, browser, 'Sem acesso');
+    await expect(elo(daBia, 'Pedido da semana')).toHaveCount(0);
+    await vigiar(daBia, 'Morango|Pedido da semana|Novo item');
+    const semNada = async () => {
+      await expect(daBia.getByText(/não tem (mais )?acesso a (esta lista|ela)/)).toBeVisible();
+      await daBia.waitForTimeout(1000); // tempo para algo atrasado chegar
+      expect(await piscou(daBia)).toBeNull();
+    };
+    await daBia.goForward();
+    await semNada();
+    // De novo, agora com a recusa do servidor. O emulador só confere de novo quem já está ouvindo quando a ligação volta.
+    await daBia.goBack();
+    await expect(elo(daBia, 'Compras do mês')).toBeVisible();
+    await semInternet(daBia, true);
+    await semInternet(daBia, false);
+    await daBia.goForward();
+    await semNada();
+    expect(Date.now() - saiu).toBeLessThan(60_000);
+    // Com o acesso de volta, a recusa não fica grudada.
+    await mudar(`${e}/listas/l1`, { papeis: { [bia]: 'leitor' }, leitores: [bia] });
+    await expect(morango(daBia)).toBeVisible({ timeout: 20_000 });
+    await daBia.context().close();
+  });
+
+  for (const [novo, proibido] of [['Leitor', 'Novo item|Aumentar|Diminuir|Baixa de tudo|Excluídos'], ['Só dá baixa', 'Novo item|Aumentar|Diminuir|Excluídos']] as const) {
+    test(`passa a "${novo}" (${via}) logo depois de sair: reabrir mostra só os botões do papel novo`, async ({ page, browser }) => {
+      const { daBia, saiu } = await sairEMudar(page, browser, novo);
+      await vigiar(daBia, proibido);
+      await daBia.goForward();
+      await expect(morango(daBia)).toBeVisible();
+      await expect(botao(daBia, /^Baixa de tudo: Morango/)).toHaveCount(novo === 'Leitor' ? 0 : 1);
+      await daBia.waitForTimeout(1000);
+      expect(await piscou(daBia)).toBeNull();
+      expect(Date.now() - saiu).toBeLessThan(60_000);
+      if (novo === 'Só dá baixa') {
+        await botao(daBia, /^Baixa de tudo: Morango/).click();
+        await tudoEnviado(daBia);
+        await expect(daBia.getByText(/não foi aceita/)).toBeHidden();
+      }
+      await daBia.context().close();
+    });
+  }
+}
 
 // ---------- Toque duplo, medidas e capturas ----------
 
@@ -497,10 +619,12 @@ for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
     await expect(botao(page, 'Duplicar')).toBeVisible();
     await medir();
     await botao(page, 'Voltar').click();
+    await respirar(page);
     await botao(page, 'Arquivar lista').click();
     await expect(botao(page, 'Desarquivar')).toBeVisible();
     await medir();
     await botao(page, 'Voltar').click();
+    await respirar(page);
     await page.getByRole('link', { name: /^Compartilhar o espaço/ }).first().click();
     await alterar(page, COMPRIDO.replaceAll(' ', '')).click();
     await respirar(page);

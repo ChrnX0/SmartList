@@ -15,15 +15,16 @@ import estilos from './Pessoas.module.css';
 export const nomeDe = (m: Membro) => nomeOuEmail(m.nome, m.email);
 export const porNome = (a: Membro, b: Membro) => nomeDe(a).localeCompare(nomeDe(b), 'pt-BR') || a.uid.localeCompare(b.uid);
 
-const OPCOES = [...PAPEIS, { id: null, nome: 'Sem acesso', explica: 'Não vê.' }];
-
-/** Os papéis, um embaixo do outro, cada um explicado em uma linha. */
-export function EscolherPapel({ pergunta, valor, aoEscolher }: { pergunta: string; valor: Papel | null; aoEscolher: (p: Papel | null) => void }) {
+/** Os papéis, um embaixo do outro, cada um explicado em uma linha. `semAcesso`: o que acontece com quem fica sem papel aqui. */
+export function EscolherPapel({ pergunta, semAcesso, valor, aoEscolher }: {
+  pergunta: string; semAcesso: string; valor: Papel | null; aoEscolher: (p: Papel | null) => void;
+}) {
   const nome = useId();
+  const opcoes = [...PAPEIS, { id: null, nome: 'Sem acesso', explica: semAcesso }];
   return (
     <fieldset className={estilos.opcoes}>
       <legend>{pergunta}</legend>
-      {OPCOES.map((o) => (
+      {opcoes.map((o) => (
         <label key={o.nome} className={estilos.marcar}>
           <input type="radio" name={nome} checked={valor === o.id} onChange={() => aoEscolher(o.id)} />
           <span>{o.nome}<small>{o.explica}</small></span>
