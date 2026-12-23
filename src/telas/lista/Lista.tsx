@@ -77,7 +77,7 @@ function porQueFaltam({ semAcesso, faltando, listasRef, situacao: s, esperandoNo
   });
 }
 
-/** O que dá para fazer com a lista inteira. Só entra o que esta pessoa pode. */
+/** O que dá para fazer com a lista inteira. Só entra o que esta pessoa pode. No editor de campos nada vale antes de "Salvar": ali o toque duplo não precisa de proteção. */
 function AcoesDaLista({ lista, eu, aoArquivar }: { lista: Lista; eu: EmpresaAtual['eu']; aoArquivar: (botao: Element) => void }) {
   const espaco = useEspacos().find((e) => e.id === lista.espacoId);
   const muda = eu.organizador && !lista.arquivada;
@@ -90,7 +90,7 @@ function AcoesDaLista({ lista, eu, aoArquivar }: { lista: Lista; eu: EmpresaAtua
   return (
     <Bloco className={simples.criarEspaco}>
       <ul className={linhas.linhas} aria-label="Ações da lista">
-        {elos.map(([parte, nome]) => <li key={parte}><Elo para={`/lista/${lista.id}/${parte}`} onClickCapture={segurarToque} className={classe}><span>{nome}</span></Elo></li>)}
+        {elos.map(([parte, nome]) => <li key={parte}><Elo para={`/lista/${lista.id}/${parte}`} onClickCapture={parte === 'campos' ? undefined : segurarToque} className={classe}><span>{nome}</span></Elo></li>)}
         {arquiva && <li><button type="button" className={classe} onClick={(e) => { segurarToque(e); aoArquivar(e.currentTarget); }}><span>Arquivar lista</span></button></li>}
       </ul>
     </Bloco>
