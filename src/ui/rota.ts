@@ -40,6 +40,15 @@ export function voltar(senao = '/'): void {
   else irPara(senao, true);
 }
 
+/** Pergunta antes de sair, se houver mudança por salvar. Devolve `false` para ficar. */
+export const podeSair = (): boolean => !segurar?.();
+
+/** A pessoa está no meio de algo que se perderia ao trocar de tela: mudança por salvar, janela aberta ou texto sendo digitado. */
+export function noMeioDeAlgo(): boolean {
+  const foco = document.activeElement;
+  return !!segurar || !!document.querySelector('dialog[open]') || ((foco instanceof HTMLInputElement || foco instanceof HTMLTextAreaElement) && foco.value !== '');
+}
+
 /** Enquanto não for solta, `perguntar` decide se o "voltar" do celular sai mesmo da tela. */
 export function segurarSaida(perguntar: () => boolean): () => void {
   segurar = perguntar;

@@ -523,12 +523,40 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 **Interfaces:**
 - Produces: `destinatarios(lista: Lista, membros: Membro[], autor: string): string[]`; `montarAviso(h: Historico, item: Item, lista: Lista, autor: Membro, nomeItem: string): { titulo: string; corpo: string }`; gatilho `aoCriarHistorico`; `ligarAvisos(): Promise<'ligado'|'negado'|'sem-suporte'>`; `definirAviso(listaId: string, valor: boolean): void`
 
-- [ ] **Step 1: testes que falham.** `destinatarios`: exclui o autor; inclui `leitores` sem preferência; respeita `avisos[listaId] === false`; inclui organizador fora de `leitores` só com `true`. Só `criacao` e `baixa` geram aviso; `silencioso` não gera. Texto: título "Pedido · Loja A", corpo "Ana deu baixa de 2 em Morango".
-- [ ] **Step 2:** implementar o envio com `sendEachForMulticast({ fids, data })`, até 500 por chamada, apagando o aparelho em `messaging/installation-id-not-registered`. No cliente, `register(messaging, { vapidKey, serviceWorkerRegistration })` e `onRegistered`, que grava em `aparelhos/{fid}`. **Não usar `getToken`: está obsoleto** ([fonte](https://firebase.google.com/docs/cloud-messaging/web/get-started)). O módulo de mensagens carrega só ao ligar avisos.
-- [ ] **Step 3:** no `sw.ts`, registrar `notificationclick` **antes** de importar o Firebase (senão ele toma o clique) e, em `onBackgroundMessage`, mostrar com `tag: listaId`. Já havendo aviso da mesma lista, trocar por "3 novidades em Pedido · Loja A": um pedido de 30 itens não vira 30 notificações.
-- [ ] **Step 4:** pedir permissão só ao tocar em "Receber avisos", nunca ao abrir o app: se a pessoa nega uma vez, só reverte nas configurações do Android. Ao sair da conta, apagar o `aparelho`.
+- [x] **Step 1: testes que falham.** `destinatarios`: exclui o autor; inclui `leitores` sem preferência; respeita `avisos[listaId] === false`; inclui organizador fora de `leitores` só com `true`. Só `criacao` e `baixa` geram aviso; `silencioso` não gera. Texto: título "Pedido · Loja A", corpo "Ana deu baixa de 2 em Morango".
+- [x] **Step 2:** implementar o envio com `sendEachForMulticast({ fids, data })`, até 500 por chamada, apagando o aparelho em `messaging/installation-id-not-registered`. No cliente, `register(messaging, { vapidKey, serviceWorkerRegistration })` e `onRegistered`, que grava em `aparelhos/{fid}`. **Não usar `getToken`: está obsoleto** ([fonte](https://firebase.google.com/docs/cloud-messaging/web/get-started)). O módulo de mensagens carrega só ao ligar avisos.
+- [x] **Step 3:** no `sw.ts`, registrar `notificationclick` **antes** de importar o Firebase (senão ele toma o clique) e, em `onBackgroundMessage`, mostrar com `tag: listaId`. Já havendo aviso da mesma lista, trocar por "3 novidades em Pedido · Loja A": um pedido de 30 itens não vira 30 notificações.
+- [x] **Step 4:** pedir permissão só ao tocar em "Receber avisos", nunca ao abrir o app: se a pessoa nega uma vez, só reverte nas configurações do Android. Ao sair da conta, apagar o `aparelho`.
 - [ ] **Step 5: conferência no Android, feita pelo dono:** app fechado, outra conta dá baixa, o aviso chega e o toque abre a lista.
-- [ ] **Step 6:** PASS. Commit `feat: avisos`.
+  1. Antes: chave Web Push criada (guia das contas, passo 9), bloco do passo 12 rodado de novo e funções publicadas, com `aoCriarHistorico` na lista.
+  2. No celular, abra uma lista, toque em **Receber avisos** e em **Permitir**. Deve aparecer "Avisos ligados".
+  3. Feche o app. Em outro aparelho, com outra conta que veja a lista, dê baixa num item. O aviso deve chegar em segundos.
+  4. Toque no aviso: a lista certa abre. Dê três baixas seguidas: os avisos viram um só, "3 novidades em…".
+  5. No celular, toque em **Sair**. Repita a baixa no outro aparelho: nada deve chegar.
+  6. Anote também se aparece algum aviso genérico do Chrome, do tipo "este site foi atualizado em segundo plano".
+- [x] **Step 6:** PASS. Commit `feat: avisos`.
+
+**Medido:** JavaScript em 340,2 KB gzip (limite 350; antes 312,9). O módulo de mensagens (uns 8 KB) entra na cópia que o app guarda no aparelho, mas só é executado por quem liga os avisos: fora da cópia, uma versão aberta antes de uma publicação não conseguia mais ligá-los. Sair com internet que não responde leva 2,4 s com os avisos ligados (antes 13,2 s; sem avisos, 0,3 s), com teste de limite em 4,5 s. As telas novas cabem em 360 e 320 px, com letra larga e a 200%.
+
+**Decisões da Tarefa 12:**
+- **Quem recebe** é calculado na hora do envio, com a lista, o espaço e os membros atuais; `leitores` pode estar atrasado. Cada pessoa recebe a sua mensagem, com o uid dela em `para`, por `sendEach` em lotes de 500. **Divergência:** não é `sendEachForMulticast`, que manda o mesmo texto para todos.
+- **Nome que vem de outra lista** só vai para quem a lê pelos papéis de agora, ou por uma ligação já conferida que ainda vale agora (quem a fez ainda lê a outra lista, organiza ou saiu da empresa). `leitores` e `leitoresRef` da outra lista não são usados: podem estar atrasados. Os demais recebem "um item". Ligação suspensa também vira "um item".
+- **Registro com mais de 10 minutos não avisa:** o gatilho normalmente roda em segundos, e uma baixa feita sem internet conta a partir de quando chega ao servidor. O Google guarda o aviso por até 4 horas para um celular desligado: cobre uma parte do turno, e depois disso a lista já mudou.
+- **Com o app na tela, nenhum aviso:** a lista já se atualiza sozinha.
+- **Avisos juntos** trocam o texto em silêncio; só o primeiro toca. O mesmo registro não conta duas vezes.
+- **O aparelho só mostra** o aviso se `para` for a pessoa atual, os avisos estiverem ligados para ela e ela não estiver saindo. Vale também sem internet.
+- **Sair, trocar de conta ou a sessão acabar sozinha** desliga o aparelho e fecha os avisos da barra. Quem voltar toca em "Receber avisos" de novo. O prazo para falar com o servidor é de 2 segundos, mais 1 se os avisos estavam sendo ligados naquele instante; sem internet, só a parte local acontece, e o cadastro velho é apagado no primeiro envio que o Google recusar.
+- **O cadastro do aparelho é gravado e apagado pela API REST** do Firestore, com corte, e não pelo SDK: um pedido do SDK sem resposta impedia o banco de ser encerrado e custava mais 10 segundos na saída. Nada fica na fila para a próxima pessoa.
+- **Ligar e desligar uma lista** vale para a pessoa, em todos os aparelhos; ligar o aparelho vale para todas as empresas dela.
+- **Toque no aviso com algo por salvar:** a tela não muda; o pé mostra "Abrir". O mesmo quando a empresa do aviso só chega depois. Se a pessoa não participa mais da empresa, o app diz isso e esquece o toque; enquanto o servidor não confirma as empresas dela, espera, e ir para outra tela também esquece. `definirAviso` recebe `{ id, nome }`, e não só o id, para o aviso de recusa dizer o nome da lista.
+
+**Opção para baixar o peso, não feita:** trocar o Firebase do service worker por código próprio levaria o total a 324,6 KB (medido na revisão, contra 339,9). Dependeria do formato interno das mensagens do Google, que pode mudar sem aviso.
+
+**Limites conhecidos:**
+- O envio de verdade pelo Google e o aviso no Android **não foram testados**: nos testes, os endereços do Google, a inscrição do navegador, a pergunta da permissão e a abertura da janela pelo toque são imitados.
+- O Chrome pode mostrar um aviso genérico, sem dados, quando o aparelho recusa uma mensagem de outra conta.
+- Se o Google descartar o cadastro de um aparelho, ele só é refeito em até 7 dias, ou ao tocar de novo em "Receber avisos".
+- Não há botão para desligar o aparelho inteiro sem sair da conta: isso se faz nas configurações do Android.
 
 ### Task 13: Ensaio geral e domínio
 
@@ -565,7 +593,7 @@ Nenhuma impede as telas. As marcadas com **antes do uso real** entram na Tarefa 
 
 - **Antes do uso real:** rotina "refazer tudo" (espaços, listas, convites aceitos, membros sem dono). O Google repete um aviso perdido só por 24 horas; depois disso nada conserta o acesso.
 - **Antes do uso real:** no projeto de verdade, conferir os limites das regras (20 consultas e 1.000 expressões por lote) e o tempo de criação dos índices.
-- `servidor/src/acessos.ts`: a posse de uma referência só passa a quem assinou se `assinante === lista.criadoPor`; ao remover um membro, apagar os aparelhos primeiro.
+- `servidor/src/acessos.ts`: a posse de uma referência só passa a quem assinou se `assinante === lista.criadoPor`. ~~Ao remover um membro, apagar os aparelhos primeiro~~: feito na Tarefa 12.
 - `firestore.rules`: limite de 100 campos por lista.
 - `servidor/src/conclusao.ts`: data de conclusão depois de restaurar com relógio atrasado, e depois de desfazer e baixar em seguida.
 - Registro de erros do servidor: incluir `empresaId` e `listaId`, nunca nomes ou e-mails.

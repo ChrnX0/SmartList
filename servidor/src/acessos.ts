@@ -298,7 +298,7 @@ async function refazer(db: Firestore, empresaId: string, listaId: string, versao
 }
 
 /** Diz se cada pessoa lê cada lista por papel ou por ser organizadora. Nulo: não é mais membro. */
-async function quemLe(db: Firestore, empresaId: string, uids: string[], listas: string[]): Promise<(uid: string, lista: string) => boolean | null> {
+export async function quemLe(db: Firestore, empresaId: string, uids: string[], listas: string[]): Promise<(uid: string, lista: string) => boolean | null> {
   const ler = async (caminhos: string[]) => new Map(caminhos.length === 0 ? []
     : (await db.getAll(...[...new Set(caminhos)].map((c) => db.doc(`empresas/${empresaId}/${c}`)))).map((d) => [d.id, d.data()]));
   const [membros, dadosListas] = await Promise.all([ler(uids.map((u) => `membros/${u}`)), ler(listas.map((l) => `listas/${l}`))]);
@@ -530,6 +530,9 @@ export async function limparMembro(db: Firestore, empresaId: string, uid: string
   if (!idValido(uid)) return;
   const membro = db.doc(`empresas/${empresaId}/membros/${uid}`);
   if ((await membro.get()).exists) return;
+  // Os aparelhos ficam abaixo do cadastro e não somem com ele. Saem primeiro: se o resto falhar, os avisos já pararam.
+  const aparelhos = await membro.collection('aparelhos').select().get();
+  await Promise.all(aparelhos.docs.map((a) => a.ref.delete()));
   const { espacos, listas } = await ondeAparece(db, empresaId, uid);
   // Os cálculos já deixam de fora quem não é membro; basta refazê-los.
   await todos(espacos.map((e) => () => conferirEspaco(db, empresaId, e)));
@@ -537,9 +540,6 @@ export async function limparMembro(db: Firestore, empresaId: string, uid: string
   await todos(espacos.map((e) => () => recalcularEspaco(db, empresaId, e)));
   // Referência dela que esperava um convite não tem mais o que esperar.
   await conferirAssinadasPor(db, empresaId, uid);
-  // Os aparelhos ficam abaixo do cadastro e não somem com ele; sem isto continuariam recebendo avisos.
-  const aparelhos = await membro.collection('aparelhos').select().get();
-  await Promise.all(aparelhos.docs.map((a) => a.ref.delete()));
 }
 
 const MUDAM_ACESSO = ['espacoId', 'papeis', 'campos', 'referencias', 'estruturaPor', 'duplicadaDe'];

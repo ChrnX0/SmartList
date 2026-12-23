@@ -12,7 +12,14 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       output: {
         // O Firebase fica num arquivo próprio: ele muda pouco, então uma versão nova do app não o baixa de novo.
-        codeSplitting: { groups: [{ name: 'firebase', test: /node_modules[\\/]@?firebase[\\/]/ }] },
+        // O de avisos fica à parte: todos o guardam (uns 8 KB), mas só o executa quem liga os avisos.
+        codeSplitting: {
+          groups: [
+            // Primeiro o que todos usam: um grupo leva junto tudo de que depende, e o de avisos levaria o Firebase inteiro.
+            { name: 'firebase', test: /node_modules[\\/](@firebase[\\/](?!messaging|installations)|firebase[\\/](?!messaging))/, priority: 2 },
+            { name: 'mensagens', test: /node_modules[\\/]@firebase[\\/](messaging|installations)[\\/]/, priority: 1 },
+          ],
+        },
       },
     },
   },
@@ -23,6 +30,7 @@ export default defineConfig(({ mode }) => ({
       srcDir: 'src',
       filename: 'sw.ts',
       // O formato padrão (es) usa uma opção que o Vite 8 marcou como obsoleta.
+      // O arquivo de avisos também entra na cópia do aparelho: depois de uma publicação, a rede já não tem o da versão aberta.
       injectManifest: { rollupFormat: 'iife' },
       // Quem usa decide quando atualizar: trocar a versão sozinho poderia recarregar a tela no meio do trabalho.
       registerType: 'prompt',

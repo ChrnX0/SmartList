@@ -272,7 +272,7 @@ test.describe('com o dedo', () => {
 test('lista sem agrupamento não mostra cabeçalho vazio', async ({ page }) => {
   await comLista(page, { i1: itemDe('B', { produto: 'Morango' }, 2), i2: itemDe('B', { produto: 'Uva' }) }, { mais: { agrupamento: [] } });
   await expect(linha(page, 'Morango')).toBeVisible();
-  await expect(page.locator('main').getByRole('heading')).toHaveText(['Pedido da semana', 'Excluídos']);
+  await expect(page.locator('main').getByRole('heading')).toHaveText(['Pedido da semana', 'Excluídos', 'Avisos']);
 });
 
 test('lista sem itens explica como incluir; o primeiro item criado sem internet fica depois de recarregar e é aceito', async ({ page }) => {

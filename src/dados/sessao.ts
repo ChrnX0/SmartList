@@ -1,6 +1,7 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { terminate, waitForPendingWrites } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
+import { desligarAparelho } from './aparelho';
 import { esquecerCancelamentos, haCancelamentosPorVer } from './cancelamentos';
 import { desligarEspera } from './espera';
 import { auth, db } from './firebase';
@@ -32,7 +33,12 @@ export function useSessao(): Sessao {
         const esta = ++mudancas;
         desligarEspera(); // as buscas da lista que ficou para trás são da conta anterior
         // Durante a saída não mostra a tela de entrar, para ninguém entrar no meio da limpeza.
-        if (!usuario) return semUsuario(saindo ? 'saindo' : 'fora');
+        if (!usuario) {
+          semUsuario(saindo ? 'saindo' : 'fora');
+          // A sessão acabou sem o botão Sair: sem ninguém dentro, os avisos daquela conta não devem mais aparecer.
+          if (!saindo) await desligarAparelho();
+          return;
+        }
         semUsuario('carregando');
         const resultado = await prepararPara(usuario.uid, () => semUsuario('limpando'));
         if (esta !== mudancas) return; // a conta mudou de novo enquanto preparava
@@ -67,7 +73,10 @@ function terminarSaida(aoComecar: () => void): Promise<'pronto' | 'sobras' | 'fa
     const limpo = await umaPorVez(async () => {
       const uid = (await lerControle())?.saindo;
       if (uid === null) return true; // outra aba terminou enquanto esta esperava a vez
-      if (uid === undefined || !(await comPrazo(signOut(auth)))) return false;
+      if (uid === undefined) return false;
+      await comPrazo(auth.authStateReady()); // só a própria pessoa consegue apagar o cadastro do aparelho
+      await desligarAparelho();
+      if (!(await comPrazo(signOut(auth)))) return false;
       esquecerPessoa(uid);
       esquecerCancelamentos(uid);
       return concluirSaida();
@@ -94,6 +103,7 @@ async function prepararPara(uid: string, aoLimpar: () => void): Promise<'pronto'
       encerrado = !!antes?.dono;
       return 'pronto';
     }
+    await desligarAparelho(); // se estava ligado, era para outra pessoa
     if (agora.dono === null) return (await gravarControle({ dono: uid })) ? 'pronto' : 'falhou';
     // A sessão anterior acabou sem o botão Sair e a cópia ficou. Os registros do que aquela pessoa não enviou
     // continuam em pendentes.ts: a fila some junto com a cópia, e ela precisa ser avisada quando voltar.
@@ -142,7 +152,9 @@ export async function sairMesmoAssim(): Promise<void> {
   const uid = auth.currentUser?.uid ?? '';
   saindo = true;
   // Se não der para marcar, segue: o dono continua registrado e a cópia some quando outra pessoa entrar.
+  // A marca também faz o service worker parar de mostrar avisos desta pessoa na mesma hora.
   await gravarControle({ saindo: uid });
+  await desligarAparelho(); // antes do signOut: depois dele não dá mais para apagar o cadastro
   try {
     await signOut(auth);
   } catch (erro) {

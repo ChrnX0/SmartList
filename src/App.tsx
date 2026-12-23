@@ -1,11 +1,13 @@
 import type { User } from 'firebase/auth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { vigiarAvisos } from './dados/avisos';
 import { vigiarCancelamentos } from './dados/cancelamentos';
 import { abrirEmpresa, mostrarConvites, useSituacao, vigiarEmpresa, type EmpresaAtual, type Situacao } from './dados/empresa';
 import { configFaltando } from './dados/firebase';
 import { vigiarListas } from './dados/listas';
 import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
 import { useSessao, type Sessao } from './dados/sessao';
+import { esquecerToque, toqueDoEndereco, useToque, type Toque } from './dados/toque';
 import { nomeOuEmail } from './dominio/convite';
 import { EditorLista } from './telas/editor-lista/EditorLista';
 import { NovaLista } from './telas/editor-lista/NovaLista';
@@ -28,7 +30,7 @@ import { Bloco } from './ui/Bloco';
 import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
 import { Escolha } from './ui/Campo';
-import { irPara, useRota } from './ui/rota';
+import { irPara, noMeioDeAlgo, podeSair, useRota } from './ui/rota';
 import { useConectado } from './ui/useConectado';
 import { useFocoDeVolta } from './ui/useFocoDeVolta';
 import estilos from './App.module.css';
@@ -111,11 +113,55 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   useEffect(() => vigiarEmpresa(usuario), [usuario]);
   useEffect(() => vigiarListas(), [usuario]);
   useEffect(() => vigiarCancelamentos(), [usuario.uid]);
+  useEffect(() => vigiarAvisos(), [usuario.uid]);
+
+  // Toque num aviso do celular. A lista pode ser de outra empresa: aí ela abre primeiro, e a lista logo depois.
+  const toque = useToque();
+  const destino = useRef<Toque | null>(null);
+  const [adiado, setAdiado] = useState<Toque | null>(null); // chegou no meio de algo que a pessoa perderia
+  const participa = (t: Toque) => empresas.some((e) => e.id === t.empresaId);
+  const irPeloToque = (t: Toque) => {
+    setAdiado(null);
+    if (!participa(t)) return setAviso({ texto: 'Você não faz mais parte da empresa desse aviso.' });
+    if (t.empresaId === situacao.aberta) return irPara(`/lista/${t.listaId}`);
+    destino.current = t;
+    abrirEmpresa(t.empresaId);
+  };
+  useEffect(() => {
+    if (!toque) return;
+    if (!participa(toque)) {
+      // O app ainda está abrindo: já pede a empresa certa, para não mostrar outra antes. Com uma na tela, só espera:
+      // trocar sozinho depois poderia pegar a pessoa no meio de algo.
+      if (!situacao.completas) return abrirEmpresa(situacao.aberta === null ? toque.empresaId : null);
+      esquecerToque();
+      abrirEmpresa(null);
+      irPeloToque(toque);
+      // O endereço veio do aviso, e na empresa aberta esta lista não existe.
+      if (rota === `/lista/${toque.listaId}`) irPara('/', true);
+      return;
+    }
+    esquecerToque();
+    if (toque.empresaId === situacao.aberta && rota === `/lista/${toque.listaId}`) return; // já está nela
+    if (noMeioDeAlgo()) setAdiado(toque);
+    else irPeloToque(toque);
+  }, [toque, empresas, situacao.completas, situacao.aberta]);
+  // Foi para outro lugar por conta própria: o toque ficou para trás.
+  const rotaAntes = useRef(rota);
+  useEffect(() => {
+    if (rotaAntes.current === rota) return;
+    rotaAntes.current = rota;
+    setAdiado(null);
+    esquecerToque();
+  }, [rota]);
 
   // A lista do endereço é da empresa que estava aberta: trocar de empresa, ou sair dela, leva ao início.
   const abertaAntes = useRef(situacao.aberta);
   useEffect(() => {
-    if (abertaAntes.current && abertaAntes.current !== situacao.aberta) irPara('/', true);
+    const alvo = destino.current;
+    if (alvo && alvo.empresaId === situacao.aberta) {
+      destino.current = null;
+      irPara(`/lista/${alvo.listaId}`, true);
+    } else if (abertaAntes.current && abertaAntes.current !== situacao.aberta) irPara('/', true);
     abertaAntes.current = situacao.aberta;
   }, [situacao.aberta]);
 
@@ -183,6 +229,8 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
           </Bloco>
         </>
       )}
+      <Aviso texto={adiado && 'Você tocou em um aviso. Termine aqui e depois toque em Abrir para ver a lista dele.'}
+        acao={{ rotulo: 'Abrir', aoTocar: () => { if (adiado && podeSair()) irPeloToque(adiado); } }} />
       <Aviso texto={aviso?.texto ?? null} acao={{ rotulo: 'Fechar', aoTocar: () => { setAviso(null); document.getElementById('titulo')?.focus(); } }} />
     </>
   );
@@ -231,6 +279,8 @@ function Casca({ pendentes, children }: { pendentes: number; children: ReactNode
   );
 }
 
+toqueDoEndereco();
+
 function AppConfigurado() {
   // A sessão fica aqui em cima porque a contagem é por pessoa: ela precisa ser refeita quando alguém entra.
   const sessao = useSessao();
@@ -240,6 +290,7 @@ function AppConfigurado() {
     // A próxima pessoa começa no início, não na lista que a anterior tinha aberta.
     if (estavaDentro.current && sessao.estado !== 'dentro') irPara('/', true);
     estavaDentro.current = sessao.estado === 'dentro';
+    if (sessao.estado === 'fora') esquecerToque(); // o aviso era de quem saiu
   }, [sessao.estado]);
   return (
     <Casca pendentes={pendentes}>

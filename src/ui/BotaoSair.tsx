@@ -59,7 +59,7 @@ export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
   return (
     <>
       {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
-      <Botao aria-disabled={saindo} onClick={() => tentar(() => sair(avisos.length > 0))}>Sair</Botao>
+      <Botao aria-disabled={saindo} onClick={() => tentar(() => sair(avisos.length > 0))}>{saindo ? 'Saindo…' : 'Sair'}</Botao>
       {erro && <p role="alert">Não foi possível sair. Tente de novo.</p>}
       <dialog ref={dialogo} className={estilos.dialogo} aria-labelledby="sair-aviso" onClose={() => setAberto(false)}>
         {aberto && (
