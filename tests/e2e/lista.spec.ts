@@ -7,6 +7,12 @@ const linha = (page: Page, nome: string) => page.getByRole('listitem', { name: n
 const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}: falta`) });
 const concluir = (page: Page, nome: string) => botao(page, new RegExp(`^Baixa de tudo: ${nome}`));
 const grupo = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}`) });
+/** Depois de uma baixa. A seção aparece quando a linha concluída sai, e por 0,3 s a tela ignora toques no que acabou de mudar de lugar. */
+async function abrirConcluidos(page: Page) {
+  await expect(grupo(page, 'Concluídos')).toBeVisible();
+  await page.waitForTimeout(400);
+  await grupo(page, 'Concluídos').click();
+}
 const aviso = (page: Page) => page.locator('#avisos');
 const folha = (page: Page) => page.getByRole('dialog');
 const historicoDe = (e: string, item = 'i1') => semRegras(async (b) =>
@@ -42,7 +48,7 @@ test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu
   await concluir(page, 'Morango').click();
   await expect(aviso(page)).toContainText('Morango concluído');
   await expect(botao(page, /^Morango: falta/)).toBeHidden();
-  await grupo(page, 'Concluídos').click();
+  await abrirConcluidos(page);
   await expect(linha(page, 'Morango')).toBeVisible();
 
   await botao(page, 'Desfazer').click();
@@ -51,7 +57,7 @@ test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 2000 });
 
   await concluir(page, 'Morango').click();
-  await grupo(page, 'Concluídos').click(); // recolhido de novo: a seção saiu da tela quando ficou vazia
+  await abrirConcluidos(page); // recolhido de novo: a seção saiu da tela quando ficou vazia
   await botao(page, 'Restaurar Morango').click();
   await expect(botao(page, /^Morango: faltam 6,/)).toBeVisible();
   await tudoEnviado(page);

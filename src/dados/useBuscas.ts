@@ -4,6 +4,7 @@ import { onSnapshot, type Query, type QuerySnapshot } from 'firebase/firestore';
 import { useEffect, useRef, useState } from 'react';
 import { igual } from '../dominio/estrutura';
 import { acompanhar } from './escuta';
+import { desligarEspera, emEspera, porEmEspera } from './espera';
 import { ler } from './itens';
 
 /**
@@ -37,8 +38,11 @@ function reaproveitar<T extends { id: string }>(antes: T[], s: QuerySnapshot): T
 
 const NADA: ReadonlyMap<string, Resposta<never>> = new Map();
 
-/** `dono`: de quem e de onde são os dados. Quando muda, o que havia some da tela na hora. Vazio: não busca nada. */
-export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[]): ReadonlyMap<string, Resposta<T>> {
+/**
+ * `dono`: de quem e de onde são os dados. Quando muda, o que havia some da tela na hora. Vazio: não busca nada.
+ * `vale`: se vier, as buscas ficam em espera ao sair da tela, enquanto ela disser que o dono ainda é o mesmo.
+ */
+export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[], vale?: () => boolean): ReadonlyMap<string, Resposta<T>> {
   const [estado, setEstado] = useState<{ dono: string; respostas: ReadonlyMap<string, Resposta<T>> }>({ dono, respostas: NADA });
   // Troca durante o desenho, e não depois: os dados do dono anterior não chegam a aparecer.
   if (estado.dono !== dono) setEstado({ dono, respostas: NADA });
@@ -47,7 +51,14 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
   const marcada = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    if (!dono) return;
+    if (!dono) {
+      if (vale) desligarEspera();
+      return;
+    }
+    // Sair da tela troca esta caixa: a busca que ficou em espera não escreve mais nada nela.
+    const caixa = chegou.current;
+    const naTela = () => chegou.current === caixa;
+    const minhas = ligadas.current;
     // O banco avisa cada busca em separado, uma logo depois da outra; esperar um instante junta os avisos.
     const publicar = () => {
       marcada.current ??= setTimeout(() => {
@@ -56,6 +67,7 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
       });
     };
     const guardar = (nome: string, r: Resposta<T>) => {
+      if (!naTela()) return;
       const antes = chegou.current.get(nome);
       if (antes?.docs === r.docs && antes.situacao === r.situacao) return;
       chegou.current.set(nome, r);
@@ -75,6 +87,13 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
           negada = !s;
           if (!s) recusadas.add(chave);
           else if (!s.metadata.fromCache) recusadas.delete(chave);
+          if (!naTela()) {
+            if (s) return;
+            // Desligar cala as outras antes da recusa delas: as da mesma lista ficam marcadas aqui. As puxadas têm acesso próprio.
+            if (!nome.startsWith('ref:')) for (const n of minhas.keys()) if (!n.startsWith('ref:')) recusadas.add(`${dono}/${n}`);
+            desligarEspera();
+            return;
+          }
           docs = s ? docsDe(s) : [];
         },
         () => guardar(nome, {
@@ -94,15 +113,20 @@ export function useBuscas<T extends { id: string }>(dono: string, buscas: Busca[
       if (!ainda && chegou.current.delete(nome)) publicar();
     }
     for (const b of buscas) if (!ligadas.current.has(b.nome)) ligadas.current.set(b.nome, { versao: b.versao, parar: ligar(b) });
+    // Só agora, com as novas ligadas: é por elas aproveitarem as antigas que a lista reabre depressa.
+    if (vale && emEspera(dono)) desligarEspera();
     // `buscas` é montada a cada desenho; quem diz se mudou é o texto abaixo.
   }, [dono, buscas.map((b) => `${b.nome}@${b.versao}`).join(' ')]);
 
   useEffect(() => () => {
     clearTimeout(marcada.current);
     marcada.current = undefined;
-    ligadas.current.forEach((l) => l.parar());
-    ligadas.current.clear();
     chegou.current = new Map();
+    const paradas = [...ligadas.current.values()].map((l) => l.parar);
+    const recusada = [...ligadas.current.keys()].some((nome) => recusadas.has(`${dono}/${nome}`));
+    ligadas.current = new Map(); // outro mapa, e não o mesmo vazio: as que esperam ainda consultam o antigo
+    if (vale && paradas.length > 0 && !recusada) porEmEspera(dono, vale, paradas);
+    else paradas.forEach((parar) => parar());
   }, [dono]);
 
   return estado.dono === dono ? estado.respostas : NADA;

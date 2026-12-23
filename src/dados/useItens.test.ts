@@ -7,11 +7,15 @@ import type { Campo, Item, Lista } from '../dominio/tipos';
 type Escuta = { alvo: string; filtros: string[]; opcoes: Record<string, unknown>; dados: (s: unknown) => void; falhou: (e: unknown) => void };
 const falso = vi.hoisted(() => ({
   escutas: [] as unknown[], atual: null as unknown, listas: [] as unknown[], ref: { listas: new Map(), negadas: new Set() } as unknown,
-  operacoes: [] as unknown[], avisar: new Set<() => void>(),
+  operacoes: [] as unknown[], avisar: new Set<() => void>(), avisarEmpresa: new Set<() => void>(), diario: [] as string[],
 }));
 const escutas = falso.escutas as Escuta[];
 vi.mock('./firebase', () => ({ db: {} }));
-vi.mock('./empresa', () => ({ useEmpresa: () => falso.atual }));
+vi.mock('./empresa', () => ({
+  useEmpresa: () => falso.atual,
+  empresaAberta: () => falso.atual,
+  observarEmpresa: (f: () => void) => { falso.avisarEmpresa.add(f); return () => falso.avisarEmpresa.delete(f); },
+}));
 vi.mock('./listas', () => ({ useListas: () => falso.listas, useListasRef: () => falso.ref }));
 vi.mock('./itens', () => ({ ler: (d: { id: string; data: () => object }) => ({ ...d.data(), id: d.id }) }));
 vi.mock('./pendentes', () => ({
@@ -26,13 +30,19 @@ vi.mock('firebase/firestore', async (original) => ({
   orderBy: (...o: string[]) => o.join(' '),
   limit: (n: number) => `até ${n}`,
   onSnapshot: (alvo: { path: string; filtros: string[] }, opcoes: Record<string, unknown>, dados: Escuta['dados'], falhou: Escuta['falhou']) => {
-    const parar = () => { if (escutas.includes(escuta)) escutas.splice(escutas.indexOf(escuta), 1); };
+    const parar = () => {
+      if (!escutas.includes(escuta)) return;
+      escutas.splice(escutas.indexOf(escuta), 1);
+      falso.diario.push(`desliga ${escuta.alvo}`);
+    };
     const escuta: Escuta = { alvo: alvo.path, filtros: alvo.filtros, opcoes, dados, falhou: (e) => { parar(); falhou(e); } };
     escutas.push(escuta);
+    falso.diario.push(`liga ${escuta.alvo}`);
     return parar;
   },
 }));
 const { useHistorico, useItens } = await import('./useItens');
+const { desligarEspera } = await import('./espera');
 const { renderHook, act, cleanup } = await import('@testing-library/react');
 
 const L = 'empresas/e1/listas';
@@ -58,8 +68,18 @@ beforeEach(() => {
   falso.listas = [lista()];
   falso.ref = { listas: new Map(), negadas: new Set() };
   falso.operacoes = [];
+  falso.diario = [];
 });
-afterEach(() => { cleanup(); expect(escutas).toEqual([]); vi.useRealTimers(); vi.restoreAllMocks(); });
+// A última lista ainda fica ligada por um minuto; depois disso não sobra escuta, relógio nem observador.
+afterEach(() => {
+  cleanup();
+  passar(60_000);
+  expect(escutas).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
+  expect(falso.avisarEmpresa.size).toBe(0);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 test('busca os abertos e os 50 últimos concluídos; os excluídos, só quando a seção abre', () => {
   const { result, rerender } = renderHook((p: { verExcluidos: boolean }) => useItens(ref(), p), { initialProps: { verExcluidos: false } });
@@ -285,6 +305,185 @@ test('recusa só dos itens da outra lista: os nomes somem, e os itens desta fica
   act(() => { l2().falhou(recusa); vi.advanceTimersByTime(1); });
   expect(result.current).toMatchObject({ situacao: 'pronta', semAcesso: new Set(['l2']), abertos: [{ id: 'a' }] });
   expect(result.current.refs.get('l2')!.size).toBe(0);
+});
+
+// ---------- A última lista continua ligada por um minuto ----------
+
+const onde = () => escutas.map((e) => e.alvo.split('/')[3]);
+/** Abre a lista, recebe um item e sai. */
+const abrirESair = (listaId = 'l1') => {
+  const tela = renderHook(() => useItens(ref(listaId)));
+  responder(busca(ABERTOS, listaId), [item({ id: 'a' })]);
+  responder(busca(CONCLUIDOS, listaId), []);
+  tela.unmount();
+};
+const mudarEmpresa = (atual: () => void) => act(() => { atual(); falso.avisarEmpresa.forEach((f) => f()); });
+
+test('ao sair, as buscas ficam ligadas por 60 segundos, e nem um a mais', () => {
+  abrirESair();
+  passar(59_000);
+  expect(onde()).toEqual(['l1', 'l1']);
+  passar(1000);
+  expect(escutas).toEqual([]);
+});
+
+test('reabrir a mesma lista liga as novas antes de desligar as que esperavam, e não sobra repetida', () => {
+  abrirESair();
+  falso.diario = [];
+  const { result } = renderHook(() => useItens(ref()));
+  expect(falso.diario.map((d) => d.split(' ')[0])).toEqual(['liga', 'liga', 'desliga', 'desliga']);
+  expect(escutas).toHaveLength(2);
+  passar(60_000); // o relógio da espera anterior não derruba as novas
+  expect(escutas).toHaveLength(2);
+  responder(busca(ABERTOS), [item({ id: 'b' })]);
+  expect(ids(result.current.abertos)).toEqual(['b']);
+});
+
+test('só a última lista espera: a que sai toma o lugar da anterior', () => {
+  abrirESair('l1');
+  const segunda = renderHook(() => useItens(ref('l2')));
+  expect(onde()).toEqual(['l1', 'l1', 'l2', 'l2']);
+  segunda.unmount();
+  expect(onde()).toEqual(['l2', 'l2']);
+});
+
+test('trocar depressa entre listas não repete nem perde escuta', () => {
+  const { result, rerender } = renderHook((id: string) => useItens(ref(id)), { initialProps: 'l1' });
+  for (const id of ['l2', 'l1', 'l2', 'l3', 'l1']) rerender(id);
+  expect(onde().sort()).toEqual(['l1', 'l1', 'l3', 'l3']);
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  expect(ids(result.current.abertos)).toEqual(['a']);
+});
+
+test('reabrir com outra versão: menos concluídos, e a lista que era só do aparelho', () => {
+  falso.operacoes = [{ caminho: `${L}/l1`, descricao: 'Criação da lista Pedido' }];
+  const primeira = renderHook(() => useItens(ref()));
+  act(() => primeira.result.current.buscarMais());
+  primeira.unmount();
+  expect(escutas.map((e) => e.opcoes.source)).toEqual(['cache', 'cache']);
+  falso.operacoes = [];
+  const segunda = renderHook(() => useItens(ref()));
+  expect(escutas.map((e) => e.opcoes.source)).toEqual([undefined, undefined]);
+  expect(busca(CONCLUIDOS).filtros).toContain('até 51');
+  act(() => segunda.result.current.buscarMais());
+  expect(escutas).toHaveLength(2);
+  expect(busca(CONCLUIDOS).filtros).toContain('até 101');
+});
+
+test.each([
+  ['a conta saiu', () => { falso.atual = null; }],
+  ['entrou outra conta', () => entrar('bia')],
+  ['mudou o papel de organizador', () => entrar('ana', true)],
+  ['mudou a empresa', () => { falso.atual = { empresa: { id: 'e2' }, eu: membro({ id: 'ana', uid: 'ana' }) }; }],
+])('%s: as buscas em espera desligam na hora, sem tela montada', (_, mudar) => {
+  abrirESair();
+  mudarEmpresa(() => {}); // novidade que não muda o dono
+  expect(escutas).toHaveLength(2);
+  mudarEmpresa(mudar);
+  expect(escutas).toEqual([]);
+});
+
+test.each([
+  ['a conta', () => entrar('bia')],
+  ['o papel', () => entrar('ana', true)],
+])('mudou %s com a lista aberta: as buscas de antes não vão para a espera', (_, mudar) => {
+  const { rerender } = renderHook(() => useItens(ref()));
+  const antigas = [...escutas];
+  mudar();
+  rerender();
+  expect(escutas).toHaveLength(2);
+  expect(escutas.some((e) => antigas.includes(e))).toBe(false);
+});
+
+test('a conta muda no mesmo instante em que a tela sai: nada fica em espera', () => {
+  const { unmount } = renderHook(() => useItens(ref()));
+  falso.atual = null;
+  unmount();
+  expect(escutas).toEqual([]);
+});
+
+test('recusa durante a espera: desliga todas, não insiste, e reabrir não mostra a cópia do aparelho', () => {
+  abrirESair('l6');
+  act(() => { busca(CONCLUIDOS, 'l6').falhou(recusa); });
+  expect(escutas).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
+  passar(6 * 60_000);
+  act(() => { window.dispatchEvent(new Event('online')); });
+  expect(escutas).toEqual([]);
+  const { result } = renderHook(() => useItens(ref('l6')));
+  responder(busca(CONCLUIDOS, 'l6'), [feito('c')], true);
+  // Só os concluídos chegaram a ser recusados; os abertos são da mesma lista e também não podem aparecer.
+  responder(busca(ABERTOS, 'l6'), [item({ id: 'a' })], true);
+  expect(result.current).toMatchObject({ abertos: [], concluidos: [], situacao: 'carregando' });
+});
+
+test('recusa durante a espera não esconde a lista puxada, que tem acesso próprio', () => {
+  puxando();
+  const tela = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  responder(l2(), [item({ id: 'p1' })]);
+  tela.unmount();
+  act(() => { busca(ABERTOS).falhou(recusa); });
+  const { result } = renderHook(() => useItens(ref()));
+  responder(l2(), [item({ id: 'p1' })], true);
+  expect(result.current.refs.get('l2')!.size).toBe(1);
+  // O servidor volta a aceitar: a marca sai, para não valer nos outros testes.
+  responder(busca(ABERTOS), []);
+  responder(busca(CONCLUIDOS), []);
+  expect(result.current.situacao).toBe('pronta');
+});
+
+test('recusa da lista puxada durante a espera não esconde a lista que a pessoa ainda pode ver', () => {
+  puxando();
+  const tela = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })]);
+  responder(l2(), [item({ id: 'p1' })]);
+  tela.unmount();
+  act(() => { l2().falhou(recusa); });
+  const { result } = renderHook(() => useItens(ref()));
+  responder(busca(ABERTOS), [item({ id: 'a' })], true);
+  expect(ids(result.current.abertos)).toEqual(['a']);
+  responder(l2(), []); // o servidor volta a aceitar: a marca sai, para não valer nos outros testes
+});
+
+test('lista recusada antes de sair não fica em espera', () => {
+  const { unmount } = renderHook(() => useItens(ref('l7')));
+  act(() => { busca(ABERTOS, 'l7').falhou(recusa); });
+  unmount();
+  expect(escutas).toEqual([]);
+});
+
+test('em espera, o que chega não marca desenho nenhum, e ao reabrir não aparece antes da resposta', () => {
+  abrirESair();
+  const relogios = vi.getTimerCount();
+  act(() => { busca(ABERTOS).dados(resposta([item({ id: 'x' })])); });
+  expect(vi.getTimerCount()).toBe(relogios);
+  const { result } = renderHook(() => useItens(ref()));
+  passar();
+  expect(result.current).toMatchObject({ abertos: [], situacao: 'carregando' });
+});
+
+test('trocar de lista: a resposta atrasada da anterior não entra na nova', () => {
+  const { result, rerender } = renderHook((id: string) => useItens(ref(id)), { initialProps: 'l1' });
+  rerender('l2');
+  responder(busca(ABERTOS, 'l1'), [item({ id: 'da-l1' })]);
+  expect(result.current).toMatchObject({ abertos: [], situacao: 'carregando' });
+});
+
+test('desligar a espera serve a qualquer momento, também sem nada esperando', () => {
+  desligarEspera();
+  abrirESair();
+  desligarEspera();
+  expect(escutas).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('o histórico não espera nem toma o lugar da lista', () => {
+  abrirESair();
+  const { unmount } = renderHook(() => useHistorico(ref(), 'i1'));
+  expect(escutas).toHaveLength(3);
+  unmount();
+  expect(escutas.map((e) => e.alvo)).toEqual([`${L}/l1/itens`, `${L}/l1/itens`]);
 });
 
 // ---------- Histórico ----------

@@ -46,6 +46,7 @@ export function acompanhar<S extends { metadata: SnapshotMetadata }>(
   /** Espera o dobro a cada vez, até 5 minutos: a recusa pode ser definitiva. */
   function marcar() {
     clearTimeout(marcada);
+    if (!vivas.has(fonte)) return; // `guardar` pode ter desligado esta busca ao receber a recusa
     marcada = setTimeout(() => {
       // Sem internet ou com o app guardado não há o que perguntar; `aoVoltar` pergunta depois.
       if (navigator.onLine && document.visibilityState === 'visible') deNovo();
