@@ -241,6 +241,19 @@ test('duplicar leva todos os itens, também os concluídos além dos 50 primeiro
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
 });
 
+test('dois Enter seguidos no nome fazem uma cópia só', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Ana'));
+  const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]), ...MORANGO });
+  await expect(elo(page, 'Pedido da semana')).toBeVisible();
+  await page.goto('/lista/l1/duplicar');
+  await page.getByRole('checkbox', { name: /^Levar os itens/ }).uncheck(); // sem busca, a cópia é feita na hora
+  await page.getByRole('textbox', { name: 'Nome da lista nova' }).evaluate((campo: HTMLInputElement) => { campo.form!.requestSubmit(); campo.form!.requestSubmit(); });
+  await expect(titulo(page, 'Pedido da semana (cópia)')).toBeVisible();
+  await respirar(page);
+  await tudoEnviado(page);
+  expect(await copiaDe(e)).toHaveLength(1);
+});
+
 test('sem levar os itens; nome vazio pede o nome e não cria nada', async ({ page }) => {
   const uid = await abrir(page, pessoa('Ana'));
   const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]), ...MORANGO });
