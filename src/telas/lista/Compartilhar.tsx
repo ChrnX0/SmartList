@@ -4,12 +4,11 @@ import { definirPapel, useEspacos } from '../../dados/listas';
 import { nomeDoPapel } from '../../dominio/permissao';
 import type { Lista, Membro, Papel } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
-import { Botao } from '../../ui/Botao';
 import linhas from '../../ui/Linhas.module.css';
 import { voltar } from '../../ui/rota';
 import { Topo } from '../../ui/Topo';
 import estilos from '../inicio/Inicio.module.css';
-import { EscolherPapel, nomeDe, PessoasComPapel } from '../pessoas/Papeis';
+import { EscolherPapel, nomeDe, PessoasComPapel, Salvar } from '../pessoas/Papeis';
 import { SemLista, useLista } from './SemLista';
 
 /** O que mudar para uma pessoa. Sem tocar em nada, a escolha acompanha o que outro organizador mudar. */
@@ -26,7 +25,7 @@ function AcessoNaLista({ lista, espaco, pessoa, aoTerminar }: { lista: Lista; es
             : `${nomeDe(pessoa)} continua vendo a lista ${espaco}, como ${nomeDoPapel(doEspaco)}. Para tirar, mude o acesso ao espaço.`}
         </p>
       )}
-      <Botao principal onClick={() => { definirPapel(lista, pessoa.uid, papel); aoTerminar(); }}>Salvar</Botao>
+      <Salvar aoSalvar={() => { definirPapel(lista, pessoa.uid, papel); aoTerminar(); }} />
     </>
   );
 }

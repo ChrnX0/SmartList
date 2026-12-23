@@ -305,3 +305,27 @@ for (const [nome, chegar] of Object.entries(novidades)) {
     expect(buscar).toHaveBeenCalledTimes(2);
   });
 }
+
+test('quem entrou por um convite que o servidor ainda está usando: a tela sabe, e deixa de saber quando ele some', () => {
+  const pessoa = (uid: string, organizador = false, email = `${uid}@teste.com`) => ({ id: uid, exists: () => true, data: () => ({ uid, nome: uid, email, organizador }) });
+  const convite = (uid: string, organizador = false) => ({ id: `${uid}@teste.com`, data: () => ({ email: `${uid}@teste.com`, organizador, papeisLista: {}, papeisEspaco: {}, criadoPor: 'ana' }) });
+  const daCopia = (docs: unknown[]) => ({ ...lista(docs), metadata: { fromCache: true } });
+  const { result } = renderHook(() => useSituacao());
+  const agora = () => [[...result.current.entrando], result.current.faltamConvites];
+  const chegam = (alvo: string, dados: unknown) => act(() => escuta(alvo)!.dados(dados));
+
+  chegam('grupo:membros', lista([{ ...cadastro, data: () => ({ ...cadastro.data(), organizador: true }) }]));
+  chegam('empresas/e1', { exists: () => true, id: 'e1', data: () => ({ nome: 'Sorvetes' }), metadata: { fromCache: false } });
+  // Sem internet, vale o que o aparelho tem: ninguém fica preso à espera do servidor.
+  chegam('empresas/e1/membros', daCopia([pessoa('ana', true), pessoa('bia')]));
+  chegam('empresas/e1/convites', daCopia([convite('bia')]));
+  expect(agora()).toEqual([['bia'], false]);
+  // O servidor já disse quem está, e ainda não disse quem foi convidado.
+  chegam('empresas/e1/membros', lista([pessoa('ana', true), pessoa('bia', false, 'Bia@Teste.com'), pessoa('caio')]));
+  expect(agora()).toEqual([['bia'], true]);
+  // Convite de organizador para quem já está: é outro caminho, que pode demorar.
+  chegam('empresas/e1/convites', lista([convite('bia'), convite('caio', true), convite('nina')]));
+  expect(agora()).toEqual([['bia'], false]);
+  chegam('empresas/e1/convites', lista([convite('caio', true)]));
+  expect(agora()).toEqual([[], false]);
+});

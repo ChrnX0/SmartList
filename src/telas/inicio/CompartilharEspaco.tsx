@@ -9,7 +9,7 @@ import linhas from '../../ui/Linhas.module.css';
 import { segurarToque } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
-import { EscolherPapel, nomeDe, PessoasComPapel } from '../pessoas/Papeis';
+import { EscolherPapel, nomeDe, PessoasComPapel, Salvar } from '../pessoas/Papeis';
 import pessoas from '../pessoas/Pessoas.module.css';
 import { lembrarAberta } from './Inicio';
 import estilos from './Inicio.module.css';
@@ -55,7 +55,7 @@ function AcessoAoEspaco({ espaco, listas, pessoa, aoTerminar }: { espaco: Espaco
           </span>
         </label>
       ))}
-      <Botao principal onClick={salvar}>Salvar</Botao>
+      <Salvar aoSalvar={salvar} />
     </>
   );
 }

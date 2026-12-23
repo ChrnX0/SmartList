@@ -38,6 +38,13 @@ export interface Situacao {
   aberta: string | null;
   /** A lista de pessoas veio da cópia do aparelho, sem o servidor confirmar: pode faltar alguém. */
   daCopia: boolean;
+  /**
+   * Quem acabou de entrar e tem um convite que o servidor ainda não terminou de usar. Ele começa do zero e apagaria um
+   * acesso dado agora. Convite de organizador para quem já é membro não conta: fica até o app avisar (ver `semEfeito`).
+   */
+  entrando: ReadonlySet<string>;
+  /** O servidor já disse quem está na empresa, mas não quem foi convidado: `entrando` pode estar incompleto. */
+  faltamConvites: boolean;
 }
 
 // ---------- Estado ----------
@@ -57,6 +64,7 @@ const vazio = () => ({
   membros: new Map<string, Map<string, Membro>>(), // por empresa
   daCopia: new Set<string>(), // empresas com `membros` ainda sem confirmação do servidor
   feitos: new Map<string, Convite[]>(), // por empresa
+  feitosDoServidor: new Set<string>(), // empresas com `feitos` já confirmados
   aberta: null as string | null, // a empresa que está na tela
   abrir: null as string | null, // a que deve abrir assim que o cadastro chegar
   idNova: null as string | null, // ver criarEmpresa
@@ -64,7 +72,7 @@ const vazio = () => ({
 });
 let d = vazio();
 
-const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, daCopia: false };
+const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, daCopia: false, entrando: new Set(), faltamConvites: false };
 let situacao = PROCURANDO;
 const observadores = new Set<() => void>();
 
@@ -90,7 +98,8 @@ function publicar(nova: Situacao = montar()) {
 function montar(): Situacao {
   const id = aberta();
   const atual = id ? montarAtual(id) : null;
-  const daCasa = new Set([...(atual?.membros.values() ?? [])].map((m) => m.email.toLowerCase()));
+  const daCasa = new Map([...(atual?.membros.values() ?? [])].map((m) => [m.email.toLowerCase(), m.uid]));
+  const feitos = (atual?.eu.organizador && d.feitos.get(atual.empresa.id)) || [];
   // O convite aceito continua no banco até o servidor liberar as listas. Só dá para saber que ele já foi
   // aceito depois que o servidor diz de quais empresas a pessoa participa.
   const recebidos = d.confirmado ? (d.recebidos ?? []).filter((c) => !d.meus.has(c.empresaId) && !d.sumidos.has(c.empresaId)) : [];
@@ -101,9 +110,12 @@ function montar(): Situacao {
     empresas: [...d.meus.keys()].sort().map((e) => ({ id: e, nome: d.empresas.get(e)?.nome ?? '' })),
     convites,
     escondidos: recebidos.length - convites.length,
-    convidados: (atual?.eu.organizador && d.feitos.get(atual.empresa.id) || []).filter((c) => !daCasa.has(c.email)),
+    convidados: feitos.filter((c) => !daCasa.has(c.email)),
     aberta: id,
     daCopia: id !== null && d.daCopia.has(id),
+    entrando: new Set(feitos.filter((c) => !c.organizador && daCasa.has(c.email)).map((c) => daCasa.get(c.email)!)),
+    // Sem internet as duas buscas vêm da cópia do aparelho, e vale o que ela tem: esperar prenderia a tela.
+    faltamConvites: !!atual?.eu.organizador && !d.daCopia.has(atual.empresa.id) && !d.feitosDoServidor.has(atual.empresa.id),
   };
 }
 
@@ -184,7 +196,7 @@ function sincronizar(repetir = false) {
     querer.set(`empresas/${id}/membros`, () => ouvirMembros(id));
     // Pedir os convites sem ser organizador seria recusado.
     if (d.meus.get(id)!.organizador) querer.set(`empresas/${id}/convites`, () => ouvirFeitos(id));
-    else d.feitos.delete(id);
+    else { d.feitos.delete(id); d.feitosDoServidor.delete(id); }
   }
   for (const [chave, parar] of ouvindo) {
     if (querer.has(chave)) continue;
@@ -193,7 +205,7 @@ function sincronizar(repetir = false) {
   }
   for (const chave of falhas) if (!querer.has(chave)) falhas.delete(chave);
   // Da empresa de que a pessoa saiu, não fica nada.
-  for (const lidos of [d.empresas, d.membros, d.feitos]) for (const e of lidos.keys()) if (!d.meus.has(e)) lidos.delete(e);
+  for (const lidos of [d.empresas, d.membros, d.feitos, d.feitosDoServidor]) for (const e of lidos.keys()) if (!d.meus.has(e)) lidos.delete(e);
   for (const [chave, ligar] of querer) if (!ouvindo.has(chave) && (repetir || !falhas.has(chave))) ouvindo.set(chave, ligar());
 }
 
@@ -416,6 +428,8 @@ function ouvirFeitos(id: string) {
   const chave = `empresas/${id}/convites`;
   return onSnapshot(collection(db, chave), comOrigem, (s) => {
     d.feitos.set(id, s.docs.map((c) => ler<Convite>(c)));
+    if (s.metadata.fromCache) d.feitosDoServidor.delete(id);
+    else d.feitosDoServidor.add(id);
     chegou(chave, s.metadata.fromCache);
   }, aoFalhar(chave));
 }
