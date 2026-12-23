@@ -38,3 +38,27 @@ test('muda sozinha quando a internet cai e volta', () => {
   act(() => void window.dispatchEvent(new Event('online')));
   expect(screen.getByRole('status').textContent).toBe('Enviando 3 alterações');
 });
+
+test('envio rápido não mostra a barra: ela empurraria a tela debaixo do dedo a cada toque', () => {
+  vi.useFakeTimers();
+  try {
+    simularConexao(true);
+    const { rerender } = render(<BarraConexao pendentes={0} />);
+    const texto = () => screen.getByRole('status').textContent;
+    rerender(<BarraConexao pendentes={1} />);
+    act(() => void vi.advanceTimersByTime(1500));
+    expect(texto()).toBe('');
+    rerender(<BarraConexao pendentes={0} />);
+    rerender(<BarraConexao pendentes={2} />);
+    act(() => void vi.advanceTimersByTime(1500)); // conta de novo: o primeiro envio já tinha terminado
+    expect(texto()).toBe('');
+    act(() => void vi.advanceTimersByTime(600));
+    expect(texto()).toBe('Enviando 2 alterações');
+    rerender(<BarraConexao pendentes={1} />);
+    expect(texto()).toBe('Enviando 1 alteração');
+    rerender(<BarraConexao pendentes={0} />);
+    expect(texto()).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
+});
