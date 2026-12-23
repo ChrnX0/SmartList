@@ -9,15 +9,15 @@ const TOTAL = 500;
 const LIMITE = 1500; // milissegundos
 
 /** Toca e conta até a tela estar pintada com `quantos` itens. O relógio é o da página, que também está lenta. */
-const cronometrar = (page: Page, seletor: string, quantos: number) => page.evaluate(async ([s, n]) => {
+const cronometrar = (page: Page, seletor: string, quantos: number, itens = '[data-item]') => page.evaluate(async ([s, n, i]) => {
   const quadro = () => new Promise(requestAnimationFrame);
   const inicio = performance.now();
   document.querySelector<HTMLElement>(s)!.click();
-  while (document.querySelectorAll('[data-item]').length !== n) await quadro();
+  while (document.querySelectorAll(i).length !== n) await quadro();
   await quadro();
   await quadro(); // o primeiro quadro começa antes da pintura; no segundo, ela já saiu
   return Math.round(performance.now() - inicio);
-}, [seletor, quantos] as const);
+}, [seletor, quantos, itens] as const);
 
 test('500 itens, CPU 4× mais lenta: a lista já em cache abre em menos de 1,5 s', async ({ page, context }) => {
   test.setTimeout(120_000);
@@ -52,14 +52,19 @@ test('500 itens, CPU 4× mais lenta: a lista já em cache abre em menos de 1,5 s
   await sossegar();
   await cronometrar(page, 'a[href="/lista/l1"]', TOTAL);
   await sossegar();
-  const baixa = await cronometrar(page, '[data-item] button[aria-label^="Baixa de tudo"]', TOTAL - 1);
+  // A linha aparece concluída na hora; sair da tela é de propósito meio segundo depois.
+  const baixa = await cronometrar(page, '[data-item] button[aria-label^="Baixa de tudo"]', TOTAL - 1, '[data-item]:not([inert])');
+  await expect(page.locator('[data-item]')).toHaveCount(TOTAL - 1);
+  await sossegar();
+  const sair = await cronometrar(page, '[data-item] button[aria-label^="Baixa de tudo"]', TOTAL - 2);
   // Só para saber, sem limite: recarregar o app já dentro da lista, com o código e a sessão frios.
   const antes = Date.now();
   await page.reload();
-  await page.waitForFunction((n) => document.querySelectorAll('[data-item]').length === n, TOTAL - 1);
+  await page.waitForFunction((n) => document.querySelectorAll('[data-item]').length === n, TOTAL - 2);
   const recarregar = Date.now() - antes;
-  test.info().annotations.push({ type: 'medida', description: `abrir: ${tempos.join(', ')} ms; dar baixa: ${baixa} ms; recarregar: ${recarregar} ms` });
-  console.log(`500 itens, CPU 4×: abrir ${tempos.join(', ')} ms; dar baixa ${baixa} ms; recarregar ${recarregar} ms`);
+  test.info().annotations.push({ type: 'medida', description: `abrir: ${tempos.join(', ')} ms; dar baixa: ${baixa} ms, e sair da tela: ${sair} ms; recarregar: ${recarregar} ms` });
+  console.log(`500 itens, CPU 4×: abrir ${tempos.join(', ')} ms; dar baixa ${baixa} ms, e sair da tela ${sair} ms; recarregar ${recarregar} ms`);
   expect(Math.max(...tempos)).toBeLessThan(LIMITE);
   expect(baixa).toBeLessThan(LIMITE);
+  expect(sair).toBeLessThan(LIMITE);
 });

@@ -58,6 +58,7 @@ test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 0 });
   const tipos = (await historicoDe(e)).map((h) => `${h.tipo} ${h.quantidade ?? ''} ${h.uid === uid}`).sort();
   expect(tipos).toEqual(['baixa 2000 true', 'baixa 4000 true', 'baixa 4000 true', 'estorno -4000 true', expect.stringMatching(/^restauracao .*true$/)]);
+  await page.waitForTimeout(300); // a lista acabou de andar, e os itens que mudaram de lugar ainda não valem
 
   await linha(page, 'Morango').getByRole('button', { name: /Ver histórico$/ }).click();
   await expect(folha(page).getByRole('listitem').first()).toContainText('Ana restaurou o item');
@@ -101,40 +102,115 @@ test('mudar o pedido depois de uma baixa e tocar em Desfazer reverte só a baixa
 test.describe('com o dedo', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test('dois toques rápidos no mesmo ponto concluem um item só, e um toque pouco depois vale', async ({ page }) => {
-    const { e } = await comLista(page, { i1: produto('Abacaxi', 6), i2: produto('Banana', 3), i3: produto('Caju', 2) });
-    const onde = (await concluir(page, 'Abacaxi').boundingBox())!;
-    const [x, y] = [onde.x + onde.width / 2, onde.y + onde.height / 2];
-    await page.touchscreen.tap(x, y);
-    await page.touchscreen.tap(x, y);
-    await expect(aviso(page)).toContainText('Abacaxi concluído');
-    await expect(numero(page, 'Abacaxi')).toBeHidden();
-    await page.touchscreen.tap(x, y); // agora com certeza sobre a Banana, que acabou de subir
-    expect(await page.evaluate(([a, b]) => document.elementFromPoint(a!, b!)?.closest('li')?.getAttribute('aria-label'), [x, y])).toBe('Banana');
-    await page.waitForTimeout(1000);
-    await page.touchscreen.tap(x, y);
-    await expect(aviso(page)).toContainText('Banana concluído');
+  const meioDe = async (page: Page, nome: string) => { const c = (await concluir(page, nome).boundingBox())!; return [c.x + c.width / 2, c.y + c.height / 2] as const; };
+  const naTela = (page: Page) => page.locator('[data-item]').evaluateAll((l) => l.map((i) => i.getAttribute('aria-label')));
+  /** Toca em cada ponto na hora marcada, contada do primeiro toque pelo relógio da página: assim a demora do teste não muda o intervalo. */
+  async function tocarNaHora(page: Page, toques: readonly (readonly [number, number, number])[]) {
+    const inicio = Date.now();
+    for (const [x, y, em] of toques) {
+      await page.waitForTimeout(Math.max(0, em - (Date.now() - inicio)));
+      await page.touchscreen.tap(x, y);
+    }
+  }
+  const baixados = async (e: string, ids: string[]) => Promise.all(ids.map(async (id) => (await itemNoBanco(e, id))!.baixada));
+  const QUATRO = { i1: produto('Aaa'), i2: produto('Bbb'), i3: produto('Ccc'), i4: produto('Ddd'), i5: itemDe('B', { produto: 'Zzz', tipo: 'Sorvete', subtipo: 'Potes' }) };
+
+  for (const ms of [150, 300, 450]) {
+    test(`✓ em Aaa e, ${ms} ms depois, onde estava o ✓ de Bbb: concluem os dois, e Ccc fica como estava`, async ({ page }) => {
+      const { e } = await comLista(page, QUATRO);
+      const [a, b] = [await meioDe(page, 'Aaa'), await meioDe(page, 'Bbb')];
+      await tocarNaHora(page, [[...a, 0], [...b, ms]]);
+      await expect.poll(() => naTela(page)).toEqual(['Ccc', 'Ddd', 'Zzz']);
+      await tudoEnviado(page);
+      expect(await baixados(e, ['i1', 'i2', 'i3', 'i4'])).toEqual([1000, 1000, 0, 0]);
+    });
+  }
+
+  test('✓ em Aaa e, logo depois de a lista andar, onde estava o ✓ de Bbb: Ccc, que subiu para lá, fica como estava', async ({ page }) => {
+    const { e } = await comLista(page, QUATRO);
+    const [a, b] = [await meioDe(page, 'Aaa'), await meioDe(page, 'Bbb')];
+    await tocarNaHora(page, [[...a, 0], [...b, 600]]);
+    await expect.poll(() => naTela(page)).toEqual(['Bbb', 'Ccc', 'Ddd', 'Zzz']);
+    await page.waitForTimeout(400); // passado o instante, o mesmo ponto vale para quem está nele
+    await page.touchscreen.tap(...b);
     await tudoEnviado(page);
-    expect(await itemNoBanco(e)).toMatchObject({ baixada: 6000 });
-    expect(await itemNoBanco(e, 'i2')).toMatchObject({ baixada: 3000 });
-    expect(await itemNoBanco(e, 'i3')).toMatchObject({ baixada: 0 });
-    expect(await historicoDe(e)).toHaveLength(1);
+    expect(await baixados(e, ['i1', 'i2', 'i3', 'i4'])).toEqual([1000, 0, 1000, 0]);
   });
 
-  test('✓ seguidos em itens diferentes valem todos, na linha vizinha e em outro grupo', async ({ page }) => {
-    const { e } = await comLista(page, {
-      i1: produto('Abacaxi'), i2: produto('Banana'), i3: produto('Caju'), i4: itemDe('B', { produto: 'Zimbro', tipo: 'Sorvete', subtipo: 'Potes' }),
-    });
-    const meio = async (nome: string) => { const c = (await concluir(page, nome).boundingBox())!; return c.y + c.height / 2; };
-    const entre = await meio('Banana') - await meio('Abacaxi');
-    expect(entre).toBeGreaterThanOrEqual(62); // o dobro do que a tela ainda conta como "o mesmo ponto"
-    await concluir(page, 'Banana').tap();
-    await expect(numero(page, 'Banana')).toBeHidden();
-    await concluir(page, 'Abacaxi').tap(); // a de cima, que não saiu do lugar
-    await concluir(page, 'Zimbro').tap();
-    await expect(aviso(page)).toContainText('Zimbro concluído');
+  test('quatro ✓ de cima para baixo, um a cada 300 ms, concluem exatamente os quatro', async ({ page }) => {
+    const { e } = await comLista(page, QUATRO);
+    const onde = await Promise.all(['Aaa', 'Bbb', 'Ccc', 'Ddd'].map((n) => meioDe(page, n)));
+    await tocarNaHora(page, onde.map((p, i) => [...p, i * 300] as const));
+    await expect.poll(() => naTela(page)).toEqual(['Zzz']);
+    await expect(grupo(page, 'Picolé')).toHaveCount(0);
     await tudoEnviado(page);
-    for (const [id, baixada] of [['i1', 1000], ['i2', 1000], ['i3', 0], ['i4', 1000]] as const) expect(await itemNoBanco(e, id)).toMatchObject({ baixada });
+    expect(await baixados(e, ['i1', 'i2', 'i3', 'i4', 'i5'])).toEqual([1000, 1000, 1000, 1000, 0]);
+  });
+
+  for (const [largura, letra] of [[390, 16], [320, 32]] as const) {
+    test(`a linha concluída guarda o lugar e a altura, e o toque duplo conclui um item só, também no último do grupo: ${largura}px, letra ${letra}px`, async ({ page, context }) => {
+      await page.setViewportSize({ width: largura, height: 844 });
+      await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: letra, fixed: letra } });
+      const { e } = await comLista(page, {
+        i1: produto('Abacaxi', 1250, 3), i2: produto('Banana', 3), i3: itemDe('B', { produto: 'Zimbro', tipo: 'Sorvete', subtipo: 'Potes' }), i4: itemDe('B', { produto: 'Uva', tipo: 'Torta', subtipo: 'Potes' }),
+      });
+      const topos = () => page.locator('[data-item], h2, h3').evaluateAll((l) => l.map((i) => i.getBoundingClientRect().top + scrollY));
+      for (const [nome, id] of [['Abacaxi', 'i1'], ['Zimbro', 'i3']] as const) {
+        await concluir(page, nome).scrollIntoViewIfNeeded();
+        const antes = await topos();
+        const p = await meioDe(page, nome);
+        await page.touchscreen.tap(...p);
+        await expect(page.locator('[data-item][inert]')).toHaveCount(1);
+        expect(await topos()).toEqual(antes);
+        await page.touchscreen.tap(...p);
+        await expect(linha(page, nome)).toBeHidden();
+        await expect.poll(async () => (await itemNoBanco(e, id))!.baixada).toBeGreaterThan(0);
+        await page.waitForTimeout(400); // os itens que andaram ainda não valem
+      }
+      await expect(grupo(page, 'Sorvete')).toHaveCount(0);
+      await tudoEnviado(page);
+      expect(await baixados(e, ['i1', 'i2', 'i3', 'i4'])).toEqual([1_250_000, 0, 1000, 0]);
+    });
+  }
+
+  test('Desfazer durante a espera devolve a linha no mesmo lugar; sair da tela na espera não perde a baixa', async ({ page }) => {
+    const { e } = await comLista(page, QUATRO);
+    const onde = await meioDe(page, 'Aaa');
+    await page.touchscreen.tap(...onde);
+    await botao(page, 'Desfazer').tap();
+    await expect(page.locator('[data-item][inert]')).toHaveCount(0);
+    expect([await naTela(page), await meioDe(page, 'Aaa')]).toEqual([['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Zzz'], onde]);
+    await page.touchscreen.tap(...(await meioDe(page, 'Bbb')));
+    await botao(page, 'Voltar').tap();
+    await expect(titulo(page, 'Fábrica')).toBeVisible();
+    await tudoEnviado(page);
+    expect(await baixados(e, ['i1', 'i2', 'i3'])).toEqual([0, 1000, 0]);
+  });
+
+  test('toque duplo em "Salvar" não dá baixa no item atrás da folha, e em "Excluir item" não cai no "Desfazer"', async ({ page }) => {
+    const muitos = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`i${i}`, produto(`Produto ${String(i).padStart(2, '0')}`)]));
+    const { e } = await comLista(page, muitos);
+    const duplo = async (nome: string) => {
+      const c = (await botao(page, nome).boundingBox())!;
+      // Na beira direita do botão, que fica por cima da coluna dos ✓ e do "Desfazer".
+      const p = [c.x + c.width - 20, c.y + c.height / 2] as const;
+      await tocarNaHora(page, [[...p, 0], [...p, 200]]);
+      await expect(folha(page)).toBeHidden();
+    };
+    await numero(page, 'Produto 00').tap();
+    await botao(page, 'Editar item').tap();
+    await page.getByRole('textbox', { name: 'Quantidade' }).fill('7');
+    await duplo('Salvar');
+    await expect(botao(page, /^Produto 00: faltam 7/)).toBeVisible();
+    await page.waitForTimeout(500);
+    await numero(page, 'Produto 00').tap();
+    await botao(page, 'Editar item').tap();
+    await duplo('Excluir item');
+    await expect(aviso(page)).toContainText('Produto 00 excluído');
+    await page.waitForTimeout(500);
+    await tudoEnviado(page);
+    expect((await itemNoBanco(e, 'i0'))!.excluidoEm).not.toBeNull();
+    expect((await baixados(e, Object.keys(muitos))).filter(Boolean)).toEqual([]);
   });
 
   test('cinco toques em [+] viram um registro só, e esconder o app grava na hora', async ({ page }) => {
