@@ -362,6 +362,25 @@ test('a busca dos itens falha: nada é duplicado, a tela diz, e tentar de novo f
   expect(await copiaDe(e)).toHaveLength(1);
 });
 
+test('a cópia recusada diz o nome dos itens, também o que vem de outra lista', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Bia'));
+  const e = await montar([membro(uid, 'Bia')], {
+    'espacos/s1': espaco('Loja A', { criadores: [uid] }), 'listas/l1': lista([uid], PUXA), 'listas/p1': lista([uid], { nome: 'Produtos', espacoId: 's2' }),
+    'listas/p1/itens/m': itemDe('olga', { produto: 'Morango' }, 6), 'listas/l1/itens/i1': itemDe('olga', { produto: 'm' }, 6),
+  });
+  await elo(page, 'Pedido da semana').click();
+  await expect(morango(page)).toBeVisible();
+  await elo(page, 'Duplicar lista').click();
+  // Os itens chegam, mas a gravação fica presa no aparelho até Bia não poder mais criar listas.
+  await page.route(/\/Write\/channel/, (r) => r.abort());
+  await botao(page, 'Duplicar').click();
+  await expect(titulo(page, 'Pedido da semana (cópia)')).toBeVisible();
+  await mudar(`${e}/espacos/s1`, { criadores: [] });
+  await page.unroute(/\/Write\/channel/);
+  await expect(page.getByText(/Cópia de Morango para a lista Pedido da semana \(cópia\)/)).toBeVisible({ timeout: 30_000 });
+  expect(await copiaDe(e)).toEqual([]);
+});
+
 test('sem papel em Produtos, avisa antes qual campo não vai; com papel, não há o que avisar', async ({ page }) => {
   const uid = await abrir(page, pessoa('Loja'));
   const e = await montar([membro(uid, 'Loja A')], {
