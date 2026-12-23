@@ -618,16 +618,30 @@ Os passos 3 a 6 são do dono. Os guias estão prontos: `ensaio.md`, `dominio.md`
 Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e `listaId` nos registros de erro, `PRONTO` ou `FALTOU` no bloco do Cloud Shell.
 
 **Antes do uso real, em tarefa própria, logo depois da 13:**
-- [ ] **(a) `pendentes.ts` em IndexedDB.** Hoje, se o navegador morre de repente, o registro do envio se perde: a baixa é enviada, mas o app não conta a pendência nem avisa se ela for recusada.
+- [x] **(a) `pendentes.ts` em IndexedDB.** Feito. O registro de cada envio agora fica em dois lugares: no `localStorage`, que responde na hora e avisa as outras abas, e num IndexedDB próprio (`smartlist-pendentes`), que chega ao disco na hora. Ao abrir, o app compara os dois antes de contar. Decisões e limites logo abaixo.
 - [ ] **(b) Posse da referência em `acessos.ts`.** Quando quem assinou a referência perde a leitura da origem, a posse volta a quem criou a lista, **só se essa pessoa lê a origem agora**, conferido na mesma transação.
+
+**Decisões do item (a):**
+- **Banco próprio, e não o `smartlist`:** mudar a versão daquele poderia travar outra aba, a saída ou o service worker.
+- **O toque não espera o disco.** O pedido de gravação sai antes de o Firestore receber a baixa, mas ninguém espera por ele.
+- **O que é apagado deixa uma marca por um dia,** só com o código e a hora. Sem ela, o registro voltaria por um `localStorage` velho ou por uma gravação atrasada de outra aba.
+- **Entre as duas cópias, vale a que sabe da recusa.** Na dúvida o app avisa de novo: aviso repetido é melhor que silêncio.
+- **Sair espera a cópia só por um prazo curto,** ao mesmo tempo que as outras esperas. Se ela não respondeu, "Sair" diz que pode haver algo não enviado.
+
+**Limites que sobram do item (a):**
+- Queda nos primeiros milésimos de segundo depois do toque: o registro e a baixa podem se perder juntos.
+- Aparelho sem IndexedDB ou sem espaço: funciona como antes, só com o `localStorage`.
+- Uma aba com a versão antiga do app que apaga um registro enquanto nenhuma aba nova está aberta: uma recusa já vista pode aparecer mais uma vez.
+- Se o IndexedDB travar durante a saída, os registros da pessoa podem ficar no aparelho. Só ela os vê, quando entrar de novo.
+- `cancelamentos.ts` guarda o resultado de um convite cancelado só no `localStorage` e tem o mesmo defeito: numa queda logo depois do toque, a pessoa deixa de saber que o convidado já tinha entrado (3 de 3 vezes; fechando direito, nenhuma de 3). O cancelamento em si é contado e, se recusado, avisado. A solução não é a mesma: a chave é o convite, que pode ser cancelado de novo, e a marca de apagado impediria a segunda vez.
 
 **Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
 
-**Avaliadas na Tarefa 13, com prova, sem mudar o código:**
+**Avaliadas na Tarefa 13, com prova, sem mudar o código naquela tarefa:**
 
 | Onde | O defeito existe? | Consequência | Recomendação |
 |---|---|---|---|
-| `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigir antes do uso real:** item (a), acima |
+| `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigido:** item (a), acima |
 | `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigir antes do uso real:** item (b), acima |
 | `sessao.ts`, marca `saindo` | Só se a saída falhar no meio e a marca ficar | A pessoa entra e, ao reabrir, é levada de volta à tela de entrar, uma vez | Corrigir junto da próxima mudança em `sessao.ts` |
 | `sessao.ts`, cópia sem dono | Só forçando: não achei caminho no app que separe a cópia do dono | Dados da pessoa anterior ficam no aparelho; não aparecem na tela | Deixar para a revisão final |
