@@ -230,7 +230,7 @@ test('trocar de empresa sai da lista aberta e não mostra nada da outra', async 
   const uid = await abrir(page, pessoa('Ana'));
   const eu = membro(uid, 'Ana', true);
   await montar([eu], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([]) }, 'Sorvetes Um');
-  await montar([eu], { 'espacos/s1': espaco('Cozinha'), 'listas/l1': lista([], { nome: 'Receitas' }) }, 'Sorvetes Dois');
+  const dois = await montar([eu], { 'espacos/s1': espaco('Cozinha'), 'listas/l1': lista([], { nome: 'Receitas' }) }, 'Sorvetes Dois');
   const empresa = page.getByRole('combobox', { name: 'Empresa' });
   await empresa.selectOption({ label: 'Sorvetes Um' });
   await expect(elo(page, 'Pedido da semana')).toBeVisible();
@@ -240,6 +240,13 @@ test('trocar de empresa sai da lista aberta e não mostra nada da outra', async 
   await expect(elo(page, 'Receitas')).toBeVisible();
   await expect(titulo(page, 'Fábrica')).toBeHidden();
   expect(await piscou(page)).toBeNull();
+
+  // Com a lista aberta: sai da empresa por outro aparelho, e a outra abre no início.
+  await elo(page, 'Receitas').click();
+  await expect(campos(page)).toBeVisible();
+  await semRegras((b) => deleteDoc(doc(b, `${dois}/membros/${uid}`)));
+  await expect(elo(page, 'Pedido da semana')).toBeVisible({ timeout: 15_000 });
+  expect(new URL(page.url()).pathname).toBe('/');
 });
 
 test('no mesmo aparelho, Bia não vê as listas da Ana nem volta à tela em que ela estava', async ({ page }) => {
@@ -247,12 +254,13 @@ test('no mesmo aparelho, Bia não vê as listas da Ana nem volta à tela em que 
   await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([]) });
   await elo(page, 'Pedido da semana').click();
   await expect(campos(page)).toBeVisible();
-  await page.goBack();
-  await botao(page, 'Sair').click();
+  // A sessão acaba com a lista aberta, como quando a conta é desativada.
+  await page.evaluate(() => (window as unknown as { bancada: { derrubarSessao(): Promise<void> } }).bancada.derrubarSessao());
   await expect(botao(page, 'Entrar com Google')).toBeVisible();
   await vigiarTexto(page, 'Pedido da semana');
   await entrarComo(page, pessoa('Bia'));
   await expect(botao(page, 'Criar empresa')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
   expect(await piscou(page)).toBeNull();
 });
 
@@ -417,6 +425,47 @@ test('duas organizadoras editam ao mesmo tempo: o campo da outra aparece e nenhu
   await expect(campos(page)).toContainText('Entrega');
   expect(await nomesDosCampos(page)).toEqual(expect.arrayContaining(['Sabor', 'Tipo', 'Subtipo', 'Quantidade', 'Prazo', 'Entrega']));
   await expect(campos(page).getByRole('listitem')).toHaveCount(6);
+});
+
+test('folha aberta e sem internet: a mudança da outra organizadora em outra coisa fica', async ({ page }) => {
+  const { e } = await abrirEditor(page);
+  const comTipo = (mais: Partial<Campo>) => ({ campos: PEDIDO.map((c) => (c.id === 'tipo' ? { ...c, ...mais } : c)) });
+  await alterar(page, 'Tipo').click();
+  await mudar(`${e}/listas/l1`, comTipo({ opcoes: ['Picolé', 'Massa'] }));
+  await expect(page.getByRole('textbox', { name: 'Opções, uma em cada linha' })).toHaveValue('Picolé\nMassa');
+  await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Linha');
+  await botao(page, 'Pronto').click();
+  await semInternet(page, true);
+  await botao(page, 'Salvar campos').click();
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+  // Este aparelho não vê: Olga renomeia outro campo e cria mais um.
+  const { campos: agora } = comTipo({ opcoes: ['Picolé', 'Massa'] });
+  await mudar(`${e}/listas/l1`, { campos: [...agora.map((c) => (c.id === 'quantidade' ? { ...c, nome: 'Qtd' } : c)), { id: 'daOlga', nome: 'Prazo', tipo: 'texto', ordem: 4 }] });
+  await semInternet(page, false);
+  await tudoEnviado(page);
+  await expect.poll(() => nomesDosCampos(page)).toEqual(['Produto', 'Linha', 'Subtipo', 'Qtd', 'Prazo']);
+  expect((await camposDe(`${e}/listas/l1`))[1]).toMatchObject({ nome: 'Linha', opcoes: ['Picolé', 'Massa'] });
+});
+
+test('app fechado com campos na fila: a mudança da outra em outro campo não vira aviso', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const { e } = await abrirEditor(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await alterar(page, 'Produto').click();
+  await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Sabor');
+  await botao(page, 'Pronto').click();
+  await semInternet(page, true);
+  await botao(page, 'Salvar campos').click();
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+  await page.close();
+  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data' }] });
+  await context.setOffline(false);
+  const nova = await context.newPage();
+  await nova.goto('/');
+  await tudoEnviado(nova);
+  await expect(elo(nova, 'Pedido da semana')).toBeVisible();
+  await expect(nova.getByText(/aceita/)).toBeHidden();
+  expect((await camposDe(`${e}/listas/l1`)).map((c) => c.nome)).toEqual(expect.arrayContaining(['Sabor', 'Prazo']));
 });
 
 test('sair com mudanças pergunta antes, também no "voltar" do celular', async ({ page }) => {

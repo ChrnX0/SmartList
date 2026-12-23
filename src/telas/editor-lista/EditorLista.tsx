@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { NOME_MAXIMO, salvarEstrutura, useListas, type ListasRef } from '../../dados/listas';
 import {
@@ -44,25 +44,41 @@ function Opcoes({ valor, aoMudar }: { valor: string; aoMudar: (v: string) => voi
   return <CampoLongo rotulo="Opções, uma em cada linha" value={valor} onChange={(e) => aoMudar(e.target.value)} />;
 }
 
-function MudarCampo({ campo, aoMudar, aoRemover }: { campo: CampoLista; aoMudar: (c: CampoLista) => void; aoRemover: () => void }) {
-  const [nome, setNome] = useState(campo.nome);
-  const [opcoes, setOpcoes] = useState((campo.opcoes ?? []).join('\n'));
+/**
+ * O que a pessoa digita por cima de um valor que outra pode mudar com a folha aberta. Sem tocar, acompanha o valor atual;
+ * `mudou` compara com o que ela viu ao começar a digitar.
+ */
+function useRascunho(atual: string) {
+  const [digitado, setDigitado] = useState<{ visto: string; texto: string } | null>(null);
+  return {
+    texto: digitado?.texto ?? atual,
+    mudou: !!digitado && digitado.texto !== digitado.visto,
+    escrever: (texto: string) => setDigitado((d) => ({ visto: d?.visto ?? atual, texto })),
+  };
+}
+
+type MudancaCampo = Partial<Pick<CampoLista, 'nome' | 'opcoes'>>;
+
+/** `aoMudar` recebe só o que a pessoa mudou nesta folha. */
+function MudarCampo({ campo, aoMudar, aoRemover }: { campo: CampoLista; aoMudar: (m: MudancaCampo) => void; aoRemover: () => void }) {
+  const nome = useRascunho(campo.nome);
+  const opcoes = useRascunho((campo.opcoes ?? []).join('\n'));
   const [erro, setErro] = useState<string | null>(null);
   const entrada = useRef<HTMLInputElement>(null);
   function pronto(e: FormEvent) {
     e.preventDefault();
-    if (!nome.trim()) {
+    if (!nome.texto.trim()) {
       setErro('Digite o nome do campo.');
       entrada.current?.focus();
       return;
     }
-    aoMudar({ ...campo, nome: nome.trim(), ...(campo.tipo === 'escolha' && { opcoes: separar(opcoes) }) });
+    aoMudar({ ...(nome.mudou && { nome: nome.texto.trim() }), ...(opcoes.mudou && { opcoes: separar(opcoes.texto) }) });
   }
   return (
     <form className={estilos.semBorda} onSubmit={pronto} noValidate>
-      <Campo rotulo="Nome do campo" ref={entrada} data-foco-inicial value={nome} maxLength={NOME_MAXIMO} erro={erro} onChange={(e) => { setNome(e.target.value); setErro(null); }} />
+      <Campo rotulo="Nome do campo" ref={entrada} data-foco-inicial value={nome.texto} maxLength={NOME_MAXIMO} erro={erro} onChange={(e) => { nome.escrever(e.target.value); setErro(null); }} />
       <p className={estilos.apoio}>Tipo: {NOMES_TIPOS[campo.tipo]}. O tipo não muda depois de criado: para outro tipo, crie um campo novo.</p>
-      {campo.tipo === 'escolha' && <Opcoes valor={opcoes} aoMudar={setOpcoes} />}
+      {campo.tipo === 'escolha' && <Opcoes valor={opcoes.texto} aoMudar={opcoes.escrever} />}
       <Botao type="submit" principal>Pronto</Botao>
       <Botao onClick={aoRemover}>Remover campo</Botao>
       <p className={estilos.apoio}>O campo removido vai para "Campos removidos". O que já foi preenchido nele não se perde.</p>
@@ -113,11 +129,12 @@ function NovoCampo({ e, origens, aoIncluir }: { e: Estrutura; origens: Lista[]; 
   );
 }
 
-function MudarUnidades({ unidades, aoMudar }: { unidades: string[]; aoMudar: (u: string[]) => void }) {
-  const [texto, setTexto] = useState(unidades.join('\n'));
+/** `aoMudar` recebe `null` se a pessoa não mudou nada. */
+function MudarUnidades({ unidades, aoMudar }: { unidades: string[]; aoMudar: (u: string[] | null) => void }) {
+  const { texto, mudou, escrever } = useRascunho(unidades.join('\n'));
   return (
-    <form className={estilos.semBorda} onSubmit={(ev) => { ev.preventDefault(); aoMudar(separar(texto)); }}>
-      <CampoLongo rotulo="Unidades, uma em cada linha" data-foco-inicial value={texto} onChange={(ev) => setTexto(ev.target.value)} />
+    <form className={estilos.semBorda} onSubmit={(ev) => { ev.preventDefault(); aoMudar(mudou ? separar(texto) : null); }}>
+      <CampoLongo rotulo="Unidades, uma em cada linha" data-foco-inicial value={texto} onChange={(ev) => escrever(ev.target.value)} />
       <Botao type="submit" principal>Pronto</Botao>
     </form>
   );
@@ -146,13 +163,17 @@ function Secao({ titulo, nota, children }: { titulo: string; nota?: ReactNode; c
 
 type Aberta = { qual: 'campo'; id: string } | { qual: 'novo' | 'grupo' | 'unidades' | 'puxar' | 'sair' };
 
-function Editor({ lista, refs, origens }: { lista: Lista; refs: ListasRef; origens: Lista[] }) {
+/** O que a pessoa já mudou e a versão da lista de onde partiu. */
+interface Rascunho { base: Lista; e: Estrutura }
+
+function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: ListasRef; origens: Lista[]; guardado: RefObject<Rascunho | null> }) {
   // `base` é o que o banco tinha quando `e` partiu dele. Se outra pessoa muda a lista, `e` recebe a mudança e segue.
-  const [{ base, e }, setEstado] = useState(() => ({ base: lista, e: estruturaDe(lista) }));
+  const [{ base, e }, setEstado] = useState<Rascunho>(() => guardado.current ?? { base: lista, e: estruturaDe(lista) });
   if (lista !== base) {
     const mudou = !mesma(estruturaDe(lista), estruturaDe(base));
     setEstado({ base: lista, e: mudou ? juntarEstrutura(estruturaDe(base), e, estruturaDe(lista)) : e });
   }
+  useEffect(() => { guardado.current = { base, e }; }, [guardado, base, e]);
   const [aberta, setAberta] = useState<Aberta | null>(null);
   const [recado, setRecado] = useState('');
   const [erro, setErro] = useState<string | null>(null);
@@ -304,7 +325,7 @@ function Editor({ lista, refs, origens }: { lista: Lista; refs: ListasRef; orige
 
       <Folha aberta={!!campoAberto} titulo={`Alterar ${campoAberto?.nome ?? 'campo'}`} aoFechar={fechar}>
         {campoAberto && (
-          <MudarCampo key={campoAberto.id} campo={campoAberto} aoMudar={(novo) => mudar(mudarCampos(e, (c) => (c.id === novo.id ? novo : c)))}
+          <MudarCampo key={campoAberto.id} campo={campoAberto} aoMudar={(mudanca) => mudar(mudarCampos(e, (c) => (c.id === campoAberto.id ? { ...c, ...mudanca } : c)))}
             aoRemover={() => { mudar(removerCampo(e, campoAberto.id), `${campoAberto.nome} foi para "Campos removidos".`); focarTitulo(); }} />
         )}
       </Folha>
@@ -317,7 +338,7 @@ function Editor({ lista, refs, origens }: { lista: Lista; refs: ListasRef; orige
         }))} />
       </Folha>
       <Folha aberta={aberta?.qual === 'unidades'} titulo="Unidades" aoFechar={fechar}>
-        <MudarUnidades unidades={e.unidades} aoMudar={(unidades) => mudar({ ...e, unidades })} />
+        <MudarUnidades unidades={e.unidades} aoMudar={(unidades) => mudar(unidades ? { ...e, unidades } : e)} />
       </Folha>
       <Folha aberta={aberta?.qual === 'puxar'} titulo="Puxar produtos de outra lista" aoFechar={fechar}>
         <div className={estilos.semBorda}>
@@ -341,6 +362,8 @@ function Editor({ lista, refs, origens }: { lista: Lista; refs: ListasRef; orige
 /** Campos, grupos e unidades de uma lista. As regras do banco só deixam o organizador mudar. */
 export function EditorLista({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) {
   const { lista, jaViu } = useLista(id);
+  // Fica aqui, e não no Editor, para não se perder se a busca falhar: a lista sai da tela até o servidor responder.
+  const guardado = useRef<Rascunho | null>(null);
   const listas = useListas(); // organizador lê todas, e quem não organiza não passa daqui
   if (!lista) return <SemLista id={id} jaViu={jaViu} />;
   if (!eu.organizador) {
@@ -351,5 +374,5 @@ export function EditorLista({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) 
       </>
     );
   }
-  return <Editor lista={lista} refs={{ listas: new Map(listas.map((l) => [l.id, l])), negadas: new Set() }} origens={servemDeOrigem(listas, id)} />;
+  return <Editor lista={lista} refs={{ listas: new Map(listas.map((l) => [l.id, l])), negadas: new Set() }} origens={servemDeOrigem(listas, id)} guardado={guardado} />;
 }

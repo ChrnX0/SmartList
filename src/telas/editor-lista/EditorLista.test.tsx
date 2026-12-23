@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+// As telas de lista com os dados de mentira: o que acontece com o que a pessoa digitou quando o banco muda ou falha.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { arrumarLista } from '../../dominio/estrutura';
+import { lista, membro } from '../../dominio/exemplos';
+import type { Espaco, Lista } from '../../dominio/tipos';
+
+const banco = vi.hoisted(() => ({
+  listas: [] as unknown[], espacos: [] as unknown[], situacao: { confirmado: true, falhou: false }, salvar: vi.fn(), criarEspaco: vi.fn(), criarLista: vi.fn(),
+}));
+vi.mock('../../dados/listas', () => ({
+  NOME_MAXIMO: 80, salvarEstrutura: banco.salvar, criarEspaco: banco.criarEspaco, criarLista: banco.criarLista,
+  useListas: () => banco.listas, useEspacos: () => banco.espacos, useSituacaoListas: () => banco.situacao,
+  useListasRef: () => ({ listas: new Map(), negadas: new Set() }),
+}));
+vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
+const { EditorLista } = await import('./EditorLista');
+const { NovaLista } = await import('./NovaLista');
+const { ListaSimples } = await import('../lista/ListaSimples');
+
+const PEDIDO = arrumarLista(lista({
+  nome: 'Pedido', unidades: ['kg'],
+  campos: [{ id: 'p', nome: 'Produto', tipo: 'texto' }, { id: 't', nome: 'Tipo', tipo: 'escolha', opcoes: ['Massa'] }, { id: 'q', nome: 'Quantidade', tipo: 'quantidade' }],
+}));
+const PRODUTOS = arrumarLista(lista({ id: 'l2', nome: 'Produtos', campos: [{ id: 's', nome: 'Sabor', tipo: 'texto' }] }));
+const olga = membro({ id: 'olga', uid: 'olga', organizador: true });
+const bia = membro({ id: 'bia', uid: 'bia' });
+const FABRICA: Espaco = { id: 's1', nome: 'Fábrica', ordem: 1, papeis: {}, criadores: ['bia'], arquivado: false };
+
+/** O banco manda uma novidade e a tela se refaz. */
+let tela: ReturnType<typeof render>;
+let mostrar = () => <></>;
+const chega = (novo: Partial<typeof banco>) => act(() => { Object.assign(banco, novo); tela.rerender(mostrar()); });
+const abrir = (oQue: () => React.JSX.Element) => { mostrar = oQue; tela = render(oQue()); };
+const abrirEditor = () => abrir(() => <EditorLista id="l1" eu={olga} />);
+
+const tocar = (nome: string) => fireEvent.click(screen.getByRole('button', { name: nome }));
+const caixa = (rotulo: string) => screen.getByRole<HTMLInputElement>('textbox', { name: rotulo });
+const escrever = (rotulo: string, value: string) => fireEvent.change(caixa(rotulo), { target: { value } });
+const comTipo = (mais: object): Lista => ({ ...PEDIDO, campos: PEDIDO.campos.map((c) => (c.id === 't' ? { ...c, ...mais } : c)) });
+const salvo = () => { tocar('Salvar campos'); return banco.salvar.mock.lastCall![1] as Lista; };
+const tipoSalvo = () => salvo().campos.find((c) => c.id === 't');
+
+beforeEach(() => {
+  // O jsdom não abre janelas `dialog` sozinho.
+  HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
+  HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
+  Object.assign(banco, { listas: [PEDIDO, PRODUTOS], espacos: [FABRICA], situacao: { confirmado: true, falhou: false } });
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
+
+// ---------- Folha aberta enquanto outra pessoa muda ----------
+
+test('folha do campo: "Pronto" leva só o que a pessoa mudou', () => {
+  abrirEditor();
+  tocar('Alterar Tipo');
+  chega({ listas: [comTipo({ opcoes: ['Picolé', 'Massa'] }), PRODUTOS] });
+  escrever('Nome do campo', 'Linha');
+  tocar('Pronto');
+  tocar('Alterar Linha');
+  expect(caixa('Opções, uma em cada linha').value).toBe('Picolé\nMassa');
+  chega({ listas: [comTipo({ opcoes: ['Picolé', 'Massa'], nome: 'Da outra' }), PRODUTOS] });
+  escrever('Opções, uma em cada linha', 'Pote');
+  tocar('Pronto');
+  expect(tipoSalvo()).toMatchObject({ nome: 'Linha', opcoes: ['Pote'] });
+});
+
+test('folha do campo: o que não foi tocado acompanha a outra pessoa, e voltar ao que era não conta como mudança', () => {
+  abrirEditor();
+  tocar('Alterar Tipo');
+  escrever('Opções, uma em cada linha', 'Pote');
+  escrever('Opções, uma em cada linha', 'Massa');
+  chega({ listas: [comTipo({ opcoes: ['Picolé'], nome: 'Linha' }), PRODUTOS] });
+  expect(caixa('Nome do campo').value).toBe('Linha');
+  tocar('Pronto');
+  expect(tipoSalvo()).toMatchObject({ nome: 'Linha', opcoes: ['Picolé'] });
+});
+
+test('folha das unidades: sem mudar nada, "Pronto" não desfaz as da outra pessoa', () => {
+  abrirEditor();
+  tocar('Alterar unidades');
+  chega({ listas: [{ ...PEDIDO, unidades: ['kg', 'caixa'] }, PRODUTOS] });
+  tocar('Pronto');
+  expect(salvo().unidades).toEqual(['kg', 'caixa']);
+  tocar('Alterar unidades');
+  escrever('Unidades, uma em cada linha', 'pote');
+  tocar('Pronto');
+  expect(salvo().unidades).toEqual(['pote']);
+});
+
+// ---------- O que ainda não foi salvo ----------
+
+test('a busca falha com o editor aberto: nada da lista fica na tela, e o que não foi salvo volta com ela', () => {
+  abrirEditor();
+  tocar('Alterar Produto');
+  escrever('Nome do campo', 'Sabor');
+  tocar('Pronto');
+  chega({ listas: [], situacao: { confirmado: false, falhou: true } });
+  expect(screen.queryByText('Sabor')).toBeNull();
+  chega({ listas: [comTipo({ nome: 'Linha' }), PRODUTOS], situacao: { confirmado: true, falhou: false } });
+  expect(salvo().campos.map((c) => c.nome)).toEqual(['Sabor', 'Linha', 'Quantidade']);
+});
+
+test('fechar a página pergunta antes só quando há mudança', () => {
+  const pergunta = () => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; };
+  abrirEditor();
+  expect(pergunta()).toBe(false);
+  tocar('Descer Produto');
+  expect(pergunta()).toBe(true);
+  tocar('Subir Produto');
+  expect(pergunta()).toBe(false);
+});
+
+test('campo novo que puxa de outra lista guarda o nome dela', () => {
+  abrirEditor();
+  tocar('Novo campo');
+  escrever('Nome do campo', 'Sabor');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Tipo' }), { target: { value: 'referencia' } });
+  tocar('Incluir campo');
+  expect(salvo().campos.at(-1)).toMatchObject({ nome: 'Sabor', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos' });
+});
+
+// ---------- Antes de o servidor confirmar ----------
+
+test('lista que some: "Carregando" até o servidor confirmar, e só então "não tem mais acesso"', () => {
+  const texto = () => screen.getByRole('status').textContent;
+  abrir(() => <ListaSimples id="l1" eu={bia} />);
+  chega({ listas: [], situacao: { confirmado: false, falhou: false } });
+  expect(texto()).toBe('Carregando a lista…');
+  chega({ situacao: { confirmado: true, falhou: false } });
+  expect(texto()).toBe('Você não tem mais acesso a esta lista.');
+  chega({ situacao: { confirmado: false, falhou: true } });
+  expect(texto()).toBe('Você não tem mais acesso a esta lista.');
+});
+
+const abrirNova = (eu = olga) => abrir(() => <NovaLista eu={eu} busca="?modelo=compras" />);
+
+test.each([['organizadora', olga], ['quem pode criar', bia]])('nova lista, %s: espera os espaços chegarem', (_nome, eu) => {
+  Object.assign(banco, { espacos: [], situacao: { confirmado: false, falhou: false } });
+  abrirNova(eu);
+  expect(screen.getByText('Carregando os espaços…')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByText(/Você não pode criar listas/)).toBeNull();
+  chega({ espacos: [FABRICA] }); // a cópia do aparelho já basta
+  expect(screen.getByText('Espaço: Fábrica')).toBeTruthy();
+});
+
+test('nova lista: confirmado que não há espaço, a organizadora cria o primeiro e os demais são avisados', () => {
+  banco.espacos = [];
+  abrirNova();
+  expect(caixa('Nome do espaço').value).toBe('Geral');
+  cleanup();
+  abrirNova(bia);
+  expect(screen.getByText(/Você não pode criar listas aqui/)).toBeTruthy();
+});
+
+test('nova lista sem internet: com a cópia, cria; sem ela, a organizadora ainda cria e os demais sabem por quê', () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  Object.assign(banco, { situacao: { confirmado: false, falhou: false } });
+  abrirNova(bia);
+  expect(screen.getByText('Espaço: Fábrica')).toBeTruthy();
+  chega({ espacos: [] });
+  expect(screen.getByText('Sem internet, não dá para saber onde você pode criar listas.')).toBeTruthy();
+  cleanup();
+  abrirNova();
+  tocar('Criar lista');
+  expect(banco.criarEspaco).toHaveBeenCalledWith('Geral');
+});

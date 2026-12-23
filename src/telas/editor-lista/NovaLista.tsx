@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
-import { criarEspaco, criarLista, NOME_MAXIMO, useEspacos } from '../../dados/listas';
+import { criarEspaco, criarLista, NOME_MAXIMO, useEspacos, useSituacaoListas } from '../../dados/listas';
 import { MODELOS } from '../../dominio/modelos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -8,6 +8,7 @@ import { Campo, Escolha } from '../../ui/Campo';
 import linhas from '../../ui/Linhas.module.css';
 import { irPara } from '../../ui/rota';
 import { Topo } from '../../ui/Topo';
+import { useConectado } from '../../ui/useConectado';
 import { lembrarAberta } from '../inicio/Inicio';
 import estilos from '../inicio/Inicio.module.css';
 import { ehBase, NOMES_MODELOS, type Base } from '../inicio/modelos';
@@ -43,7 +44,13 @@ export function NovaLista({ eu, busca }: { eu: EmpresaAtual['eu']; busca: string
   const [campo, campoEspaco] = [useRef<HTMLInputElement>(null), useRef<HTMLInputElement>(null)];
   const espacos = useEspacos().filter((e) => !e.arquivado && (eu.organizador || e.criadores.includes(eu.uid)));
   const espaco = espacos.find((e) => e.id === espacoId) ?? espacos[0];
+  const { confirmado, falhou } = useSituacaoListas();
+  const conectado = useConectado();
   useEffect(() => lembrarAberta('nova'), []);
+
+  // A cópia do aparelho pode estar incompleta: sem espaço nela, só o servidor diz se não há mesmo. Sem internet, quem
+  // organiza cria o primeiro assim mesmo, como no início.
+  const naoSeSabe = !espaco && !confirmado && (conectado || !eu.organizador);
 
   function escolher(b: Base | null) {
     setBase(b);
@@ -64,7 +71,14 @@ export function NovaLista({ eu, busca }: { eu: EmpresaAtual['eu']; busca: string
   return (
     <>
       <Topo titulo="Nova lista" />
-      {!espaco && !eu.organizador ? <Bloco className={estilos.pilha}><p>Você não pode criar listas aqui. Peça a quem organiza a empresa.</p></Bloco>
+      {naoSeSabe ? (
+        <Bloco className={estilos.pilha}>
+          <p role="status">
+            {falhou ? 'Não foi possível carregar os espaços. O app continua tentando.'
+              : conectado ? 'Carregando os espaços…' : 'Sem internet, não dá para saber onde você pode criar listas.'}
+          </p>
+        </Bloco>
+      ) : !espaco && !eu.organizador ? <Bloco className={estilos.pilha}><p>Você não pode criar listas aqui. Peça a quem organiza a empresa.</p></Bloco>
         : !base ? <EscolherModelo aoEscolher={escolher} /> : (
           <Bloco>
             <form className={estilos.pilha} onSubmit={criar} noValidate>

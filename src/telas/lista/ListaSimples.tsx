@@ -20,7 +20,8 @@ export function SemLista({ id, jaViu }: { id: string; jaViu: boolean }) {
   const recusada = useRef(false); // continua valendo depois que a pessoa dispensa o aviso
   if (useRecusas().some((op) => op.caminho.endsWith(`/listas/${id}`) && op.descricao.startsWith('Criação'))) recusada.current = true;
   const texto = recusada.current ? 'Esta lista não foi criada.'
-    : jaViu ? 'Você não tem mais acesso a esta lista.'
+    // Sem confirmação, pode ser só a busca recomeçando, como quando a pessoa vira organizadora.
+    : jaViu && (confirmado || falhou) ? 'Você não tem mais acesso a esta lista.'
     : confirmado ? 'Esta lista não existe ou você não tem acesso a ela.'
     : falhou ? 'Não foi possível carregar a lista. O app continua tentando.'
     : conectado ? 'Carregando a lista…' : 'Esta lista ainda não está neste aparelho. Ela abre quando a internet voltar.';
