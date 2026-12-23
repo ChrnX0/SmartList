@@ -590,9 +590,12 @@ Os passos 3 a 6 são do dono. Os guias estão prontos: `ensaio.md`, `dominio.md`
 **Limites conhecidos:**
 - A rotina não refaz datas de conclusão: seria preciso ler todos os itens abertos todo dia. O item continua concluído; só a data falta.
 - Se os avisos de saída e de volta de uma pessoa se perderem os dois, o acesso da primeira passagem não é retirado.
-- Um papel tirado à mão enquanto um convite está aplicado pela metade pode voltar na madrugada. Tirar de novo resolve.
+- Um papel tirado à mão enquanto um convite está aplicado pela metade pode voltar uma vez, na madrugada. Tirar de novo resolve, porque o convite sai assim que todos os papéis são dados. Exceção: se a gravação do próprio papel falhar sempre em uma das listas, o convite fica, e o papel volta a cada noite até isso ser corrigido.
 - Convite de quem entrou há mais de um dia, se editado depois, é tratado como já usado.
-- Numa lista que já passe de 100 campos, uma mudança que o app faça em duas gravações pode ser recusada. Não testado; nenhuma lista chega perto.
+- Lista com mais de 100 campos (só existe se foi criada antes do limite): editar funciona, mesmo quando o app faz duas gravações; renomear com 130 campos foi aceito. Duplicar é recusado, porque a cópia é uma lista nova.
+- Lista no limite: se dois organizadores mudam o mesmo campo sem internet, a segunda mudança é recusada, porque o campo ficaria em duas versões e a lista cresceria.
+- Um campo guardado em duas versões ocupa duas vagas, no app e na regra, até o servidor juntar as versões.
+- Se o aviso de criação de uma cópia se perder, ela ganha os papéis que a original tem na noite da rotina, não os do dia em que foi feita.
 - O emulador não dispara agendamentos: o teste confere o horário configurado e chama o código, mas o relógio do Google nunca foi exercitado.
 
 ---
@@ -614,14 +617,18 @@ Os passos 3 a 6 são do dono. Os guias estão prontos: `ensaio.md`, `dominio.md`
 
 Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e `listaId` nos registros de erro, `PRONTO` ou `FALTOU` no bloco do Cloud Shell.
 
+**Antes do uso real, em tarefa própria, logo depois da 13:**
+- [ ] **(a) `pendentes.ts` em IndexedDB.** Hoje, se o navegador morre de repente, o registro do envio se perde: a baixa é enviada, mas o app não conta a pendência nem avisa se ela for recusada.
+- [ ] **(b) Posse da referência em `acessos.ts`.** Quando quem assinou a referência perde a leitura da origem, a posse volta a quem criou a lista, **só se essa pessoa lê a origem agora**, conferido na mesma transação.
+
 **Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
 
 **Avaliadas na Tarefa 13, com prova, sem mudar o código:**
 
 | Onde | O defeito existe? | Consequência | Recomendação |
 |---|---|---|---|
-| `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigir antes do uso real:** guardar os registros em IndexedDB |
-| `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigir:** devolver a posse a quem criou a lista, se ele ainda lê a origem |
+| `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigir antes do uso real:** item (a), acima |
+| `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigir antes do uso real:** item (b), acima |
 | `sessao.ts`, marca `saindo` | Só se a saída falhar no meio e a marca ficar | A pessoa entra e, ao reabrir, é levada de volta à tela de entrar, uma vez | Corrigir junto da próxima mudança em `sessao.ts` |
 | `sessao.ts`, cópia sem dono | Só forçando: não achei caminho no app que separe a cópia do dono | Dados da pessoa anterior ficam no aparelho; não aparecem na tela | Deixar para a revisão final |
 | `conclusao.ts` | Sim, raro: relógio do celular atrasado, ou desfazer e baixar antes de o servidor olhar | Só a data de conclusão sai errada, e ela ainda não aparece na tela | Deixar |
