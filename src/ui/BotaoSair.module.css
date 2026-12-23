@@ -10,6 +10,7 @@
 
 .dialogo p {
   margin: 0 0 var(--espaco);
+  overflow-wrap: anywhere;
 }
 
 .acoes {

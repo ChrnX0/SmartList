@@ -5,16 +5,24 @@ import { TextoRecusas } from './AvisoRecusa';
 import { Botao } from './Botao';
 import estilos from './BotaoSair.module.css';
 
-function textoPendentes(pendentes: number, incerto: boolean): string {
+function textoPendentes(pendentes: number, incerto: boolean, conferindo: boolean): string {
   if (pendentes === 1) return '1 alteração ainda não foi enviada. Se sair agora, ela será perdida.';
   if (pendentes > 1) return `${pendentes} alterações ainda não foram enviadas. Se sair agora, elas serão perdidas.`;
   if (incerto) return 'Pode haver alterações que ainda não foram enviadas. Se sair agora, elas serão perdidas.';
+  if (conferindo) return 'O app ainda está conferindo o que aconteceu. Se sair agora, você não vai ficar sabendo.';
   // "Enviado" não é "aceito": por isso o texto não promete que tudo valeu.
   return 'Não há mais nada para enviar. Você já pode sair.';
 }
 
-/** Sai do app. Se houver algo não enviado ou recusado, mostra o que é e pergunta antes. */
-export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: Operacao[] }) {
+interface Props {
+  pendentes: number;
+  recusas: Operacao[];
+  avisos: string[]; // o que mais a pessoa perderia de vista
+  conferindo: boolean; // algum desses avisos ainda espera o servidor
+}
+
+/** Sai do app. Se houver algo não enviado, recusado ou que a pessoa precise saber, mostra o que é e pergunta antes. */
+export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const [aberto, setAberto] = useState(false);
   const [incerto, setIncerto] = useState(false); // o Firestore ainda pode ter algo na fila
@@ -51,7 +59,7 @@ export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: 
   return (
     <>
       {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
-      <Botao aria-disabled={saindo} onClick={() => tentar(sair)}>Sair</Botao>
+      <Botao aria-disabled={saindo} onClick={() => tentar(() => sair(avisos.length > 0))}>Sair</Botao>
       {erro && <p role="alert">Não foi possível sair. Tente de novo.</p>}
       <dialog ref={dialogo} className={estilos.dialogo} aria-labelledby="sair-aviso" onClose={() => setAberto(false)}>
         {aberto && (
@@ -59,7 +67,8 @@ export function BotaoSair({ pendentes, recusas }: { pendentes: number; recusas: 
             {/* O texto muda com o aviso aberto quando a internet volta; o leitor de tela precisa anunciar. */}
             <div id="sair-aviso" aria-live="polite">
               <TextoRecusas recusas={recusas} />
-              <p>{textoPendentes(pendentes, incerto)}</p>
+              {avisos.map((aviso) => <p key={aviso}>{aviso}</p>)}
+              <p>{textoPendentes(pendentes, incerto, conferindo)}</p>
             </div>
             <div className={estilos.acoes}>
               <Botao principal onClick={fechar}>Continuar aqui</Botao>

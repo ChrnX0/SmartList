@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { abrirEmpresa, useSituacao, vigiarEmpresa, type Situacao } from './dados/empresa';
+import { vigiarCancelamentos } from './dados/cancelamentos';
+import { abrirEmpresa, mostrarConvites, useSituacao, vigiarEmpresa, type Situacao } from './dados/empresa';
 import { configFaltando } from './dados/firebase';
 import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
 import { useSessao, type Sessao } from './dados/sessao';
@@ -8,6 +9,7 @@ import { nomeOuEmail } from './dominio/convite';
 import { Entrar } from './telas/entrar/Entrar';
 import { AceitarConvite } from './telas/inicio/AceitarConvite';
 import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
+import { useAvisosDeCancelamento } from './telas/pessoas/Cancelamentos';
 import { Pessoas } from './telas/pessoas/Pessoas';
 import { Aviso } from './ui/Aviso';
 import { AvisoRecusa } from './ui/AvisoRecusa';
@@ -18,16 +20,22 @@ import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
 import { Escolha } from './ui/Campo';
 import { useConectado } from './ui/useConectado';
+import { useFocoDeVolta } from './ui/useFocoDeVolta';
 import estilos from './App.module.css';
 
 /** A empresa aberta ou, para quem não tem, como conseguir uma. */
-function MinhaEmpresa({ situacao, email, aoEntrar }: { situacao: Situacao; email: string; aoEntrar: (empresaId: string) => void }) {
-  const { estado, atual, empresas, convites, convidados, aberta, daCopia } = situacao;
+function MinhaEmpresa({ situacao, email, aoEntrar, aoEsconder, aoMostrar }: {
+  situacao: Situacao; email: string; aoEntrar: (empresaId: string) => void; aoEsconder: (botao: Element) => void; aoMostrar: (botao: Element) => void;
+}) {
+  const { estado, atual, empresas, convites, escondidos, convidados, aberta, daCopia } = situacao;
   const conectado = useConectado();
   return (
     <>
       {/* Pessoa em uma empresa também pode ser convidada para outra. */}
-      {convites.map((c) => <AceitarConvite key={c.empresaId} convite={c} email={email} aoEntrar={aoEntrar} />)}
+      {convites.map((c) => <AceitarConvite key={c.empresaId} convite={c} email={email} aoEntrar={aoEntrar} aoEsconder={aoEsconder} />)}
+      {escondidos > 0 && (
+        <Bloco className={estilos.conteudo}><Botao onClick={(e) => aoMostrar(e.currentTarget)}>Mostrar convites escondidos</Botao></Bloco>
+      )}
       {estado === 'sem-empresa' && <CriarEmpresa principal={convites.length === 0} />}
       {/* Fica na tela enquanto a outra empresa carrega: se sumisse, quem usa teclado perderia o lugar. */}
       {aberta && empresas.length > 1 && (
@@ -65,8 +73,11 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const [aviso, setAviso] = useState<string | null>(null);
   const [entrouEm, setEntrouEm] = useState<string | null>(null);
   const antes = useRef({ estado, atual });
+  const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
+  const cancelamentos = useAvisosDeCancelamento();
 
   useEffect(() => vigiarEmpresa(usuario), [usuario]);
+  useEffect(() => vigiarCancelamentos(), [usuario.uid]);
 
   useEffect(() => {
     const { estado: estadoAntes, atual: era } = antes.current;
@@ -102,10 +113,19 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
           document.getElementById('titulo')?.focus();
         }}
       />
-      <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm} />
+      <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm}
+        aoEsconder={(botao) => {
+          sumindo.current = botao;
+          setAviso('Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".');
+        }}
+        aoMostrar={(botao) => {
+          sumindo.current = botao;
+          setAviso(null);
+          mostrarConvites();
+        }} />
       <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
         <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{usuario.displayName?.trim() && usuario.email && <small>{usuario.email}</small>}</p>
-        <BotaoSair pendentes={pendentes} recusas={recusas} />
+        <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
       </Bloco>
       <Aviso texto={aviso} acao={{ rotulo: 'Fechar', aoTocar: () => setAviso(null) }} />
     </>

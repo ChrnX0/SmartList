@@ -391,17 +391,19 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 **O que é:** criar a empresa, convidar por e-mail Google e ver quem faz parte.
 
 **Files:**
-- Create: `src/dados/empresa.ts`, `src/telas/inicio/CriarEmpresa.tsx`, `src/telas/inicio/AceitarConvite.tsx`, `src/telas/pessoas/Pessoas.tsx`
+- Create: `src/dados/{empresa,cancelamentos,escondidos}.ts`, `src/ui/useFocoDeVolta.ts`, `src/telas/inicio/CriarEmpresa.tsx`, `src/telas/inicio/AceitarConvite.tsx`, `src/telas/pessoas/{Pessoas,Cancelamentos}.tsx`
 - Modify: `src/App.tsx`
 - Test: `tests/e2e/empresa.spec.ts`
 
 **Interfaces:**
 - Consumes: `useSessao`, `enviar` (com `esperado`, ver Tarefa 6)
-- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`
+- Produces: `useEmpresa(): { empresa: Empresa; eu: Membro; membros: Map<string, Membro> } | null`; `criarEmpresa(nome: string): Promise<string>`; `convidar(c: Omit<Convite,'id'|'criadoPor'|'nomeEmpresa'|'convidadoPorNome'>): void`; `aceitarConvite(c: Convite): Promise<void>`; `mudarOrganizador(uid: string, valor: boolean): void`; `removerMembro(uid: string): void`; `cancelarConvite(email: string): void`; `useCancelamentos(): Cancelamento[]`; `vigiarCancelamentos(): () => void`; `esconderConvite(c: ConviteRecebido): Promise<void>`; `mostrarConvites(): void`; `useSituacao().escondidos: number`
 
 - [ ] **Step 1: teste que falha.** Ana cria "Sorvetes Teste" e convida `Bia@Teste.com`; Bia entra com `bia@teste.com`, vê o convite com os nomes informados (Ana, Sorvetes Teste) e o e-mail da própria conta, aceita e aparece em Pessoas; Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convite; Ana não vê opção de remover a si mesma; Ana remove Bia, que tinha outro convite pendente, e Bia não consegue voltar.
 - [ ] **Step 2:** implementar. O e-mail é gravado em minúsculas. `convidar` grava também `nomeEmpresa` e `convidadoPorNome`, tirados de `useEmpresa`: antes de aceitar, a pessoa só pode ler o convite. A tela do convite mostra o e-mail da conta que entrou e trata os dois nomes como informados por quem convidou, não verificados: "Quem convidou informou: Ana, de Sorvetes Teste". `removerMembro` apaga o membro e o convite do mesmo e-mail (em minúsculas) no mesmo lote, exista ou não o convite. Após convidar, o botão "Compartilhar link" usa `navigator.share`, com cópia para a área de transferência como reserva. Criar empresa e aceitar convite exigem internet; offline, o botão explica isso.
 - [ ] **Step 3:** PASS. Commit `feat: empresa e convites`.
+- [ ] **Step 4: cancelar convite.** Vale sem internet. Apagar o convite dá certo mesmo que a pessoa já tenha entrado, então o resultado vem do servidor, depois do apagamento, com o convite lido primeiro e a lista de membros em seguida: "já entrou" (com o botão de remover), "cancelado" ou "há um convite valendo" (outro organizador refez). Fica guardado no aparelho até a pessoa tocar em "Entendi", em todas as abas; como as recusas, espera por quem cancelou se outra conta entrar. "Sair" pergunta antes se falta o resultado ou se há um que não seja "cancelado"; quem confirma sai e o perde. Na empresa aberta, o aviso acompanha a lista. Cancelar e convidar de novo sem internet: se a fila se perder, ou se o convite novo for igual ao antigo, o app avisa que o cancelamento pode não ter sido aceito. Convidar como organizador pede confirmação. **Limite:** o aviso só aparece dentro de Pessoas; quem ficou sem empresa só o vê na pergunta de sair.
+- [ ] **Step 5: esconder convite recebido.** Só neste aparelho e nesta conta; precisa de internet. Guarda o `createTime` do convite, lido pela API REST porque o SDK do navegador não o entrega: refeito, mesmo igual, aparece de novo; só alterado, continua escondido. As chaves `smartlist:escondidos:` e `smartlist:fora:` saem logo depois da cópia do Firestore, ao sair ou quando outra pessoa entra.
 
 ### Task 9: Espaços e criação de listas
 

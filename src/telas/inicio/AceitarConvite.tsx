@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { aceitarConvite, type ConviteRecebido } from '../../dados/empresa';
+import { aceitarConvite, esconderConvite, type ConviteRecebido } from '../../dados/empresa';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
 import { useConectado } from '../../ui/useConectado';
@@ -13,15 +13,20 @@ function explicar(falha: unknown): string {
   return 'Não foi possível aceitar o convite. Tente de novo.';
 }
 
-interface Props { convite: ConviteRecebido; email: string; aoEntrar: (empresaId: string) => void }
+const explicarEsconder = (falha: unknown) =>
+  `Não foi possível esconder o convite. ${faltouInternet(falha) ? 'Verifique a internet e tente de novo.' : 'Tente de novo.'}`;
+
+interface Props { convite: ConviteRecebido; email: string; aoEntrar: (empresaId: string) => void; aoEsconder: (botao: Element) => void }
 
 /** Um convite recebido. Os nomes foram digitados por quem convidou, e o texto não os trata como conferidos. */
-export function AceitarConvite({ convite, email, aoEntrar }: Props) {
+export function AceitarConvite({ convite, email, aoEntrar, aoEsconder }: Props) {
   const { estado, erro, enviar } = useEnvio(explicar);
+  const esconder = useEnvio(explicarEsconder);
   const conectado = useConectado();
   const id = useId();
   const parado = estado === 'parado';
-  const pode = estado === 'travou' || (conectado && parado);
+  const livre = conectado && parado && esconder.estado === 'parado'; // uma coisa de cada vez
+  const pode = estado === 'travou' || livre;
   return (
     <Bloco className={estilos.pilha}>
       <p id={`${id}-quem`}>Quem convidou informou: {convite.convidadoPorNome}, de {convite.nomeEmpresa}</p>
@@ -39,6 +44,17 @@ export function AceitarConvite({ convite, email, aoEntrar }: Props) {
       <p id={`${id}-rede`}>{!conectado && 'Aceitar convite precisa de internet.'}</p>
       <p role="status">{estado === 'demorando' && 'Está demorando mais que o normal. O app continua tentando.'}</p>
       <p role="alert">{erro}</p>
+      <Botao aria-disabled={!livre} aria-describedby={`${id}-quem ${id}-esconder`}
+        onClick={({ currentTarget: botao }) => {
+          if (livre) void esconder.enviar(async () => { await esconderConvite(convite); aoEsconder(botao); });
+        }}>
+        {esconder.estado === 'parado' ? 'Esconder convite' : 'Escondendo…'}
+      </Botao>
+      {/* Não é recusa: nada sai do aparelho, e quem convidou não fica sabendo. O texto não pode sugerir o contrário. */}
+      <p id={`${id}-esconder`} className={estilos.apoio}>
+        Esconder vale só neste aparelho. O convite continua valendo.{!conectado && ' Esconder também precisa de internet.'}
+      </p>
+      <p role="alert">{esconder.erro}</p>
     </Bloco>
   );
 }

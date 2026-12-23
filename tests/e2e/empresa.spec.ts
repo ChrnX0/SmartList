@@ -202,6 +202,7 @@ test('convidar de novo não apaga os papéis do convite; dá para torná-lo de o
   await campoEmail(page).fill(zeca);
   await page.getByRole('checkbox', { name: /Organizador/ }).check();
   await botao(page, 'Convidar').click();
+  await botao(page, 'Convidar como organizador').click();
   await expect.poll(() => lerNoServidor(`${e}/convites/${zeca}`)).toMatchObject({ organizador: true, papeisLista: { l1: 'editor' }, papeisEspaco: { s1: 'baixa' } });
   await expect(convidados(page)).toContainText('Organizador');
 });
@@ -337,6 +338,468 @@ test('Ana torna Bia organizadora com o app dela aberto, e as ações aparecem e 
   await expect(campoEmail(daBia)).toBeHidden();
   await daBia.context().close();
 });
+
+// ---------- Cancelar convite ----------
+
+const cancelar = (page: Page, email: string) => botao(page, `Cancelar convite de ${email}`);
+const folhaCancelar = (page: Page) => page.getByRole('dialog', { name: 'Cancelar convite' });
+const jaEntrou = (page: Page, email: string) => page.getByRole('alert').filter({ hasText: `${email} já entrou em Sorvetes Teste.` });
+const pendencias = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((c) => c.startsWith('smartlist:pendente:')).length);
+/** Espera a gravação chegar à fila do Firestore, no disco: só então fechar a aba não a perde. */
+const naFila = (page: Page) => expect.poll(() => page.evaluate(async () => {
+  const nome = (await indexedDB.databases()).find((b) => b.name?.startsWith('firestore/'))!.name!;
+  const banco = await new Promise<IDBDatabase>((sim, nao) => {
+    const pedido = indexedDB.open(nome);
+    pedido.onsuccess = () => sim(pedido.result);
+    pedido.onerror = () => nao(pedido.error);
+  });
+  const quantas = await new Promise<number>((sim) => {
+    const pedido = banco.transaction('mutations').objectStore('mutations').count();
+    pedido.onsuccess = () => sim(pedido.result);
+  });
+  banco.close();
+  return quantas;
+})).toBeGreaterThan(0);
+
+/** Ana organiza a empresa e Bia tem um convite que ainda não aceitou. */
+async function anaConvidouBia(page: Page, mais: object = {}) {
+  const [ana, bia] = [pessoa('Ana'), pessoa('Bia')];
+  await abrir(page, ana);
+  const e = await criarEmpresa(page, 'Sorvetes Teste');
+  await convidarDireto(e, bia.email, mais);
+  await expect(convidados(page)).toContainText(bia.email);
+  return { ana, bia, e };
+}
+/** Bia aceita sem passar pela tela. A conta Google pode trazer o e-mail com maiúsculas. */
+const entrarDireto = (e: string, bia: Pessoa) => semRegras((b) => setDoc(doc(b, `${e}/membros/${bia.sub}`), {
+  uid: bia.sub, nome: 'Bia', email: bia.email.toUpperCase(), fotoUrl: '', organizador: false, avisos: {},
+}));
+
+test('cancelar convite: a confirmação mostra e-mail e papel, desistir não grava, e só o servidor confirma', async ({ page }) => {
+  const { bia, e } = await anaConvidouBia(page, { organizador: true });
+  await cancelar(page, bia.email).click();
+  await expect(folhaCancelar(page)).toContainText(bia.email);
+  await expect(folhaCancelar(page)).toContainText(/organizador/);
+  await expect(botao(page, 'Manter convite')).toBeFocused();
+  await botao(page, 'Manter convite').click();
+  await expect(folhaCancelar(page)).toBeHidden();
+  await expect(cancelar(page, bia.email)).toBeFocused();
+  expect(await pendencias(page)).toBe(0);
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeDefined();
+
+  await cancelar(page, bia.email).click();
+  await botao(page, 'Cancelar convite').click();
+  await expect(page.getByText(`O convite de ${bia.email} para Sorvetes Teste foi cancelado.`)).toBeVisible();
+  await expect(convidados(page)).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeFocused(); // o botão tocado sumiu com a linha
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeUndefined();
+
+  // Olga convida Bia outra vez: o recado não pode continuar dizendo que não há convite.
+  await convidarDireto(e, bia.email);
+  await expect(convidados(page)).toContainText(bia.email);
+  await expect(page.getByText(/foi cancelado/)).toBeHidden();
+  await expect(page.getByText(`Há um convite valendo para ${bia.email}`)).toBeVisible();
+  await botao(page, 'Entendi').click();
+  await expect(page.getByText(/Há um convite valendo/)).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeFocused();
+});
+
+test('cancelar sem internet: não diz que cancelou até o servidor confirmar', async ({ page }) => {
+  const { bia, e } = await anaConvidouBia(page);
+  await semInternet(page, true);
+  await cancelar(page, bia.email).click();
+  await expect(folhaCancelar(page)).toContainText(/comum/);
+  await botao(page, 'Cancelar convite').click();
+  await expect(page.getByText(`O convite de ${bia.email} só deixa de valer quando a internet voltar.`)).toBeVisible();
+  await expect(page.getByText('Sem conexão · 1 alteração pendente', { exact: true })).toBeVisible();
+  await expect(page.getByText(/foi cancelado/)).toBeHidden();
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeDefined();
+
+  await semInternet(page, false);
+  await expect(page.getByText(`O convite de ${bia.email} para Sorvetes Teste foi cancelado.`)).toBeVisible({ timeout: 20_000 });
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeUndefined();
+  await expect(page.getByText(/aceita/)).toBeHidden();
+});
+
+test('Bia aceita antes de o cancelamento chegar: Ana fica sabendo que ela entrou e a remove por ali', async ({ page, browser }) => {
+  const { bia, e } = await anaConvidouBia(page);
+  const daBia = await outroAparelho(browser, bia);
+  await expect(convitesNaTela(daBia)).toBeVisible();
+  await semInternet(page, true);
+  await cancelar(page, bia.email).click();
+  await botao(page, 'Cancelar convite').click();
+  await botao(daBia, 'Aceitar convite').click();
+  await expect(linha(daBia, 'Bia')).toBeVisible();
+
+  await semInternet(page, false);
+  await expect(jaEntrou(page, bia.email)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/foi cancelado/)).toBeHidden();
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeUndefined(); // apagar deu certo, e mesmo assim ela está dentro
+
+  await botao(page, 'Remover Bia').click();
+  await expect(page.getByRole('dialog', { name: 'Bia' })).toContainText('Remover Bia?');
+  await expect(botao(page, 'Cancelar')).toBeFocused();
+  await botao(page, 'Remover').click();
+  await expect(jaEntrou(page, bia.email)).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeFocused();
+  await expect(daBia.getByText('Você não faz mais parte de Sorvetes Teste.')).toBeVisible({ timeout: 20_000 });
+  await daBia.context().close();
+});
+
+test('Bia aceita com o app da Ana fechado: ao reabrir, Ana fica sabendo, em todas as abas', async ({ page, context }) => {
+  const { bia, e } = await anaConvidouBia(page);
+  await semInternet(page, true);
+  await cancelar(page, bia.email).click();
+  await botao(page, 'Cancelar convite').click();
+  await naFila(page);
+  await page.close();
+  await entrarDireto(e, bia);
+
+  await context.setOffline(false);
+  const [uma, outra] = [await context.newPage(), await context.newPage()];
+  for (const aba of [uma, outra]) await vigiarTexto(aba, 'foi cancelado');
+  for (const aba of [uma, outra]) await aba.goto('/');
+  for (const aba of [uma, outra]) await expect(jaEntrou(aba, bia.email)).toBeVisible({ timeout: 20_000 });
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeUndefined();
+  await uma.reload(); // o aviso só some com toque
+  await expect(jaEntrou(uma, bia.email)).toBeVisible();
+  for (const aba of [uma, outra]) expect(await piscou(aba)).toBeNull();
+  await botao(uma, 'Entendi').click();
+  for (const aba of [uma, outra]) await expect(jaEntrou(aba, bia.email)).toBeHidden();
+});
+
+test('a aba que cancelou fecha antes de a internet voltar: a outra aba dá o resultado', async ({ page, context }) => {
+  const { bia, e } = await anaConvidouBia(page);
+  const outra = await context.newPage();
+  await outra.goto('/');
+  await expect(convidados(outra)).toContainText(bia.email);
+  await semInternet(page, true);
+  await cancelar(page, bia.email).click();
+  await botao(page, 'Cancelar convite').click();
+  await expect(outra.getByText(/só deixa de valer quando a internet voltar/)).toBeVisible();
+  await naFila(page);
+  await page.close();
+  await entrarDireto(e, bia);
+  await context.setOffline(false);
+  await expect(jaEntrou(outra, bia.email)).toBeVisible({ timeout: 30_000 });
+  await expect(outra.getByText(/foi cancelado/)).toBeHidden();
+});
+
+test('convidar e cancelar sem internet, fechar e reabrir: nenhuma das duas vira alarme falso', async ({ page, context }) => {
+  await abrir(page, pessoa('Ana'));
+  const e = await criarEmpresa(page, 'Sorvetes Teste');
+  const bia = pessoa('Bia').email;
+  await semInternet(page, true);
+  await campoEmail(page).fill(bia);
+  await botao(page, 'Convidar').click();
+  await expect(botao(page, 'Compartilhar link')).toBeVisible();
+  await cancelar(page, bia).click();
+  await botao(page, 'Cancelar convite').click();
+  await expect(botao(page, 'Compartilhar link')).toBeHidden(); // não há mais convite para mandar o link
+  await naFila(page);
+  await page.close();
+  await context.setOffline(false);
+  const aba = await context.newPage();
+  await aba.goto('/');
+  await expect(aba.getByText(`O convite de ${bia} para Sorvetes Teste foi cancelado.`)).toBeVisible({ timeout: 20_000 });
+  await tudoEnviado(aba);
+  await expect(aba.getByText(/aceita/)).toBeHidden();
+  expect(await lerNoServidor(`${e}/convites/${bia}`)).toBeUndefined();
+});
+
+/** Ana cancela o convite sem internet, e ele fica esperando para ser enviado. */
+async function cancelarSemInternet(page: Page, email: string) {
+  await semInternet(page, true);
+  await cancelar(page, email).click();
+  await botao(page, 'Cancelar convite').click();
+  await expect(page.getByText(/só deixa de valer quando a internet voltar/)).toBeVisible();
+}
+/** A sessão da Ana cai e Caio usa o aparelho: a cópia do Firestore é apagada com tudo o que não foi enviado. */
+async function perderFila(page: Page, ana: Pessoa) {
+  await page.evaluate(() => window.bancada!.derrubarSessao());
+  await expect(botao(page, 'Entrar com Google')).toBeVisible();
+  await semInternet(page, false);
+  await entrarComo(page, pessoa('Caio'));
+  await expect(botao(page, 'Criar empresa')).toBeVisible({ timeout: 20_000 });
+  await botao(page, 'Sair').click();
+  await expect(botao(page, 'Entrar com Google')).toBeVisible({ timeout: 20_000 });
+  await entrarComo(page, ana);
+  await expect(page.getByRole('heading', { name: 'Sorvetes Teste' })).toBeVisible({ timeout: 20_000 });
+}
+const perguntaSair = (page: Page) => page.getByRole('dialog').filter({ has: botao(page, 'Continuar aqui') });
+
+test('sair com o aviso "já entrou" na tela: pergunta antes, e quem confirma sai', async ({ page }) => {
+  const { bia, e } = await anaConvidouBia(page);
+  await cancelarSemInternet(page, bia.email);
+  await entrarDireto(e, bia);
+  await semInternet(page, false);
+  await expect(jaEntrou(page, bia.email)).toBeVisible({ timeout: 20_000 });
+  await botao(page, 'Sair').click();
+  await expect(perguntaSair(page)).toContainText(`${bia.email} já entrou em Sorvetes Teste.`);
+  await botao(page, 'Continuar aqui').click();
+  await expect(jaEntrou(page, bia.email)).toBeVisible();
+  await botao(page, 'Sair').click();
+  await perguntaSair(page).getByRole('button', { name: 'Sair', exact: true }).click();
+  await expect(botao(page, 'Entrar com Google')).toBeVisible({ timeout: 20_000 });
+});
+
+test('a internet volta com a pergunta de sair aberta: não diz que já pode sair antes de saber se Bia entrou', async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      const texto = document.querySelector('dialog[open]')?.textContent ?? '';
+      if (texto.includes('já pode sair') && !texto.includes('já entrou')) sessionStorage.setItem('piscou', texto);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  const { bia, e } = await anaConvidouBia(page);
+  await cancelarSemInternet(page, bia.email);
+  await entrarDireto(e, bia);
+  await botao(page, 'Sair').click();
+  await expect(perguntaSair(page)).toContainText('1 alteração ainda não foi enviada.');
+  await semInternet(page, false);
+  await expect(perguntaSair(page)).toContainText('já pode sair', { timeout: 20_000 });
+  await expect(perguntaSair(page)).toContainText(`${bia.email} já entrou em Sorvetes Teste.`);
+  expect(await piscou(page)).toBeNull();
+});
+
+test('cancelar e convidar de novo sem internet, e a fila se perde: as duas são avisadas', async ({ page }) => {
+  const { ana, bia, e } = await anaConvidouBia(page, { papeisLista: { l1: 'editor' } });
+  await cancelarSemInternet(page, bia.email);
+  await campoEmail(page).fill(bia.email);
+  await botao(page, 'Convidar').click();
+  await expect(convidados(page)).toContainText(bia.email);
+  await perderFila(page, ana);
+  const aviso = page.getByRole('alert').filter({ hasText: '2 alterações podem não ter sido aceitas' });
+  await expect(aviso).toContainText(`Cancelar o convite de ${bia.email}; Convite para ${bia.email}`, { timeout: 20_000 });
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toMatchObject({ papeisLista: { l1: 'editor' } });
+});
+
+test('cancelar e convidar de novo sem internet, fechar e reabrir: vale o convite novo, sem alarme falso', async ({ page, context }) => {
+  const { bia, e } = await anaConvidouBia(page, { papeisLista: { l1: 'editor' } });
+  await cancelarSemInternet(page, bia.email);
+  await campoEmail(page).fill(bia.email);
+  await botao(page, 'Convidar').click();
+  await expect(convidados(page)).toContainText(bia.email);
+  await naFila(page);
+  await page.close();
+  await context.setOffline(false);
+  const aba = await context.newPage();
+  await aba.goto('/');
+  await expect.poll(async () => (await lerNoServidor(`${e}/convites/${bia.email}`))?.papeisLista, { timeout: 20_000 }).toEqual({});
+  await tudoEnviado(aba);
+  await expect(aba.getByText(/aceita/)).toBeHidden();
+});
+
+test('"há um convite valendo" acompanha a lista: Bia entra, e Ana fica sabendo e pode remover', async ({ page }) => {
+  const { ana, bia, e } = await anaConvidouBia(page);
+  await cancelarSemInternet(page, bia.email);
+  await perderFila(page, ana);
+  await expect(page.getByText(`Há um convite valendo para ${bia.email}`)).toBeVisible({ timeout: 20_000 });
+  await entrarDireto(e, bia);
+  await expect(jaEntrou(page, bia.email)).toBeVisible();
+  await expect(botao(page, 'Remover Bia')).toBeVisible();
+  // Quem deixou de organizar não tem o botão: o texto diz a quem pedir.
+  const uid = await uidDe(page);
+  await semRegras((b) => updateDoc(doc(b, `${e}/membros/${uid}`), { organizador: false }));
+  await expect(jaEntrou(page, bia.email)).toContainText('peça a um organizador');
+  await expect(botao(page, 'Remover Bia')).toBeHidden();
+});
+
+test('"há um convite valendo" acompanha a lista: outro organizador cancela, e o aviso muda', async ({ page }) => {
+  const { ana, bia, e } = await anaConvidouBia(page);
+  await cancelarSemInternet(page, bia.email);
+  await perderFila(page, ana);
+  await expect(page.getByText(`Há um convite valendo para ${bia.email}`)).toBeVisible({ timeout: 20_000 });
+  await semRegras((b) => deleteDoc(doc(b, `${e}/convites/${bia.email}`)));
+  await expect(page.getByText(`O convite de ${bia.email} para Sorvetes Teste foi cancelado.`)).toBeVisible();
+  await expect(page.getByText(/Há um convite valendo/)).toBeHidden();
+});
+
+test('quem não organiza não vê os convites pendentes nem como cancelar', async ({ page }) => {
+  await abrir(page, pessoa('Bia'));
+  const uid = await uidDe(page);
+  const e = await montarEmpresa('Sorvetes Teste', [olga, { uid, nome: 'Bia', email: 'b@teste.com' }]);
+  await convidarDireto(e, 'caio@teste.com');
+  await expect(linha(page, 'Olga')).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(convidados(page)).toBeHidden();
+  await expect(page.getByText('caio@teste.com')).toBeHidden();
+  await expect(page.getByRole('button', { name: /Cancelar convite/ })).toHaveCount(0);
+});
+
+test('convidar organizador pede confirmação; desistir não grava e guarda o que foi digitado', async ({ page }) => {
+  await abrir(page, pessoa('Ana'));
+  const e = await criarEmpresa(page, 'Sorvetes Teste');
+  const bia = pessoa('Bia').email;
+  await campoEmail(page).fill(bia);
+  await page.getByRole('checkbox', { name: /Organizador/ }).check();
+  await botao(page, 'Convidar').click();
+  const folha = page.getByRole('dialog', { name: 'Convidar organizador' });
+  await expect(folha).toContainText(bia);
+  await expect(folha).toContainText('acesso a tudo');
+  await expect(botao(page, 'Voltar')).toBeFocused();
+  await botao(page, 'Voltar').click();
+  await expect(folha).toBeHidden();
+  await expect(botao(page, 'Convidar')).toBeFocused();
+  await expect(campoEmail(page)).toHaveValue(bia);
+  expect(await pendencias(page)).toBe(0);
+  expect(await lerNoServidor(`${e}/convites/${bia}`)).toBeUndefined();
+
+  await botao(page, 'Convidar').click();
+  await botao(page, 'Convidar como organizador').click();
+  await expect(folha).toBeHidden();
+  await expect.poll(() => lerNoServidor(`${e}/convites/${bia}`)).toMatchObject({ organizador: true });
+});
+
+// ---------- Esconder convite recebido ----------
+
+const mostrarEscondidos = (page: Page) => botao(page, 'Mostrar convites escondidos');
+const doAparelho = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((c) => /^smartlist:(fora|escondidos):/.test(c)));
+
+/** Bia tem um convite da Olga e o escondeu neste aparelho. */
+async function biaEscondeu(page: Page) {
+  const bia = pessoa('Bia');
+  const e = await montarEmpresa('Sorvetes Teste', [olga]);
+  await convidarDireto(e, bia.email);
+  await abrir(page, bia);
+  await botao(page, 'Esconder convite').click();
+  await expect(convitesNaTela(page)).toBeHidden();
+  await expect(mostrarEscondidos(page)).toBeVisible();
+  return { bia, e };
+}
+const refazer = async (e: string, email: string) => {
+  await semRegras((b) => deleteDoc(doc(b, `${e}/convites/${email}`)));
+  await convidarDireto(e, email);
+};
+
+test('Bia esconde o convite, recarrega e o traz de volta; nada muda no servidor', async ({ page }) => {
+  const bia = pessoa('Bia');
+  const e = await montarEmpresa('Sorvetes Teste', [olga]);
+  await convidarDireto(e, bia.email);
+  const antes = await lerNoServidor(`${e}/convites/${bia.email}`);
+  await abrir(page, bia);
+  await expect(page.getByText('Esconder vale só neste aparelho. O convite continua valendo.')).toBeVisible();
+  await botao(page, 'Esconder convite').click();
+  await expect(convitesNaTela(page)).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: 'Convite escondido só neste aparelho.' })).toBeVisible();
+  await expect(page.locator('#titulo')).toBeFocused();
+  await expect(page.locator('body')).not.toContainText(/recus|avisad|avisamos/i);
+  expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toEqual(antes);
+
+  await vigiarTexto(page, 'Quem convidou informou');
+  await page.reload();
+  await expect(mostrarEscondidos(page)).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await piscou(page)).toBeNull();
+
+  // Só mudou o que o convite dá: continua sendo o mesmo, e continua escondido.
+  await semRegras((b) => updateDoc(doc(b, `${e}/convites/${bia.email}`), { organizador: true }));
+  await page.reload();
+  await expect(mostrarEscondidos(page)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(convitesNaTela(page)).toBeHidden();
+
+  await mostrarEscondidos(page).click();
+  await expect(convitesNaTela(page)).toBeVisible();
+  await expect(page.getByText(/Você vai entrar como organizador/)).toBeVisible();
+  await expect(mostrarEscondidos(page)).toBeHidden();
+  await expect(page.locator('#titulo')).toBeFocused();
+  await botao(page, 'Aceitar convite').click();
+  await expect(linha(page, 'Bia')).toBeVisible();
+});
+
+test('convite apagado e refeito igual aparece de novo, com o app aberto ou fechado no intervalo', async ({ page, context }) => {
+  const { bia, e } = await biaEscondeu(page);
+  await refazer(e, bia.email);
+  await expect(convitesNaTela(page)).toBeVisible();
+  await expect(mostrarEscondidos(page)).toBeHidden();
+
+  await botao(page, 'Esconder convite').click();
+  await expect(mostrarEscondidos(page)).toBeVisible();
+  await page.close();
+  await refazer(e, bia.email);
+  const aba = await context.newPage();
+  await aba.goto('/');
+  await expect(convitesNaTela(aba)).toBeVisible();
+  await expect(mostrarEscondidos(aba)).toBeHidden();
+});
+
+test('Bia vai para outro campo enquanto o convite é escondido: o foco fica com ela', async ({ page }) => {
+  const bia = pessoa('Bia');
+  const e = await montarEmpresa('Sorvetes Teste', [olga]);
+  await convidarDireto(e, bia.email);
+  await abrir(page, bia);
+  let liberar!: () => void;
+  const espera = new Promise<void>((sim) => { liberar = sim; });
+  await page.route('**/documents:runQuery', async (r) => { await espera; await r.continue(); });
+  await botao(page, 'Esconder convite').click();
+  await expect(botao(page, 'Escondendo…')).toBeVisible();
+  await campoNome(page).click();
+  liberar();
+  await expect(mostrarEscondidos(page)).toBeVisible();
+  await expect(campoNome(page)).toBeFocused();
+  await campoNome(page).blur();
+  await convidarDireto(e, bia.email, { convidadoPorNome: 'Olga Lima' }); // uma novidade qualquer do banco
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+});
+
+test('sem conseguir perguntar ao servidor, o escondido continua assim e reaparece quando der', async ({ page }) => {
+  const { bia, e } = await biaEscondeu(page);
+  await page.route('**/documents:runQuery', (rota) => rota.abort());
+  await refazer(e, bia.email);
+  await page.reload();
+  await expect(mostrarEscondidos(page)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(convitesNaTela(page)).toBeHidden();
+  await page.unroute('**/documents:runQuery');
+  await expect(convitesNaTela(page)).toBeVisible({ timeout: 25_000 });
+});
+
+test('esconder que falha é avisado, e sem internet o botão explica', async ({ page }) => {
+  const bia = pessoa('Bia');
+  await convidarDireto(await montarEmpresa('Sorvetes Teste', [olga]), bia.email);
+  await abrir(page, bia);
+  await page.route('**/documents:runQuery', (rota) => rota.abort());
+  await botao(page, 'Esconder convite').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Não foi possível esconder o convite' })).toBeVisible();
+  await expect(convitesNaTela(page)).toBeVisible();
+  await semInternet(page, true);
+  await expect(botao(page, 'Esconder convite')).toHaveAccessibleDescription(/precisa de internet/);
+  await botao(page, 'Esconder convite').click({ force: true });
+  await expect(convitesNaTela(page)).toBeVisible();
+});
+
+for (const como of ['tocou em Sair', 'a sessão caiu'] as const) {
+  test(`outra conta no mesmo aparelho não herda nada do que Bia escondeu: ${como}`, async ({ page }) => {
+    const { bia, e } = await biaEscondeu(page);
+    const caio = pessoa('Caio');
+    await convidarDireto(e, caio.email);
+    const uid = await uidDe(page);
+    await page.evaluate((u) => localStorage.setItem(`smartlist:fora:${u}`, '[]'), uid);
+    if (como === 'tocou em Sair') await botao(page, 'Sair').click();
+    else await page.evaluate(() => window.bancada!.derrubarSessao());
+    await expect(botao(page, 'Entrar com Google')).toBeVisible();
+    if (como === 'a sessão caiu') {
+      // A mesma pessoa voltando encontra tudo como deixou.
+      await entrarComo(page, bia);
+      await expect(mostrarEscondidos(page)).toBeVisible();
+      await expect(convitesNaTela(page)).toBeHidden();
+      await page.evaluate(() => window.bancada!.derrubarSessao());
+      await expect(botao(page, 'Entrar com Google')).toBeVisible();
+    }
+    await entrarComo(page, caio);
+    await expect(convitesNaTela(page)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(`Você entrou com ${caio.email}`)).toBeVisible();
+    await expect(mostrarEscondidos(page)).toBeHidden();
+    expect(await doAparelho(page)).toEqual([]);
+
+    // Bia volta depois de os dados dela terem saído do aparelho: o convite aparece.
+    await botao(page, 'Sair').click();
+    await expect(botao(page, 'Entrar com Google')).toBeVisible();
+    await entrarComo(page, bia);
+    await expect(convitesNaTela(page)).toBeVisible({ timeout: 20_000 });
+  });
+}
 
 // ---------- Criar e aceitar precisam de internet ----------
 
@@ -640,11 +1103,16 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
     await page.goto('/');
     await usarLetra(page, letra);
-    const medir = async () => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu')).toEqual([]);
+    const medir = async (menos = '') => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu' && d !== menos)).toEqual([]);
 
     await entrarComo(page, eu);
     await expect(convitesNaTela(page)).toBeVisible();
     await medir();
+    await botao(page, 'Esconder convite').click();
+    await expect(mostrarEscondidos(page)).toBeVisible();
+    await medir();
+    await mostrarEscondidos(page).click();
+    await expect(convitesNaTela(page)).toBeVisible();
     await botao(page, 'Criar empresa').click();
     await expect(page.getByText('Digite o nome da empresa.')).toBeVisible();
     await medir();
@@ -659,6 +1127,32 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await botao(page, 'Convidar').click();
     await expect(convidados(page)).toBeVisible();
     await medir();
+    await campoEmail(page).fill(`mais.${eu.email}`);
+    await page.getByRole('checkbox', { name: /Organizador/ }).check();
+    await botao(page, 'Convidar').click();
+    await expect(botao(page, 'Convidar como organizador')).toBeVisible();
+    await medir('cortado: INPUT ""'); // o e-mail digitado, atrás da folha, rola dentro do campo como em qualquer outro
+    await botao(page, 'Convidar como organizador').click();
+    await expect(convidados(page).getByRole('listitem')).toHaveCount(2);
+    await cancelar(page, `outra.${eu.email}`).click();
+    await expect(botao(page, 'Manter convite')).toBeVisible();
+    await medir();
+    // Entrou um instante antes: o aviso traz o botão com o nome comprido.
+    await semRegras((b) => setDoc(doc(b, `${e}/membros/outra`), { uid: 'outra', nome: `X${COMPRIDO.replaceAll(' ', '')}`, email: `outra.${eu.email}`, fotoUrl: '', organizador: false, avisos: {} }));
+    await expect(folhaCancelar(page)).toBeHidden(); // já é da casa: não há mais o que cancelar
+    await cancelar(page, `mais.${eu.email}`).click();
+    await botao(page, 'Cancelar convite').click();
+    await expect(page.getByText(/foi cancelado/)).toBeVisible();
+    await medir();
+    await semRegras((b) => setDoc(doc(b, `${e}/membros/mais`), { uid: 'mais', nome: `Y${COMPRIDO.replaceAll(' ', '')}`, email: `mais.${eu.email}`, fotoUrl: '', organizador: false, avisos: {} }));
+    await expect(page.getByRole('button', { name: /^Remover Y/ })).toBeVisible();
+    await medir();
+    // O servidor tinha dito "cancelado"; a pergunta de sair vale pelo que está na tela agora.
+    await botao(page, 'Sair').click();
+    await expect(perguntaSair(page)).toContainText(`mais.${eu.email} já entrou`);
+    await medir();
+    await botao(page, 'Continuar aqui').click();
+    await botao(page, 'Entendi').click();
     await page.getByRole('button', { name: /^Alterar Maria/ }).click();
     await expect(botao(page, 'Remover da empresa')).toBeVisible();
     await medir();

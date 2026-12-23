@@ -8,7 +8,7 @@ type Escuta = { alvo: string; dados: (s: unknown) => void; falhou: (e: unknown) 
 const falso = vi.hoisted(() => ({ escutas: [] as unknown[], ler: vi.fn<(caminho: string) => Promise<unknown>>() }));
 const escutas = falso.escutas as Escuta[];
 
-vi.mock('./firebase', () => ({ db: {}, auth: { currentUser: null } }));
+vi.mock('./firebase', () => ({ db: {}, auth: { currentUser: null }, app: { options: { projectId: 'p' } }, enderecoFirestore: 'http://banco' }));
 vi.mock('firebase/firestore', async (original) => ({
   ...(await original<typeof import('firebase/firestore')>()),
   collection: (_: unknown, caminho: string) => caminho,
@@ -109,4 +109,29 @@ test('pergunta que não chegou ao servidor é repetida, mesmo com a cópia do ap
   falso.ler.mockResolvedValue(cadastro);
   await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
   expect(result.current.empresas).toHaveLength(1);
+});
+
+test('ao voltar para o app, convite escondido que foi refeito igual aparece, mesmo com a escuta muda', async () => {
+  parar();
+  localStorage.setItem('smartlist:escondidos:ana', '{"e1":"2026-12-22T10:00:00.1Z","e2":"2026-12-22T10:00:00.2Z"}');
+  const criados = (e1: string) => ['e1', 'e2'].map((e) => ({ document: { name: `projects/p/databases/(default)/documents/empresas/${e}/convites/ana@teste.com`, createTime: e === 'e1' ? e1 : '2026-12-22T10:00:00.2Z' } }));
+  const buscar = vi.fn<typeof fetch>().mockImplementation(async () => Response.json(criados('2026-12-22T10:00:00.1Z')));
+  vi.stubGlobal('fetch', buscar);
+  await act(async () => { parar = vigiarEmpresa({ uid: 'ana', email: 'ana@teste.com', getIdToken: async () => 'token' } as unknown as User); });
+  const { result } = renderHook(() => useSituacao());
+  const convite = (e: string) => ({ id: 'ana@teste.com', ref: { parent: { parent: { id: e } } }, data: () => ({ email: 'ana@teste.com' }) });
+  await act(async () => {
+    escuta('grupo:membros')!.dados(lista([]));
+    escuta('grupo:convites')!.dados(lista([convite('e1'), convite('e2')]));
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(buscar).toHaveBeenCalled();
+  expect(result.current).toMatchObject({ convites: [], escondidos: 2 });
+
+  buscar.mockImplementation(async () => Response.json(criados('2026-12-22T11:00:00Z')));
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(0); });
+  expect(result.current.convites).toMatchObject([{ empresaId: 'e1' }]);
+  expect(result.current.escondidos).toBe(1);
+  expect(localStorage.getItem('smartlist:escondidos:ana')).toBe('{"e2":"2026-12-22T10:00:00.2Z"}');
+  vi.unstubAllGlobals();
 });

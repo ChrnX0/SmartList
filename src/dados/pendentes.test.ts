@@ -235,6 +235,56 @@ test('renomear duas vezes: o nome final confirma as duas; se nenhuma chegou, avi
   expect(await (await abrirAba()).conferirAntigas()).toHaveLength(2);
 });
 
+const convite = (dados: object = {}) => ({ email: 'bia', papeisLista: {}, ...dados });
+const criar = { caminho: 'convites/bia', descricao: 'Convite', esperado: convite() };
+const cancelar = { caminho: 'convites/bia', descricao: 'Cancelar convite', esperado: null, antes: convite({ papeisLista: { l1: 'editor' } }) };
+const recriar = { ...criar, descricao: 'Convite de novo', recria: true } as const;
+/** Faz as gravações, perde a resposta de todas e devolve o que o app avisa ao abrir de novo com o servidor assim. */
+async function reabrirCom(servidor: Record<string, unknown> | null, ...ops: Parameters<Modulo['enviar']>[0][]) {
+  localStorage.clear();
+  p = await abrirAba();
+  for (const op of ops) p.enviar(op, nunca);
+  falso.lerDoServidor.mockResolvedValue(documento(servidor));
+  return (await (await abrirAba()).conferirAntigas()).map((op) => `${op.descricao}${op.incerta ? ' (incerta)' : ''}`);
+}
+
+test('criar e apagar o mesmo documento em seguida, em qualquer ordem: a mais nova confirma a anterior', async () => {
+  expect(await reabrirCom(null, criar, cancelar)).toEqual([]);
+  expect(await reabrirCom(convite(), cancelar, recriar)).toEqual([]);
+  // Apagar que não valeu, sem nada depois que o explique, continua sendo avisado.
+  expect(await reabrirCom(convite(), criar, cancelar)).toEqual(['Cancelar convite (incerta)']);
+});
+
+test('cancelar e convidar de novo, e a fila se perde: o convite antigo não confirma nenhuma das duas', async () => {
+  expect(await reabrirCom(convite({ papeisLista: { l1: 'editor' } }), cancelar, recriar))
+    .toEqual(['Cancelar convite (incerta)', 'Convite de novo (incerta)']);
+});
+
+test('convidar de novo igual ao que era: não dá para saber se o cancelamento chegou, então avisa', async () => {
+  expect(await reabrirCom(convite(), { ...cancelar, antes: convite() }, recriar)).toEqual(['Cancelar convite (incerta)']);
+  expect(await reabrirCom(convite(), { ...cancelar, antes: undefined }, recriar)).toEqual(['Cancelar convite (incerta)']);
+});
+
+test('remover que não valeu continua avisado, mesmo que depois a pessoa tenha mudado de papel', async () => {
+  const remover = { caminho: 'membros/bia', descricao: 'Remover Bia', esperado: null };
+  const papel = { caminho: 'membros/bia', descricao: 'Tirar Bia da organização', esperado: { organizador: false } };
+  expect(await reabrirCom({ organizador: false }, remover, papel)).toEqual(['Remover Bia (incerta)']);
+});
+
+test('gravação posterior que foi recusada não confirma a anterior', async () => {
+  const reabrirComRecusa = async (servidor: Record<string, unknown> | null, antes: typeof criar | typeof cancelar, recusada: typeof recriar | typeof cancelar) => {
+    localStorage.clear();
+    p = await abrirAba();
+    p.enviar(antes, nunca);
+    p.enviar(recusada, () => Promise.reject(negada));
+    await vi.waitFor(() => expect(p.haRecusas()).toBe(true));
+    falso.lerDoServidor.mockResolvedValue(documento(servidor));
+    return (await (await abrirAba()).conferirAntigas()).map((op) => op.descricao);
+  };
+  expect(await reabrirComRecusa(null, criar, cancelar)).toEqual(['Convite']);
+  expect(await reabrirComRecusa(convite(), cancelar, recriar)).toEqual(['Cancelar convite']);
+});
+
 test('sem permissão para conferir: avisa que pode não ter sido aceita', async () => {
   p.enviar(baixa, nunca);
   falso.lerDoServidor.mockRejectedValue(negada);

@@ -8,9 +8,11 @@ import {
 import { useSyncExternalStore } from 'react';
 import { lerEmail, nomeOuEmail } from '../dominio/convite';
 import type { Convite, Empresa, Membro } from '../dominio/tipos';
+import { esquecerCancelamento, registrarCancelamento } from './cancelamentos';
+import { chaveEscondidos, criacaoDosConvites, gravarEscondidos, lerEscondidos, type Escondidos } from './escondidos';
 import { auth, db } from './firebase';
 import { ler } from './itens';
-import { enviar, type Json } from './pendentes';
+import { enviar, operacoesDaPessoa, type Json } from './pendentes';
 
 export interface EmpresaAtual { empresa: Empresa; eu: Membro; membros: Map<string, Membro> }
 /** Convite para quem está usando o app. O `id` dele é o e-mail, então a empresa vai à parte. */
@@ -25,8 +27,10 @@ export interface Situacao {
   atual: EmpresaAtual | null;
   /** Todas de que a pessoa participa. O nome vem vazio até ser lido. */
   empresas: { id: string; nome: string }[];
-  /** Os que dá para aceitar: não traz os de empresa em que a pessoa já está. */
+  /** Os que dá para aceitar: não traz os de empresa em que a pessoa já está, nem os escondidos. */
   convites: ConviteRecebido[];
+  /** Quantos daria para aceitar, mas a pessoa escondeu neste aparelho. */
+  escondidos: number;
   /** Quem foi convidado e ainda não entrou. Só organizador pode ver; para os outros, vazio. */
   convidados: Convite[];
   /** A empresa que está na tela, mesmo enquanto os dados dela carregam. */
@@ -44,6 +48,7 @@ const vazio = () => ({
   meus: new Map<string, Membro>(), // `lidos` sem as de `fora`: é o que vale
   confirmado: false, // o servidor já respondeu "de quais empresas participo?"
   recebidos: null as ConviteRecebido[] | null, // null: ainda não se sabe
+  escondidos: {} as Escondidos, // convites que não aparecem neste aparelho
   empresas: new Map<string, Empresa>(),
   membros: new Map<string, Map<string, Membro>>(), // por empresa
   daCopia: new Set<string>(), // empresas com `membros` ainda sem confirmação do servidor
@@ -54,7 +59,7 @@ const vazio = () => ({
 });
 let d = vazio();
 
-const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], convidados: [], aberta: null, daCopia: false };
+const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, daCopia: false };
 let situacao = PROCURANDO;
 const observadores = new Set<() => void>();
 
@@ -77,13 +82,16 @@ function montar(): Situacao {
   const id = aberta();
   const atual = id ? montarAtual(id) : null;
   const daCasa = new Set([...(atual?.membros.values() ?? [])].map((m) => m.email.toLowerCase()));
+  // O convite aceito continua no banco até o servidor liberar as listas. Só dá para saber que ele já foi
+  // aceito depois que o servidor diz de quais empresas a pessoa participa.
+  const recebidos = d.confirmado ? (d.recebidos ?? []).filter((c) => !d.meus.has(c.empresaId)) : [];
+  const convites = recebidos.filter((c) => !Object.hasOwn(d.escondidos, c.empresaId));
   return {
     estado: estadoDaBusca(id, atual),
     atual,
     empresas: [...d.meus.keys()].sort().map((e) => ({ id: e, nome: d.empresas.get(e)?.nome ?? '' })),
-    // O convite aceito continua no banco até o servidor liberar as listas. Só dá para saber que ele já foi
-    // aceito depois que o servidor diz de quais empresas a pessoa participa.
-    convites: d.confirmado ? (d.recebidos ?? []).filter((c) => !d.meus.has(c.empresaId)) : [],
+    convites,
+    escondidos: recebidos.length - convites.length,
     convidados: (atual?.eu.organizador && d.feitos.get(atual.empresa.id) || []).filter((c) => !daCasa.has(c.email)),
     aberta: id,
     daCopia: id !== null && d.daCopia.has(id),
@@ -198,6 +206,7 @@ function repetirMaisTarde() {
     tentativas++;
     for (const id of d.fora) void conferirCadastro(id);
     sincronizar(true);
+    void conferirEscondidos();
   }, Math.min(10_000 * 2 ** tentativas, 5 * 60_000));
 }
 
@@ -247,9 +256,14 @@ async function conferirCadastro(id: string) {
   publicar();
 }
 
-/** Outra aba descobriu que a pessoa saiu de uma empresa ou voltou para ela. */
-function aoMudarFora(evento: StorageEvent) {
-  if (!d.usuario || evento.key !== chaveFora(d.usuario.uid)) return;
+/** Outra aba descobriu que a pessoa saiu de uma empresa ou voltou para ela, ou escondeu e mostrou convites. */
+function aoMudarOutraAba(evento: StorageEvent) {
+  if (!d.usuario) return;
+  if (evento.key === chaveEscondidos(d.usuario.uid)) {
+    d.escondidos = lerEscondidos(d.usuario.uid) ?? {};
+    publicar();
+  }
+  if (evento.key !== chaveFora(d.usuario.uid)) return;
   const antes = d.fora;
   d.fora = new Set(lerFora(d.usuario.uid));
   for (const id of antes) {
@@ -305,6 +319,7 @@ function ouvirRecebidos(email: string) {
     if (!s.empty || !s.metadata.fromCache || d.recebidos) {
       d.recebidos = s.docs.map((c) => ({ ...ler<Convite>(c), empresaId: c.ref.parent.parent!.id }));
     }
+    if (!s.metadata.fromCache) void conferirEscondidos();
     chegou('recebidos', s.metadata.fromCache);
   }, aoFalhar('recebidos'));
 }
@@ -341,12 +356,17 @@ export function vigiarEmpresa(usuario: User): () => void {
   d.usuario = usuario;
   try { d.aberta = localStorage.getItem(CHAVE_ABERTA); } catch { /* abre a primeira */ }
   d.fora = new Set(lerFora(usuario.uid));
+  d.escondidos = lerEscondidos(usuario.uid) ?? {};
   tentativas = 0;
   for (const id of d.fora) void conferirCadastro(id); // pode ter voltado por outro aparelho
   sincronizar();
-  window.addEventListener('storage', aoMudarFora);
+  window.addEventListener('storage', aoMudarOutraAba);
+  window.addEventListener('online', aoVoltar);
+  document.addEventListener('visibilitychange', aoVoltar);
   return () => {
-    window.removeEventListener('storage', aoMudarFora);
+    window.removeEventListener('storage', aoMudarOutraAba);
+    window.removeEventListener('online', aoVoltar);
+    document.removeEventListener('visibilitychange', aoVoltar);
     clearTimeout(nova);
     ouvindo.forEach((parar) => parar());
     ouvindo.clear();
@@ -355,6 +375,51 @@ export function vigiarEmpresa(usuario: User): () => void {
     publicar(PROCURANDO);
   };
 }
+
+// ---------- Esconder convite recebido ----------
+
+function mudarEscondidos(mudar: (e: Escondidos) => void) {
+  if (!d.usuario) return;
+  // Parte do que está guardado agora: outra aba pode ter escondido outro convite.
+  const novos = { ...(lerEscondidos(d.usuario.uid) ?? d.escondidos) };
+  mudar(novos);
+  d.escondidos = novos;
+  gravarEscondidos(d.usuario.uid, novos);
+  publicar();
+}
+
+/** Esconde só neste aparelho e nesta conta. Precisa de internet para saber qual é o convite: ver escondidos.ts. */
+export async function esconderConvite(c: ConviteRecebido): Promise<void> {
+  const estado = d;
+  const criacao = (await criacaoDosConvites(exigirUsuario()))[c.empresaId];
+  if (!criacao) throw new Error('O convite não existe mais');
+  if (estado === d) mudarEscondidos((e) => { e[c.empresaId] = criacao; });
+}
+
+export const mostrarConvites = (): void => mudarEscondidos((e) => { for (const id of Object.keys(e)) delete e[id]; });
+
+/**
+ * Traz de volta o convite que foi apagado e refeito. Só alterado, continua escondido: é o mesmo convite, e ele muda
+ * sempre que alguém libera mais uma lista. Sem resposta do servidor, fica como está.
+ */
+async function conferirEscondidos() {
+  const estado = d;
+  const antes = { ...d.escondidos };
+  if (!d.usuario || Object.keys(antes).length === 0) return;
+  try {
+    const agora = await criacaoDosConvites(d.usuario);
+    const mudou = Object.keys(antes).filter((id) => agora[id] !== antes[id]);
+    if (estado !== d || mudou.length === 0) return;
+    // Compara de novo com o que foi perguntado: a pessoa pode ter escondido o convite novo enquanto isso.
+    mudarEscondidos((e) => { for (const id of mudou) if (e[id] === antes[id]) delete e[id]; });
+  } catch (erro) {
+    console.error(erro);
+    if (estado === d) repetirMaisTarde();
+  }
+}
+
+/** Com o celular guardado, o convite pode ter sido refeito sem a escuta contar: para ela, o conteúdo é igual. */
+const aoVoltar = () => { if (document.visibilityState === 'visible') void conferirEscondidos(); };
 
 // ---------- Criar empresa e aceitar convite: só com internet ----------
 // Vão por transação, que não entra na fila do aparelho: ou vale agora ou falha. Se ficassem na fila, a pessoa
@@ -482,22 +547,38 @@ export function convidar(c: Omit<Convite, 'id' | 'criadoPor' | 'nomeEmpresa' | '
   const organizador = c.organizador || !!d.feitos.get(empresa.id)?.find((f) => f.email === email)?.organizador;
 
   const convite = doc(db, `empresas/${empresa.id}/convites/${email}`);
+  const assinatura = { criadoPor: eu.uid, nomeEmpresa: nomeOuEmail(empresa.nome, 'Empresa sem nome'), convidadoPorNome: nomeOuEmail(eu.nome, eu.email) };
   const lote = writeBatch(db);
   // Sem internet, ou antes de os convites carregarem, não dá para saber se outro organizador já convidou esta pessoa, e
   // gravar por cima apagaria os papéis. Se o convite dele for de organizador e este não, as regras recusam e a pessoa é avisada.
   // `merge` só acrescenta, mas um mapa vazio apagaria o que existe, e sem mapa o convite novo seria recusado.
   // Então cada mapa vai com um papel de reserva, tirado no mesmo lote: ninguém chega a ver o convite com ele.
   lote.set(convite, {
-    email, organizador, criadoPor: eu.uid, nomeEmpresa: nomeOuEmail(empresa.nome, 'Empresa sem nome'), convidadoPorNome: nomeOuEmail(eu.nome, eu.email),
+    email, organizador, ...assinatura,
     papeisEspaco: { ...c.papeisEspaco, [RESERVA]: 'leitor' }, papeisLista: { ...c.papeisLista, [RESERVA]: 'leitor' },
   }, { merge: true });
   lote.update(convite, new FieldPath('papeisEspaco', RESERVA), deleteField(), new FieldPath('papeisLista', RESERVA), deleteField());
 
   const esperado: Record<string, Json> = { email, organizador };
+  // Depois de um cancelamento que ainda não chegou, o convite nasce do zero: confere tudo, para não confundir com o antigo.
+  const ultima = operacoesDaPessoa().filter((op) => op.caminho === convite.path && !op.recusada).at(-1);
+  const recria = !!ultima && (ultima.esperado === null || !!ultima.recria);
+  if (recria) Object.assign(esperado, assinatura);
   for (const mapa of ['papeisEspaco', 'papeisLista'] as const) {
-    for (const [id, papel] of Object.entries(c[mapa])) esperado[`${mapa}.${id}`] = papel;
+    if (recria) esperado[mapa] = { ...(ultima.esperado?.[mapa] as Convite[typeof mapa] | undefined), ...c[mapa] };
+    else for (const [id, papel] of Object.entries(c[mapa])) esperado[`${mapa}.${id}`] = papel;
   }
-  enviar({ caminho: convite.path, descricao: `Convite para ${email}`, esperado }, () => lote.commit());
+  esquecerCancelamento({ uid: eu.uid, empresaId: empresa.id, email }); // convidou de novo: o resultado do anterior não importa
+  enviar({ caminho: convite.path, descricao: `Convite para ${email}`, esperado, ...(recria && { recria }) }, () => lote.commit());
+}
+
+/** Apaga o convite. O que aconteceu, inclusive se a pessoa entrou antes, aparece em `useCancelamentos`. */
+export function cancelarConvite(email: string): void {
+  const { empresa } = exigirEmpresa();
+  const convite = d.feitos.get(empresa.id)?.find((f) => f.email === email);
+  const { id: _, ...antes } = convite ?? { id: '' };
+  registrarCancelamento({ empresaId: empresa.id, nomeEmpresa: nomeOuEmail(empresa.nome, 'Empresa sem nome'), email },
+    convite && antes);
 }
 
 export function mudarOrganizador(uid: string, valor: boolean): void {
@@ -512,10 +593,12 @@ export function mudarOrganizador(uid: string, valor: boolean): void {
 /** Tira a pessoa da empresa. O convite dela sai junto, exista ou não: com ele, ela voltaria sozinha. */
 export function removerMembro(uid: string): void {
   const { membro, caminho } = exigirOutro(uid);
+  const { empresa, eu } = exigirEmpresa();
   const lote = writeBatch(db);
   lote.delete(doc(db, caminho));
   const email = membro.email.toLowerCase();
+  esquecerCancelamento({ uid: eu.uid, empresaId: empresa.id, email }); // quem entrou antes do cancelamento está saindo agora
   // E-mail com "/" não serve de endereço no banco, então nunca teve convite.
-  if (email && !email.includes('/')) lote.delete(doc(db, `empresas/${exigirEmpresa().empresa.id}/convites/${email}`));
+  if (email && !email.includes('/')) lote.delete(doc(db, `empresas/${empresa.id}/convites/${email}`));
   enviar({ caminho, descricao: `Remover ${nomeOuEmail(membro.nome, membro.email)} da empresa`, esperado: null }, () => lote.commit());
 }

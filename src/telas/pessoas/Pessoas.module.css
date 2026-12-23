@@ -103,3 +103,27 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* O texto ocupa a linha toda; os botões vêm embaixo, um ao lado do outro se couberem. */
+.aviso {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-medio);
+  margin: 0 0 var(--espaco);
+  padding: var(--espaco-medio);
+  background: var(--cor-pilula);
+  border-radius: var(--raio);
+}
+
+.aviso p {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aviso button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
