@@ -1320,8 +1320,9 @@ test('arquivada com uma folha aberta: a baixa fecha, o editor avisa que não sal
   arquivarPorFora();
   expect(screen.queryByRole('dialog', { name: /Baixa/ })).toBeNull();
 
+  passar(500);
   arquivarPorFora(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+  expect(screen.queryByRole('dialog', { name: /Baixa/ })).toBeNull(); // não reabre sozinha
   fireEvent.click(screen.getByRole('button', { name: 'Novo item' }));
   fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'Uva' } });
   arquivarPorFora();

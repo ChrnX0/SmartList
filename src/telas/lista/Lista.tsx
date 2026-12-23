@@ -273,6 +273,14 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const naFolha = aberta ? porId.get(aberta.id) ?? null : null;
   const naBaixa = aberta?.qual === 'baixa' && naFolha && !naFolha.excluidoEm && podeBaixar(papel) ? naFolha : null;
   const fechar = () => setAberta(null);
+  // Sem isto, a folha voltaria sozinha quando a lista fosse desarquivada. O instante de espera é para o item que passa de
+  // aberto a concluído: ele pode sumir por um desenho da tela, e a folha dele continua valendo.
+  const semFolha = aberta?.qual === 'baixa' && !naBaixa;
+  useEffect(() => {
+    if (!semFolha) return;
+    const marcado = setTimeout(() => setAberta(null), 500);
+    return () => clearTimeout(marcado);
+  }, [semFolha]);
   // Um toque abriu, trocou ou fechou uma folha: o segundo, de um toque duplo, cairia no que apareceu ali, como "Excluir item".
   const folha = rascunho ? `editor ${rascunho.id} ${perguntando}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : '';
   useLayoutEffect(() => {
