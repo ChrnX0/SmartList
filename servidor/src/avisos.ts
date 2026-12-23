@@ -1,5 +1,6 @@
 // O aviso no celular: quem recebe, com que texto, e o envio. As regras repetidas do app têm um teste que compara os dois.
 import type { DocumentData, DocumentSnapshot, FidMessage, Firestore } from './banco.js';
+import { quemLe } from './acessos.js';
 import { camposDe, idValido, leitoresDe, papeisDe, textos, versoesQueValem } from './conferir.js';
 
 /** Depois disto, o registro é velho: o Google pode repetir a entrega horas depois, e aí o aviso só confundiria. O normal são segundos. */
@@ -79,6 +80,23 @@ export function montarAviso(h: DocumentData, lista: DocumentData, autor: Documen
   return { titulo: texto(lista.nome) || 'SmartList', corpo: `${quem.slice(0, NOME_MAXIMO)} ${fez} ${item}` };
 }
 
+/**
+ * Quem pode ver o nome que veio das listas `de`: quem lê todas, pelos papéis de agora, ou quem lê esta lista (`leitores`), se a ligação
+ * daqui para lá vale agora. `leitores` e `leitoresRef` de lá não servem: podem estar atrasados.
+ */
+async function quemVeNome(db: Firestore, empresaId: string, listaId: string, lista: DocumentData, leitores: string[], de: string[], para: string[]): Promise<(uid: string) => boolean> {
+  if (de.length === 0) return () => true;
+  // Só o servidor escreve aqui. `por`: a pessoa de quem a ligação depende. Ver acessos.ts.
+  const guardado: unknown = (await db.doc(`empresas/${empresaId}/listas/${listaId}/servidor/referencias`).get()).get('aprovadas');
+  const emUso = camposEmUso(lista);
+  const aprovadas = (Array.isArray(guardado) ? guardado as { campo: string; lista: string; por: string; organizador: boolean; estado: string }[] : [])
+    .filter((a) => a.estado === 'vale' && emUso.some((c) => c.id === a.campo && c.listaRef === a.lista));
+  const le = await quemLe(db, empresaId, [...para, ...aprovadas.map((a) => a.por)], de);
+  // Nulo: quem fez a ligação saiu da empresa, e isso não a derruba.
+  const vale = new Set(aprovadas.filter((a) => a.organizador || le(a.por, a.lista) !== false).map((a) => a.lista));
+  return (uid) => de.every((l) => le(uid, l) === true || (leitores.includes(uid) && vale.has(l)));
+}
+
 // ---------- O envio ----------
 
 /**
@@ -111,9 +129,7 @@ export async function avisar(
   if (para.length === 0) return {};
   const { nome, de } = await nomeDoItem(db, empresaId, lista, item?.data());
   const autor = membros.get(h.uid);
-  // `leitoresRef` é só do servidor. Assim, uma ligação que ele ainda não conferiu não entrega o nome de uma lista fechada.
-  const podeVerNome = (uid: string) => membros.get(uid)?.organizador === true
-    || de.every((l) => textos(l.get('leitores')).includes(uid) || textos(l.get('leitoresRef')).includes(uid));
+  const podeVerNome = nome ? await quemVeNome(db, empresaId, listaId, lista, leitores, de.map((l) => l.id), para) : () => false;
 
   const envios = (await Promise.all(para.map(async (uid) => {
     const aparelhos = await db.collection(`${e}/membros/${uid}/aparelhos`).select().get();

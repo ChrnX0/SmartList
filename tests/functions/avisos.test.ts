@@ -222,7 +222,7 @@ describe('o envio', () => {
   });
 
   test('nome puxado de uma lista que a pessoa não lê: ela recebe o aviso sem o nome', async () => {
-    // A ligação acabou de ser gravada pelo aparelho e o servidor ainda não a conferiu: `leitoresRef` é só dele.
+    // A ligação acabou de ser gravada pelo aparelho, e o servidor ainda não a conferiu.
     const e = await pedido({ campos: [campoRef('secreta'), QUANTIDADE], referencias: ['secreta'] });
     await e.gravar('listas/secreta', lista({ papeis: { ana: 'leitor' }, leitores: ['ana'], campos: [{ id: 'n', nome: 'Nome', tipo: 'texto' }] }));
     await e.gravar('listas/secreta/itens/s1', item({ valores: { n: 'Receita secreta' } }));
@@ -234,7 +234,34 @@ describe('o envio', () => {
       return Object.fromEntries(c.enviadas.map((m) => [m.data!.para, m.data!.corpo]));
     };
     expect(await corpo()).toEqual({ bia: 'Ana deu baixa de 2 em um item', olga: 'Ana deu baixa de 2 em Receita secreta' });
-    await e.mudar('listas/secreta', { leitoresRef: ['ana', 'bia'] });
+
+    // `leitores` e `leitoresRef` atrasados: Bia já não tem papel na secreta, nem pelo espaço dela.
+    await e.mudar('listas/secreta', { leitores: ['ana', 'bia'], leitoresRef: ['ana', 'bia'] });
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em um item');
+    // E o contrário: Bia acabou de ganhar o papel, na lista ou no espaço dela, e os dois ainda não sabem.
+    await e.mudar('listas/secreta', { leitores: [], leitoresRef: [], papeis: { bia: 'leitor' } });
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
+    await e.gravar('espacos/s2', { nome: 'Fábrica', papeis: { bia: 'leitor' } });
+    await e.mudar('listas/secreta', { papeis: {}, espacoId: 's2' });
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
+    await e.mudar('espacos/s2', { papeis: {} });
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em um item');
+
+    // A ligação conferida mostra o nome a quem lê o pedido, enquanto quem a fez ler a secreta.
+    const ligacao = (mais: DocumentData = {}) => e.gravar('listas/l1/servidor/referencias', { aprovadas: [{ campo: 'produto', lista: 'secreta', por: 'ana', organizador: false, assinaram: [], estado: 'vale', ...mais }] });
+    await e.mudar('listas/secreta', { papeis: { ana: 'leitor' } });
+    await ligacao();
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
+    for (const outra of [{ estado: 'suspensa' }, { estado: 'indecisa' }, { campo: 'outro' }, { lista: 'outra' }]) {
+      await ligacao(outra);
+      expect((await corpo()).bia, JSON.stringify(outra)).toBe('Ana deu baixa de 2 em um item');
+    }
+    await ligacao();
+    await e.mudar('listas/secreta', { papeis: {}, leitoresRef: ['bia'] }); // Ana perdeu a secreta agora, e a ligação ainda não foi suspensa
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em um item');
+    await ligacao({ por: 'olga', organizador: true }); // de quem organiza, vale sempre
+    expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
+    await ligacao({ por: 'saiu' }); // quem saiu da empresa não derruba o que valia
     expect((await corpo()).bia).toBe('Ana deu baixa de 2 em Receita secreta');
   });
 

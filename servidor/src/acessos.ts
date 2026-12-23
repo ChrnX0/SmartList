@@ -298,7 +298,7 @@ async function refazer(db: Firestore, empresaId: string, listaId: string, versao
 }
 
 /** Diz se cada pessoa lê cada lista por papel ou por ser organizadora. Nulo: não é mais membro. */
-async function quemLe(db: Firestore, empresaId: string, uids: string[], listas: string[]): Promise<(uid: string, lista: string) => boolean | null> {
+export async function quemLe(db: Firestore, empresaId: string, uids: string[], listas: string[]): Promise<(uid: string, lista: string) => boolean | null> {
   const ler = async (caminhos: string[]) => new Map(caminhos.length === 0 ? []
     : (await db.getAll(...[...new Set(caminhos)].map((c) => db.doc(`empresas/${empresaId}/${c}`)))).map((d) => [d.id, d.data()]));
   const [membros, dadosListas] = await Promise.all([ler(uids.map((u) => `membros/${u}`)), ler(listas.map((l) => `listas/${l}`))]);
