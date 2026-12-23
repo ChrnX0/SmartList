@@ -940,10 +940,14 @@ describe('convite para quem já entrou', () => {
     const atrasado = aplicarConvite(lento, e.id, 'nina', 'nina@teste.com').catch(() => {});
     await parado;
     await aplicarConvite(db, e.id, 'nina', 'nina@teste.com');
+    // Enquanto isso, quem organiza muda o acesso: o atrasado não pode trazer de volta o que estava no convite.
+    await db.doc(`empresas/${e.id}/listas/l2`).update({ papeis: { nina: 'editor' } });
+    await db.doc(`empresas/${e.id}/espacos/s1`).update({ papeis: { nina: 'editor' }, criadores: ['nina'] });
     continuar();
     await atrasado;
-    for (const l of ['l1', 'l2']) expect((await e.ler(`listas/${l}`)).papeis).toEqual({ nina: 'baixa' });
-    expect((await e.ler('espacos/s1')).papeis).toEqual({ nina: 'leitor' });
+    expect((await e.ler('listas/l1')).papeis).toEqual({ nina: 'baixa' });
+    expect((await e.ler('listas/l2')).papeis).toEqual({ nina: 'editor' });
+    expect(await e.ler('espacos/s1')).toMatchObject({ papeis: { nina: 'editor' }, criadores: ['nina'] });
   }, 60_000);
 
   test('convite mudado, ou pessoa removida, no meio da soma: vale o fim', async () => {
