@@ -2,6 +2,7 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWit
 import { terminate, waitForPendingWrites } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
 import { esquecerCancelamentos, haCancelamentosPorVer } from './cancelamentos';
+import { desligarEspera } from './espera';
 import { auth, db } from './firebase';
 import {
   apagarChavesAntigas, avisarOutrasAbas, CHAVE_RECOMECAR, comPrazo, gravarControle, lerControle, limparCopia, umaPorVez,
@@ -29,6 +30,7 @@ export function useSessao(): Sessao {
       if (fim !== 'pronto') return semUsuario(fim);
       parar = onAuthStateChanged(auth, async (usuario) => {
         const esta = ++mudancas;
+        desligarEspera(); // as buscas da lista que ficou para trás são da conta anterior
         // Durante a saída não mostra a tela de entrar, para ninguém entrar no meio da limpeza.
         if (!usuario) return semUsuario(saindo ? 'saindo' : 'fora');
         semUsuario('carregando');

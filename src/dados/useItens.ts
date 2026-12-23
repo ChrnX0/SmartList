@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { referenciasDe, referenciaSuspensa } from '../dominio/estrutura';
 import { situacao } from '../dominio/item';
 import type { Historico, Item, Lista } from '../dominio/tipos';
-import { useEmpresa } from './empresa';
+import { empresaAberta, useEmpresa, type EmpresaAtual } from './empresa';
 import { db } from './firebase';
 import type { Ref } from './itens';
 import { useListas, useListasRef } from './listas';
@@ -47,10 +47,10 @@ const noFim = (a: { toMillis(): number } | null, b: { toMillis(): number } | nul
 const caminhoDe = (empresaId: string, listaId: string) => `empresas/${empresaId}/listas/${listaId}`;
 
 /** De quem são os dados e de que lista. Vazio se a empresa do `ref` não é a que está aberta. */
-function useDono(ref: Ref): string {
-  const atual = useEmpresa();
+function donoDe(atual: EmpresaAtual | null, ref: Ref): string {
   return atual?.empresa.id === ref.empresaId ? `${atual.eu.uid}/${atual.eu.organizador}/${caminhoDe(ref.empresaId, ref.listaId)}` : '';
 }
+const useDono = (ref: Ref): string => donoDe(useEmpresa(), ref);
 
 /** A criação da lista ainda não chegou ao servidor? Até lá ele recusaria a busca, e a cópia do aparelho tem tudo. */
 function useSoNoAparelho(caminho: string): boolean {
@@ -109,7 +109,7 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
     ...(verExcluidos ? [{ nome: 'excluidos', versao, soDoAparelho, montar: itens(caminho, where('excluidoEm', '>', zero), orderBy('excluidoEm', 'desc')) }] : []),
     ...podeLer.map((id) => ({ nome: `ref:${id}`, versao: 'servidor', montar: itens(caminhoDe(ref.empresaId, id)) })),
   ];
-  const respostas = useBuscas<Item>(dono, buscas);
+  const respostas = useBuscas<Item>(dono, buscas, () => donoDe(empresaAberta(), ref) === dono);
 
   const [abertosLidos, concluidosLidos, excluidosLidos] = ['abertos', 'concluidos', 'excluidos'].map((n) => daBusca(respostas, n)) as [Resposta<Item>, Resposta<Item>, Resposta<Item>];
   const separados = useMemo(() => {
