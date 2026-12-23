@@ -173,7 +173,6 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
 
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
     expect(await defeitos(page)).toEqual([]);
-    await page.waitForTimeout(600); // a lista ignora por meio segundo toques fora do item que acabou de mudar
     for (const item of ['Colherinha', 'Guardanapo', 'Coco queimado com cobertura de chocolate branco e castanha']) {
       await page.getByRole('button', { name: new RegExp(`^${item}: falta`) }).click();
       for (const texto of ['3', '1.000.000.000', '999.999.999,999']) {
@@ -220,7 +219,6 @@ test('dois avisos ficam visíveis e tocáveis, e não cobrem a folha', async ({ 
     await expect(atualizar).toBeVisible();
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
     await expect(desfazer).toBeVisible();
-    await page.waitForTimeout(600); // a lista ignora por meio segundo toques fora do item que acabou de mudar
     // `trial` confere que o toque chegaria ao botão, sem nada por cima, mas não toca.
     await atualizar.click({ trial: true });
     await desfazer.click({ trial: true });

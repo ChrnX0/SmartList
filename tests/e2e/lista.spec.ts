@@ -7,8 +7,6 @@ const linha = (page: Page, nome: string) => page.getByRole('listitem', { name: n
 const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}: falta`) });
 const concluir = (page: Page, nome: string) => botao(page, new RegExp(`^Baixa de tudo: ${nome}`));
 const grupo = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}`) });
-/** A lista ignora por meio segundo toques fora do item que acabou de mudar; ninguém é tão rápido de propósito, só o teste. */
-const passarTrava = (page: Page) => page.waitForTimeout(600);
 const aviso = (page: Page) => page.locator('#avisos');
 const folha = (page: Page) => page.getByRole('dialog');
 const historicoDe = (e: string, item = 'i1') => semRegras(async (b) =>
@@ -44,7 +42,6 @@ test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu
   await concluir(page, 'Morango').click();
   await expect(aviso(page)).toContainText('Morango concluído');
   await expect(botao(page, /^Morango: falta/)).toBeHidden();
-  await passarTrava(page);
   await grupo(page, 'Concluídos').click();
   await expect(linha(page, 'Morango')).toBeVisible();
 
@@ -54,7 +51,6 @@ test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu
   expect(await itemNoBanco(e)).toMatchObject({ pedida: 6000, baixada: 2000 });
 
   await concluir(page, 'Morango').click();
-  await passarTrava(page);
   await grupo(page, 'Concluídos').click(); // recolhido de novo: a seção saiu da tela quando ficou vazia
   await botao(page, 'Restaurar Morango').click();
   await expect(botao(page, /^Morango: faltam 6,/)).toBeVisible();
@@ -123,6 +119,22 @@ test.describe('com o dedo', () => {
     expect(await itemNoBanco(e, 'i2')).toMatchObject({ baixada: 3000 });
     expect(await itemNoBanco(e, 'i3')).toMatchObject({ baixada: 0 });
     expect(await historicoDe(e)).toHaveLength(1);
+  });
+
+  test('✓ seguidos em itens diferentes valem todos, na linha vizinha e em outro grupo', async ({ page }) => {
+    const { e } = await comLista(page, {
+      i1: produto('Abacaxi'), i2: produto('Banana'), i3: produto('Caju'), i4: itemDe('B', { produto: 'Zimbro', tipo: 'Sorvete', subtipo: 'Potes' }),
+    });
+    const meio = async (nome: string) => { const c = (await concluir(page, nome).boundingBox())!; return c.y + c.height / 2; };
+    const entre = await meio('Banana') - await meio('Abacaxi');
+    expect(entre).toBeGreaterThanOrEqual(62); // o dobro do que a tela ainda conta como "o mesmo ponto"
+    await concluir(page, 'Banana').tap();
+    await expect(numero(page, 'Banana')).toBeHidden();
+    await concluir(page, 'Abacaxi').tap(); // a de cima, que não saiu do lugar
+    await concluir(page, 'Zimbro').tap();
+    await expect(aviso(page)).toContainText('Zimbro concluído');
+    await tudoEnviado(page);
+    for (const [id, baixada] of [['i1', 1000], ['i2', 1000], ['i3', 0], ['i4', 1000]] as const) expect(await itemNoBanco(e, id)).toMatchObject({ baixada });
   });
 
   test('cinco toques em [+] viram um registro só, e esconder o app grava na hora', async ({ page }) => {
@@ -281,4 +293,37 @@ test('de uma lista para outra, os itens da primeira não aparecem na segunda', a
   await expect(page.getByRole('checkbox', { name: 'Concluir Açúcar' })).toBeVisible();
   await expect(linha(page, 'Morango')).toBeHidden();
   expect(await page.evaluate(() => sessionStorage.getItem('piscou'))).toBeNull();
+});
+
+test('nomes que vêm de outra lista: a cada abertura, nenhum item aparece antes com "Sem nome"', async ({ page }) => {
+  const itens: Record<string, DocumentData> = {};
+  const produtos: Record<string, DocumentData> = {};
+  for (let i = 0; i < 60; i++) {
+    produtos[`listas/l2/itens/p${i}`] = itemDe('B', { s: `Sabor ${i}`, t: i % 2 ? 'Picolé' : 'Massa' });
+    itens[`listas/l1/itens/i${i}`] = itemDe('B', { r: `p${i}` }, 2);
+  }
+  const uid = await abrir(page, pessoa('Ana'));
+  await montar([membro(uid, 'Ana'), membro('B', 'Bia Nogueira')], {
+    'espacos/s1': espaco('Fábrica'),
+    'listas/l1': lista([uid], {
+      campos: [{ id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos', ordem: 0 }], agrupamento: [{ campoId: 'r', campoRefId: 't' }], referencias: ['l2'],
+    }),
+    'listas/l2': lista([uid], {
+      nome: 'Produtos', campos: [{ id: 's', nome: 'Sabor', tipo: 'texto', ordem: 0 }, { id: 't', nome: 'Tipo', tipo: 'escolha', opcoes: [], ordem: 1 }], agrupamento: [], leitoresRef: [uid],
+    }),
+    ...itens, ...produtos,
+  });
+  await expect(elo(page, 'Pedido da semana')).toBeVisible();
+  await page.evaluate(() => {
+    sessionStorage.removeItem('piscou');
+    new MutationObserver(() => { if (/Sem (nome|Tipo)/.test(document.body.textContent!)) sessionStorage.setItem('piscou', 'sim'); })
+      .observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  for (let vez = 0; vez < 4; vez++) {
+    if (vez === 3) await semInternet(page, true);
+    await elo(page, 'Pedido da semana').click();
+    await expect(linha(page, 'Sabor 7')).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('piscou')), `abertura ${vez + 1}`).toBeNull();
+    await page.goBack();
+  }
 });
