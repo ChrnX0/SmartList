@@ -981,6 +981,18 @@ describe('convite para quem já entrou', () => {
     expect((await e.ler('listas/l1')).papeis).not.toHaveProperty('ana');
   }, 60_000);
 
+  test('convite que dá acesso só a outra lista também decide a referência que esperava por ele', async () => {
+    const e = await novaEmpresa(db);
+    for (const l of ['secreta', 'l1']) await e.gravar(`listas/${l}`, lista());
+    await e.gravar('convites/caio@teste.com', convite('caio', { papeisLista: { l1: 'leitor' } }));
+    await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('secreta')] }));
+    await recalcular(e, 'c1');
+    expect((await e.ler('listas/c1')).campos[0].removido).toBeUndefined();
+    await somarConvite(db, e.id, 'caio@teste.com');
+    expect((await e.ler('listas/c1')).campos[0].removido).toBe(true);
+    expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+  });
+
   test('referência que esperava é decidida pela soma, e convite sem papéis não a deixa esperando', async () => {
     const e = await novaEmpresa(db);
     await e.gravar('listas/produtos', lista());
