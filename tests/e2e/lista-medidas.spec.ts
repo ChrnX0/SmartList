@@ -198,6 +198,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
     await page.getByRole('button', { name: 'Descartar' }).click();
     await page.getByRole('button', { name: /^Colherinha: falta/ }).click();
     await page.getByRole('button', { name: 'Editar item' }).click();
+    await page.waitForTimeout(500); // o editor acabou de abrir, e "Excluir item" está debaixo do dedo
     await page.getByRole('button', { name: 'Excluir item' }).click();
     await page.getByRole('button', { name: /^Excluídos/ }).click();
     await expect(page.getByRole('button', { name: 'Recuperar Colherinha' })).toBeVisible();

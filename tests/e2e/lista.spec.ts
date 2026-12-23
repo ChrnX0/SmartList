@@ -70,7 +70,9 @@ test('excluir mostra "Desfazer", o item fica em Excluídos e volta de lá', asyn
   const { e } = await comLista(page, { i1: produto('Morango', 6, 2), i2: produto('Uva') });
   const excluir = async () => {
     await numero(page, 'Morango').click();
+    await page.waitForTimeout(500); // a folha acabou de abrir debaixo do dedo
     await botao(page, 'Editar item').click();
+    await page.waitForTimeout(500); // o editor acabou de abrir, e "Excluir item" está debaixo do dedo
     await botao(page, 'Excluir item').click();
     await expect(aviso(page)).toContainText('Morango excluído');
     await expect(linha(page, 'Morango')).toBeHidden();
@@ -115,7 +117,7 @@ test.describe('com o dedo', () => {
   const baixados = async (e: string, ids: string[]) => Promise.all(ids.map(async (id) => (await itemNoBanco(e, id))!.baixada));
   const QUATRO = { i1: produto('Aaa'), i2: produto('Bbb'), i3: produto('Ccc'), i4: produto('Ddd'), i5: itemDe('B', { produto: 'Zzz', tipo: 'Sorvete', subtipo: 'Potes' }) };
 
-  for (const ms of [150, 300, 450]) {
+  for (const ms of [150, 300, 450, 600]) {
     test(`✓ em Aaa e, ${ms} ms depois, onde estava o ✓ de Bbb: concluem os dois, e Ccc fica como estava`, async ({ page }) => {
       const { e } = await comLista(page, QUATRO);
       const [a, b] = [await meioDe(page, 'Aaa'), await meioDe(page, 'Bbb')];
@@ -129,7 +131,7 @@ test.describe('com o dedo', () => {
   test('✓ em Aaa e, logo depois de a lista andar, onde estava o ✓ de Bbb: Ccc, que subiu para lá, fica como estava', async ({ page }) => {
     const { e } = await comLista(page, QUATRO);
     const [a, b] = [await meioDe(page, 'Aaa'), await meioDe(page, 'Bbb')];
-    await tocarNaHora(page, [[...a, 0], [...b, 600]]);
+    await tocarNaHora(page, [[...a, 0], [...b, 1100]]);
     await expect.poll(() => naTela(page)).toEqual(['Bbb', 'Ccc', 'Ddd', 'Zzz']);
     await page.waitForTimeout(400); // passado o instante, o mesmo ponto vale para quem está nele
     await page.touchscreen.tap(...b);
@@ -146,6 +148,33 @@ test.describe('com o dedo', () => {
     await tudoEnviado(page);
     expect(await baixados(e, ['i1', 'i2', 'i3', 'i4', 'i5'])).toEqual([1000, 1000, 1000, 1000, 0]);
   });
+
+  test('seis ✓ de cima para baixo, um a cada 700 ms, concluem exatamente os seis', async ({ page }) => {
+    const seis = ['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Eee', 'Fff'];
+    const { e } = await comLista(page, Object.fromEntries([...seis, 'Ggg', 'Hhh'].map((n, i) => [`i${i}`, produto(n)])));
+    const onde = await Promise.all(seis.map((n) => meioDe(page, n)));
+    await tocarNaHora(page, onde.map((p, i) => [...p, i * 700] as const));
+    await expect.poll(() => naTela(page)).toEqual(['Ggg', 'Hhh']);
+    await tudoEnviado(page);
+    expect(await baixados(e, Array.from({ length: 8 }, (_, i) => `i${i}`))).toEqual([1000, 1000, 1000, 1000, 1000, 1000, 0, 0]);
+  });
+
+  for (const letra of [16, 24]) {
+    test(`toque duplo em "Editar item" abre o editor e não exclui o item: letra ${letra}px`, async ({ page, context }) => {
+      await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: letra, fixed: letra } });
+      const { e } = await comLista(page, { i1: produto('Aaa'), i2: produto('Bbb') });
+      await numero(page, 'Aaa').tap();
+      await page.waitForTimeout(500); // a folha acabou de abrir
+      const c = (await botao(page, 'Editar item').boundingBox())!;
+      const p = [c.x + c.width / 2, c.y + c.height / 2] as const;
+      await tocarNaHora(page, [[...p, 0], [...p, 180]]);
+      await page.waitForTimeout(500);
+      await expect(folha(page).getByRole('heading', { name: 'Editar item' })).toBeVisible();
+      await expect(botao(page, 'Excluir item')).toBeVisible();
+      await tudoEnviado(page);
+      expect((await itemNoBanco(e))!.excluidoEm).toBeNull();
+    });
+  }
 
   for (const [largura, letra] of [[390, 16], [320, 32]] as const) {
     test(`a linha concluída guarda o lugar e a altura, e o toque duplo conclui um item só, também no último do grupo: ${largura}px, letra ${letra}px`, async ({ page, context }) => {
@@ -205,6 +234,7 @@ test.describe('com o dedo', () => {
     await page.waitForTimeout(500);
     await numero(page, 'Produto 00').tap();
     await botao(page, 'Editar item').tap();
+    await page.waitForTimeout(500); // o editor acabou de abrir, e "Excluir item" está debaixo do dedo
     await duplo('Excluir item');
     await expect(aviso(page)).toContainText('Produto 00 excluído');
     await page.waitForTimeout(500);

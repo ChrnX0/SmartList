@@ -52,7 +52,7 @@ test('500 itens, CPU 4× mais lenta: a lista já em cache abre em menos de 1,5 s
   await sossegar();
   await cronometrar(page, 'a[href="/lista/l1"]', TOTAL);
   await sossegar();
-  // A linha aparece concluída na hora; sair da tela é de propósito meio segundo depois.
+  // A linha aparece concluída na hora; sair da tela é de propósito um segundo depois.
   const baixa = await cronometrar(page, '[data-item] button[aria-label^="Baixa de tudo"]', TOTAL - 1, '[data-item]:not([inert])');
   await expect(page.locator('[data-item]')).toHaveCount(TOTAL - 1);
   await sossegar();
