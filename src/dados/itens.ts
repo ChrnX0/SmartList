@@ -1,7 +1,8 @@
 // Tudo o que grava item e baixa. Nenhuma função espera o servidor: a tela já mostra a mudança pela
 // cópia do aparelho, e pendentes.ts acompanha o envio e avisa se for recusado.
 import {
-  collection, doc, FieldPath, increment, serverTimestamp, Timestamp, writeBatch, type DocumentSnapshot, type FieldValue,
+  collection, doc, FieldPath, getDocsFromServer, increment, query, serverTimestamp, Timestamp, where, writeBatch,
+  type DocumentReference, type DocumentSnapshot, type FieldValue, type WriteBatch,
 } from 'firebase/firestore';
 import { situacao } from '../dominio/item';
 import { MAXIMO_MILESIMOS, mostrarQuantidade } from '../dominio/quantidade';
@@ -57,13 +58,15 @@ interface Gravacao {
   novo?: Record<string, unknown>;
   /** Campos a alterar no item. */
   campos?: [string | FieldPath, Valor | FieldValue][];
+  /** Não gera aviso no celular dos outros. As regras só aceitam na criação. */
+  silencioso?: boolean;
 }
 
 /**
  * O único lugar que monta a gravação. O item e o registro no histórico vão no mesmo lote, que vale por
- * inteiro ou não vale: as regras recusam um sem o outro. Devolve o `id` do registro, que é o `ultimo.id` do item.
+ * inteiro ou não vale: as regras recusam um sem o outro. Devolve o registro; o `id` dele é o `ultimo.id` do item.
  */
-function gravarComHistorico(ref: Ref, g: Gravacao): string {
+function porNoLote(lote: WriteBatch, ref: Ref, g: Omit<Gravacao, 'descricao'>): DocumentReference {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Ninguém entrou no app');
   const { tipo, itemId, quantidade = 0 } = g;
@@ -73,10 +76,9 @@ function gravarComHistorico(ref: Ref, g: Gravacao): string {
   const em = Timestamp.now();
   const ultimo = { id: registro.id, tipo, uid, em };
 
-  const lote = writeBatch(db);
   lote.set(registro, {
     itemId, tipo, quantidade, alvo: g.alvo ?? null, mudancas: g.mudancas ?? null, uid, em,
-    registradoEm: serverTimestamp(), silencioso: false,
+    registradoEm: serverTimestamp(), silencioso: g.silencioso ?? false,
   });
   if (g.novo) {
     lote.set(item, { ...g.novo, ultimo });
@@ -86,22 +88,61 @@ function gravarComHistorico(ref: Ref, g: Gravacao): string {
     if (quantidade !== 0) campos.push(['baixada', increment(quantidade)]);
     lote.update(item, 'ultimo', ultimo, ...campos.flat());
   }
+  return registro;
+}
+
+/** Uma mudança em um item. Devolve o `id` do registro. */
+function gravarComHistorico(ref: Ref, g: Gravacao): string {
+  const lote = writeBatch(db);
+  const registro = porNoLote(lote, ref, g);
   enviar({ caminho: registro.path, descricao: g.descricao, historicoNovo: true }, () => lote.commit());
   return registro.id;
 }
+
+/** O item inteiro, como nasce: nada baixado. Sem data do pedido, usa a de hoje. */
+const itemNovo = (dados: Omit<DadosItem, 'dataPedido'> & Partial<Pick<DadosItem, 'dataPedido'>>) => ({
+  valores: dados.valores, pedida: dados.pedida, baixada: 0, unidade: dados.unidade, dataPedido: dados.dataPedido || hoje(),
+  restauradoEm: null, concluidoEm: null, excluidoEm: null, criadoPor: auth.currentUser?.uid, criadoEm: serverTimestamp(),
+});
 
 /** Cria o item e devolve o `id`. Sem data do pedido, usa a de hoje. */
 export function criarItem(ref: Ref, dados: Omit<DadosItem, 'dataPedido'> & Partial<Pick<DadosItem, 'dataPedido'>>): string {
   exigirQuantidade(dados.pedida);
   const { id } = doc(collection(db, `${caminhoLista(ref)}/itens`));
   gravarComHistorico(ref, {
-    descricao: `Inclusão de ${nome(ref, dados)}`, itemId: id, tipo: 'criacao',
-    novo: {
-      valores: dados.valores, pedida: dados.pedida, baixada: 0, unidade: dados.unidade, dataPedido: dados.dataPedido || hoje(),
-      restauradoEm: null, concluidoEm: null, excluidoEm: null, criadoPor: auth.currentUser?.uid, criadoEm: serverTimestamp(),
-    },
+    descricao: `Inclusão de ${nome(ref, dados)}`, itemId: id, tipo: 'criacao', novo: itemNovo(dados),
   });
   return id;
+}
+
+/** As regras fazem 4 consultas por item criado, e um lote só pode fazer 20. O emulador não acusa quem passa disso. */
+const ITENS_POR_LOTE = 5;
+
+/**
+ * Põe na lista de `ref`, já criada, itens iguais a estes, sem nada baixado e com a data de hoje. Não avisa ninguém: a
+ * cópia de uma lista inteira daria um aviso por item.
+ */
+export function copiarItens(ref: Ref, itens: Item[], nomeLista: string): void {
+  for (let i = 0; i < itens.length; i += ITENS_POR_LOTE) {
+    const parte = itens.slice(i, i + ITENS_POR_LOTE);
+    const lote = writeBatch(db);
+    const registros = parte.map(({ valores, pedida, unidade }) => porNoLote(lote, ref, {
+      itemId: doc(collection(db, `${caminhoLista(ref)}/itens`)).id, tipo: 'criacao', silencioso: true, novo: itemNovo({ valores: { ...valores }, pedida, unidade }),
+    }));
+    // O lote vale inteiro ou não vale: um registro no servidor prova todos.
+    enviar({
+      caminho: registros[0]!.path, historicoNovo: true, descricao: `Cópia dos itens ${i + 1} a ${i + parte.length} de ${itens.length} para a lista ${nomeLista}`,
+    }, () => lote.commit());
+  }
+}
+
+/**
+ * Todos os itens não excluídos, abertos e concluídos, direto do servidor. Sem internet falha: a cópia do aparelho pode
+ * estar pela metade, e ninguém saberia.
+ */
+export async function buscarItens(ref: Ref): Promise<Item[]> {
+  const { docs } = await getDocsFromServer(query(collection(db, `${caminhoLista(ref)}/itens`), where('excluidoEm', '==', null)));
+  return docs.map((d) => ler<Item>(d));
 }
 
 /** Zero, negativo, quebrado ou acima do teto lança `RangeError` e nada é gravado. Devolve o que serve para desfazer. */

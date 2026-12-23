@@ -12,16 +12,20 @@ export type Esperado = Record<string, Json> | null;
 
 type PorId = Record<string, { [chave: string]: Json; id: string }[]>;
 
+/** Por campo que é uma lista de textos: o que deve estar nela (`true`) e o que não deve (`false`). */
+type Contem = Record<string, Record<string, boolean>>;
+
 export type NovaOperacao = {
   /** Documento que serve de prova de que a gravação chegou. */
   caminho: string;
   /** O texto que a pessoa lê se for recusada: "Baixa de 2 em Morango". */
   descricao: string;
 } & (
-  | { /** `caminho` é um registro de histórico criado agora: existir no servidor já é a prova. */ historicoNovo: true; esperado?: undefined; porId?: undefined; recria?: undefined }
+  | { /** `caminho` é um registro de histórico criado agora: existir no servidor já é a prova. */ historicoNovo: true; esperado?: undefined; porId?: undefined; contem?: undefined; recria?: undefined }
   | {
       historicoNovo?: false; esperado: Esperado;
       /** Para listas que outras pessoas também mudam, como `campos`: só os itens que esta gravação pôs, achados pelo `id`. */ porId?: PorId;
+      /** O mesmo para listas de textos, como `criadores`. */ contem?: Contem;
       /** Só ao apagar: como o documento estava. É o que separa o antigo de um criado depois no mesmo endereço. */ antes?: Record<string, Json>;
       /** Cria de novo o que uma gravação anterior apaga. `esperado` traz o documento inteiro, com os mapas completos. */ recria?: true;
     }
@@ -227,7 +231,8 @@ function confere(op: Operacao, documento: DocumentSnapshot, outras: Operacao[]):
   if (!documento.exists() && depois.some((o) => o.esperado === null)) return true;
   const campos = Object.entries(op.esperado);
   const itens = Object.entries(op.porId ?? {}).flatMap(([campo, lista]) => lista.map((item) => [campo, item] as const));
-  return documento.exists() && campos.length + itens.length > 0 && campos.every(([campo, valor]) => {
+  const textos = Object.entries(op.contem ?? {}).flatMap(([campo, quais]) => Object.entries(quais).map(([texto, deve]) => [campo, texto, deve] as const));
+  return documento.exists() && campos.length + itens.length + textos.length > 0 && campos.every(([campo, valor]) => {
     const atual: unknown = documento.get(campo);
     // Renomear duas vezes: o primeiro nome não está mais lá porque o segundo valeu.
     return igual(atual, valor) || depois.some((o) => o.esperado && campo in o.esperado && igual(atual, o.esperado[campo]));
@@ -235,6 +240,9 @@ function confere(op: Operacao, documento: DocumentSnapshot, outras: Operacao[]):
     const atuais: unknown = documento.get(campo);
     const esta = (x: Json) => Array.isArray(atuais) && atuais.some((a) => igual(a, x));
     return esta(item) || depois.some((o) => o.porId?.[campo]?.some((x) => x.id === item.id && esta(x)));
+  }) && textos.every(([campo, texto, deve]) => {
+    const atuais: unknown = documento.get(campo);
+    return (Array.isArray(atuais) && atuais.includes(texto)) === deve || depois.some((o) => o.contem?.[campo]?.[texto] === !deve);
   });
 }
 

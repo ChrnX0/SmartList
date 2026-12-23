@@ -254,6 +254,26 @@ test('parte de uma lista mudada duas vezes: a segunda confirma a primeira, mas s
   expect(await (await abrirAba()).conferirAntigas()).toHaveLength(2);
 });
 
+test.each([
+  ['pôs, e está lá junto com outras pessoas', true, ['caio', 'ana'], 0],
+  ['pôs, e não está', true, ['caio'], 1],
+  ['tirou, e não está', false, ['caio'], 0],
+  ['tirou, e continua lá', false, ['ana', 'caio'], 1],
+  ['tirou, e o campo nem existe', false, undefined, 0],
+])('lista de textos confere só o texto desta gravação: %s', async (_nome, deve, criadores, avisos) => {
+  p.enviar({ ...renomear, esperado: {}, contem: { criadores: { ana: deve } } }, nunca);
+  falso.lerDoServidor.mockResolvedValue(documento({ criadores }));
+  expect(await (await abrirAba()).conferirAntigas()).toHaveLength(avisos);
+});
+
+test('pôs e tirou o mesmo texto: o fim confirma os dois; o de outra pessoa não conta', async () => {
+  p.enviar({ ...renomear, esperado: {}, contem: { criadores: { ana: true } } }, nunca);
+  p.enviar({ ...renomear, esperado: {}, contem: { criadores: { ana: false } } }, nunca);
+  p.enviar({ ...renomear, esperado: {}, contem: { criadores: { bia: true } } }, nunca);
+  falso.lerDoServidor.mockResolvedValue(documento({ criadores: [] }));
+  expect(await (await abrirAba()).conferirAntigas()).toHaveLength(1);
+});
+
 test('renomear duas vezes: o nome final confirma as duas; se nenhuma chegou, avisa das duas', async () => {
   p.enviar(renomear, nunca);
   p.enviar({ ...renomear, descricao: 'Nome da lista: Loja B', esperado: { nome: 'Loja B' } }, nunca);
