@@ -1,6 +1,6 @@
 // O aviso no celular: quem recebe, com que texto, e o envio. As regras repetidas do app têm um teste que compara os dois.
 import type { DocumentData, DocumentSnapshot, FidMessage, Firestore } from './banco.js';
-import { quemLe } from './acessos.js';
+import { quemLe, referenciaVale, type Aprovada } from './acessos.js';
 import { camposDe, idValido, leitoresDe, papeisDe, textos, versoesQueValem } from './conferir.js';
 
 /** Depois disto, o registro é velho: o Google pode repetir a entrega horas depois, e aí o aviso só confundiria. O normal são segundos. */
@@ -86,14 +86,13 @@ export function montarAviso(h: DocumentData, lista: DocumentData, autor: Documen
  */
 async function quemVeNome(db: Firestore, empresaId: string, listaId: string, lista: DocumentData, de: string[], para: string[]): Promise<(uid: string) => boolean> {
   if (de.length === 0) return () => true;
-  // Só o servidor escreve aqui. `por`: a pessoa de quem a ligação depende. Ver acessos.ts.
+  // Só o servidor escreve aqui. `por` e `criador`: as pessoas de quem a ligação depende. Ver acessos.ts.
   const guardado: unknown = (await db.doc(`empresas/${empresaId}/listas/${listaId}/servidor/referencias`).get()).get('aprovadas');
   const emUso = camposEmUso(lista);
-  const aprovadas = (Array.isArray(guardado) ? guardado as { campo: string; lista: string; por: string; organizador: boolean; estado: string }[] : [])
-    .filter((a) => a.estado === 'vale' && emUso.some((c) => c.id === a.campo && c.listaRef === a.lista));
-  const le = await quemLe(db, empresaId, [...para, ...aprovadas.map((a) => a.por)], de);
-  // Nulo: quem fez a ligação saiu da empresa, e isso não a derruba.
-  const vale = new Set(aprovadas.filter((a) => a.organizador || le(a.por, a.lista) !== false).map((a) => a.lista));
+  const aprovadas = (Array.isArray(guardado) ? guardado as Aprovada[] : [])
+    .filter((a) => emUso.some((c) => c.id === a.campo && c.listaRef === a.lista));
+  const le = await quemLe(db, empresaId, [...para, ...aprovadas.flatMap((a) => [a.por, ...(a.criador ? [a.criador] : [])])], de);
+  const vale = new Set(aprovadas.filter((a) => referenciaVale(a, le)).map((a) => a.lista));
   return (uid) => de.every((l) => vale.has(l) || le(uid, l) === true);
 }
 
