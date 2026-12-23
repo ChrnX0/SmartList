@@ -116,7 +116,7 @@ Regra central: **todo item criado ou alterado vai no mesmo lote que um registro 
 // src/dominio/tipos.ts
 export type Papel = 'editor' | 'baixa' | 'leitor';           // organizador fica em membros
 export type TipoCampo = 'texto'|'numero'|'escolha'|'data'|'pessoa'|'marcacao'|'quantidade'|'referencia';
-export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; removido?: boolean }
+export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; listaRefNome?: string; removido?: boolean }
 export interface NivelGrupo { campoId: string; campoRefId?: string }   // campoRefId: agrupar por campo da lista referenciada
 export type Valor = string | number | boolean | null;                  // referencia = itemId; pessoa = uid; data = "AAAA-MM-DD"
 export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'exclusao'|'recuperacao';
@@ -418,10 +418,10 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - Consumes: `MODELOS`, `useEmpresa`, `enviar` (com `esperado`, ver Tarefa 6)
 - Produces: `useListas(): Lista[]`; `useEspacos(): Espaco[]`; `criarEspaco(nome: string): string`; `criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string`; `salvarEstrutura(lista: Lista, e: Pick<Lista,'campos'|'agrupamento'|'unidades'|'temQuantidade'>): void`; `arquivarLista(lista: Lista, valor: boolean): void`; `arquivarEspaco(espaco: Espaco, valor: boolean): void`
 
-- [ ] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
-- [ ] **Step 2:** implementar. `MODELOS` é somente leitura: `criarLista` copia o modelo (`structuredClone`) para um tipo que pode ser alterado. Em espaço arquivado, a tela esconde "criar lista"; as regras aceitam, para não perder o que foi feito offline. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
-- [ ] **Step 2b, vindo da Tarefa 7:** uma referência fica suspensa quando quem a criou perde o acesso ao destino, e volta sozinha quando o acesso volta. Nesse caso a tela explica ("Sem acesso à lista Produtos"), em vez de mostrar "Sem nome". Referência apagada pelo servidor só volta como campo novo, com `id` novo.
-- [ ] **Step 3:** PASS. Commit `feat: espaços, listas e campos`.
+- [x] **Step 1: testes que falham.** `salvarEstrutura` deriva `referencias` dos campos `referencia` não removidos; recusa segundo campo `quantidade` com "A lista já tem um campo de quantidade"; recusa troca de tipo de campo existente. Em "Pedido de loja", a opção "Puxar produtos de outra lista" troca Produto por um campo `referencia` e agrupa pelos campos Tipo e Subtipo da lista escolhida. No navegador: empresa nova mostra os 4 modelos, não uma tela vazia; criar "Pedido de loja" abre a lista pronta; campo removido some da lista e volta em "Campos removidos" com os dados; quem não tem acesso não vê a lista nem o espaço sem listas; lista criada offline continua após recarregar.
+- [x] **Step 2:** implementar. `MODELOS` é somente leitura: `criarLista` copia o modelo (`structuredClone`) para um tipo que pode ser alterado. Em espaço arquivado, a tela esconde "criar lista"; as regras aceitam, para não perder o que foi feito offline. Organizador busca todas as listas; os demais, `where('leitores','array-contains',uid)`: as regras recusam busca que possa trazer lista proibida. Reordenar campos e níveis usa botões "subir" e "descer".
+- [x] **Step 2b, vindo da Tarefa 7:** uma referência fica suspensa quando quem a criou perde o acesso ao destino, e volta sozinha quando o acesso volta. Nesse caso a tela explica ("Sem acesso à lista Produtos"), em vez de mostrar "Sem nome". Referência apagada pelo servidor só volta como campo novo, com `id` novo.
+- [x] **Step 3:** PASS. Commit `feat: espaços, listas e campos`.
 
 ### Task 10: A tela da lista
 
@@ -460,6 +460,7 @@ As leituras usam `serverTimestamps: 'estimate'`, para que data pendente não par
 - [ ] **Step 2:** testes de duplicação: copia campos, agrupamento, unidades e acesso; itens copiados começam com `baixada: 0`, `dataPedido` de hoje e histórico `criacao` com `silencioso: true`; a lista nova vai numa gravação própria, antes dos itens (no mesmo lote, as regras ainda não a enxergam); 20 itens viram 4 lotes de no máximo 5, porque cada item faz 4 consultas e o limite é 20 por lote.
 - [ ] **Step 3:** implementar. A tela explica cada papel em uma linha, com os textos da tabela 4.4 do desenho. Lista arquivada abre só para leitura; uma baixa feita offline antes do arquivamento ainda é aceita.
 - [ ] **Step 3b, vindo da Tarefa 7:** duplicar mantém o `id` dos campos; com `id` novo, a cópia perderia os bloqueios e as suspensões. **Decisão do dono, antes de começar:** a loja que duplica o próprio pedido só mantém o campo Produto se tiver papel em Produtos. Recomendado: dar `leitor` em Produtos às lojas; em troca, elas veem a lista Produtos e o histórico dela.
+- [ ] **Step 3c, vindo da Tarefa 8 (Step 6):** convite com papéis de lista ou de espaço, para quem já entrou, fica sem efeito e sem aviso. Nada na Tarefa 9 põe papéis num convite. Resolver aqui, antes da primeira tela que faça isso.
 - [ ] **Step 4:** PASS. Commit `feat: compartilhamento, duplicar e arquivar`.
 
 ---

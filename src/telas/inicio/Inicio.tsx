@@ -124,7 +124,8 @@ export function Inicio({ eu }: { eu: EmpresaAtual['eu'] }) {
       {vazio && eu.organizador && (confirmado || !conectado) && <Modelos />}
       {visiveis.map((e) => <EspacoComListas key={e.id} espaco={e} listas={daqui(e)} podeCriar={podeCriar(e)} />)}
       {soltas.length > 0 && <EspacoComListas espaco={{ id: '', nome: 'Outras listas', arquivado: false }} listas={soltas} podeCriar={false} />}
-      {eu.organizador && <CriarEspaco />}
+      {/* Antes de os espaços chegarem, o novo repetiria a ordem de outro. */}
+      {eu.organizador && (confirmado || !conectado || espacos.length > 0) && <CriarEspaco />}
     </>
   );
 }

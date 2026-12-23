@@ -7,6 +7,7 @@ import { vigiarListas } from './dados/listas';
 import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
 import { useSessao, type Sessao } from './dados/sessao';
 import { nomeOuEmail } from './dominio/convite';
+import { EditorLista } from './telas/editor-lista/EditorLista';
 import { NovaLista } from './telas/editor-lista/NovaLista';
 import { Entrar } from './telas/entrar/Entrar';
 import { AceitarConvite, NAO_VALE } from './telas/inicio/AceitarConvite';
@@ -77,9 +78,10 @@ const Titulo = () => <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>Sm
 /** A tela de dentro que o endereço pede, ou null para o início. */
 function telaDaRota(rota: string, { eu }: EmpresaAtual): ReactNode {
   const { pathname, search } = new URL(rota, window.location.origin);
-  const [, onde, id] = pathname.split('/');
+  const [, onde, id, parte] = pathname.split('/');
   if (onde === 'nova') return <NovaLista eu={eu} busca={search} />;
-  if (onde === 'lista' && id) return <ListaSimples key={id} id={id} />;
+  if (onde === 'lista' && id && parte === 'campos') return <EditorLista key={id} id={id} eu={eu} />;
+  if (onde === 'lista' && id) return <ListaSimples key={id} id={id} eu={eu} />;
   return null;
 }
 

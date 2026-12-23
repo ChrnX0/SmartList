@@ -9,6 +9,7 @@
 }
 
 .campo input,
+.campo textarea,
 .campo select {
   box-sizing: border-box;
   width: 100%;
@@ -23,8 +24,13 @@
   border-radius: var(--raio);
 }
 
-.campo :is(input, select):focus-visible {
+.campo :is(input, textarea, select):focus-visible {
   outline-offset: -1px;
+}
+
+/* A altura muda pelo canto; a largura já é a da tela. */
+.campo textarea {
+  resize: vertical;
 }
 
 /* O lugar do erro fica sempre na página; vazio, não ocupa espaço. */

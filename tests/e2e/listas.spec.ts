@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { deleteDoc, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch, type DocumentData } from 'firebase/firestore';
 import { entrarComo, semRegras, uidDe, type Pessoa } from './apoio';
-
+import { defeitos, usarLetra } from './medidas';
 
 /** Conta nova a cada teste: a mesma pessoa em dois testes levaria a empresa de um para o outro. */
 function pessoa(nome: string): Pessoa {
@@ -93,6 +93,20 @@ test('empresa nova mostra os 4 modelos; "Pedido de loja" abre a lista pronta, e 
   await expect(page.getByText(/não foi aceita/)).toBeHidden();
 });
 
+test('"Criar espaço" espera os espaços chegarem: antes disso, o novo repetiria a ordem de outro', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Ana'));
+  await page.evaluate(() => {
+    sessionStorage.removeItem('juntos');
+    new MutationObserver(() => {
+      const texto = document.body.textContent!;
+      if (texto.includes('Carregando as listas') && texto.includes('Criar espaço')) sessionStorage.setItem('juntos', 'sim');
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Fábrica') });
+  await expect(botao(page, 'Criar espaço')).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('juntos'))).toBeNull();
+});
+
 test('organizadora cria espaço e lista dentro dele; nome vazio é recusado e o foco vai ao campo', async ({ page }) => {
   const uid = await abrir(page, pessoa('Ana'));
   const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Fábrica') });
@@ -135,6 +149,12 @@ test('quem não tem acesso não vê a lista nem o espaço sem listas; com acesso
   await expect(titulo(page, 'Fábrica')).toBeVisible();
   await expect(elo(page, 'Pedido da semana')).toBeVisible();
   await expect(titulo(page, 'Compras')).toBeHidden();
+  // Quem só lê vê os campos, mas não muda a estrutura, nem indo direto ao endereço.
+  await elo(page, 'Pedido da semana').click();
+  await expect(campos(page)).toBeVisible();
+  await expect(elo(page, 'Editar campos')).toBeHidden();
+  await page.goto('/lista/l1/campos');
+  await expect(page.getByText('Só quem organiza a empresa muda os campos.')).toBeVisible();
 });
 
 test('quem pode criar vê só o espaço liberado; arquivado, o espaço esconde "criar lista" e continua com as listas', async ({ page }) => {
@@ -251,3 +271,265 @@ test('duas abas: Bia é removida e volta; as listas saem das duas e voltam sem r
   await mudar(`${e}/listas/l1`, { nome: 'Pedido novo' });
   for (const aba of [page, outra]) await expect(elo(aba, 'Pedido novo')).toBeVisible({ timeout: 40_000 });
 });
+
+// ---------- Editor de campos ----------
+
+const alterar = (page: Page, nome: string) => botao(page, `Alterar ${nome}`);
+const nomesDosCampos = (page: Page) => campos(page).getByRole('listitem').evaluateAll((ls) => ls.map((l) => l.querySelector('span')!.firstChild!.textContent));
+const removidos = (page: Page) => page.getByRole('list', { name: 'Campos removidos' });
+const grupos = (page: Page) => page.getByRole('list', { name: 'Grupos' });
+const alerta = (page: Page, texto: string) => page.getByRole('alert').filter({ hasText: texto });
+
+/** Ana organiza e está no editor de "Pedido da semana". */
+async function abrirEditor(page: Page, docs: Record<string, DocumentData> = {}, mais: DocumentData = {}) {
+  const uid = await abrir(page, pessoa('Ana'));
+  const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([uid], mais), ...docs });
+  await elo(page, 'Pedido da semana').click();
+  await elo(page, 'Editar campos').click();
+  await expect(titulo(page, 'Campos de Pedido da semana')).toBeFocused();
+  return { e, uid };
+}
+
+test('campo removido some da lista e volta em "Campos removidos" com os dados', async ({ page }) => {
+  const { e } = await abrirEditor(page);
+  const item = { valores: { produto: 'Morango', tipo: 'Picolé' }, pedida: 1000 };
+  await semRegras((b) => setDoc(doc(b, `${e}/listas/l1/itens/i1`), item));
+  await alterar(page, 'Tipo').click();
+  await botao(page, 'Remover campo').click();
+  await expect(removidos(page)).toContainText('Tipo');
+  await expect(page.locator('#titulo')).toBeFocused();
+  await botao(page, 'Salvar campos').click();
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+  await expect(campos(page).getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByText('Agrupada por Subtipo')).toBeVisible();
+  await tudoEnviado(page);
+
+  await elo(page, 'Editar campos').click();
+  await botao(page, 'Trazer Tipo de volta').click();
+  await expect(removidos(page)).toBeHidden();
+  await botao(page, 'Salvar campos').click();
+  await expect(campos(page).getByRole('listitem')).toHaveCount(4);
+  await tudoEnviado(page);
+  // O mesmo `id`: é por ele que o valor do item continua valendo.
+  expect((await ler(`${e}/listas/l1`))!.campos).toEqual(PEDIDO);
+  expect(await ler(`${e}/listas/l1/itens/i1`)).toEqual(item);
+});
+
+test('subir e descer campos e grupos pelo teclado, sem perder o foco', async ({ page }) => {
+  const { e } = await abrirEditor(page);
+  await botao(page, 'Descer Produto').focus();
+  await page.keyboard.press('Enter');
+  expect(await nomesDosCampos(page)).toEqual(['Tipo', 'Produto', 'Subtipo', 'Quantidade']);
+  await expect(botao(page, 'Descer Produto')).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'Produto: lugar 2 de 4' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter'); // já é o último: não faz nada
+  expect(await nomesDosCampos(page)).toEqual(['Tipo', 'Subtipo', 'Quantidade', 'Produto']);
+  await expect(botao(page, 'Descer Produto')).toBeFocused();
+  await botao(page, 'Subir grupo Subtipo').click();
+  await botao(page, 'Tirar grupo Tipo').click();
+  await botao(page, 'Novo grupo').click();
+  await botao(page, 'Produto').click();
+  await expect(grupos(page).getByRole('listitem')).toHaveCount(2);
+  await botao(page, 'Salvar campos').click();
+  await expect(page.getByText('Agrupada por Subtipo e Produto')).toBeVisible();
+  await tudoEnviado(page);
+  const gravada = await ler(`${e}/listas/l1`);
+  expect(gravada!.campos.map((c: { id: string }) => c.id)).toEqual(['tipo', 'subtipo', 'quantidade', 'produto']);
+  expect(gravada!.agrupamento).toEqual([{ campoId: 'subtipo' }, { campoId: 'produto' }]);
+});
+
+test('segundo campo de quantidade é recusado; nome, opções e unidades mudam, o tipo não', async ({ page }) => {
+  const { e } = await abrirEditor(page);
+  await botao(page, 'Novo campo').click();
+  await botao(page, 'Incluir campo').click();
+  await expect(alerta(page, 'Digite o nome do campo.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Caixas');
+  await page.getByRole('combobox', { name: 'Tipo' }).selectOption('Quantidade');
+  await botao(page, 'Incluir campo').click();
+  await expect(alerta(page, 'A lista já tem um campo de quantidade')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Tipo' }).selectOption('Data');
+  await botao(page, 'Incluir campo').click();
+  await expect(campos(page)).toContainText('Caixas');
+  await alterar(page, 'Tipo').click();
+  await expect(page.getByRole('combobox', { name: 'Tipo' })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Linha');
+  await page.getByRole('textbox', { name: 'Opções, uma em cada linha' }).fill('Picolé\n\n Massa \nPicolé');
+  await botao(page, 'Pronto').click();
+  await botao(page, 'Alterar unidades').click();
+  await page.getByRole('textbox', { name: 'Unidades, uma em cada linha' }).fill('caixa\nkg');
+  await botao(page, 'Pronto').click();
+  await botao(page, 'Salvar campos').click();
+  await expect(page.getByText('Unidades: caixa e kg')).toBeVisible();
+  await tudoEnviado(page);
+  const { campos: gravados } = (await ler(`${e}/listas/l1`))!;
+  expect(gravados[1]).toEqual({ id: 'tipo', nome: 'Linha', tipo: 'escolha', opcoes: ['Picolé', 'Massa'] });
+  expect(gravados[4]).toMatchObject({ nome: 'Caixas', tipo: 'data' });
+});
+
+test('lista sem quantidade nem grupos não mostra um bloco vazio', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Bia'));
+  await montar([membro(uid, 'Bia')], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([uid], { campos: [TEXTO], agrupamento: [], temQuantidade: false }) });
+  await elo(page, 'Pedido da semana').click();
+  await expect(campos(page)).toBeVisible();
+  expect(await page.locator('main div:not([role], [aria-live])').evaluateAll((ds) => ds.filter((d) => !d.textContent).length)).toBe(0);
+});
+
+const PRODUTOS = lista([], { nome: 'Produtos', temQuantidade: false, unidades: [], agrupamento: [],
+  campos: [{ id: 'sabor', nome: 'Sabor', tipo: 'texto' }, { id: 't', nome: 'Tipo', tipo: 'escolha', opcoes: [] }, { id: 'st', nome: 'Subtipo', tipo: 'escolha', opcoes: [] }] });
+
+test('"Puxar produtos de outra lista" troca Produto por referência e agrupa por Tipo e Subtipo da lista escolhida', async ({ page }) => {
+  const { e } = await abrirEditor(page, { 'listas/l2': PRODUTOS });
+  await botao(page, 'Puxar produtos de outra lista').click();
+  await botao(page, 'Produtos').click();
+  await expect(campos(page)).toContainText('Itens da lista Produtos');
+  await expect(grupos(page)).toContainText('Tipo, de Produtos');
+  await expect(removidos(page).getByRole('listitem')).toHaveCount(3);
+  await expect(botao(page, 'Puxar produtos de outra lista')).toBeHidden();
+  await botao(page, 'Salvar campos').click();
+  await expect(page.getByText('Agrupada por Tipo, de Produtos e Subtipo, de Produtos')).toBeVisible();
+  await tudoEnviado(page);
+  const gravada = (await ler(`${e}/listas/l1`))!;
+  const novo = gravada.campos.find((c: { tipo: string }) => c.tipo === 'referencia');
+  expect(novo).toMatchObject({ nome: 'Produto', listaRef: 'l2' });
+  expect(gravada).toMatchObject({ referencias: ['l2'], agrupamento: [{ campoId: novo.id, campoRefId: 't' }, { campoId: novo.id, campoRefId: 'st' }] });
+});
+
+test('duas organizadoras editam ao mesmo tempo: o campo da outra aparece e nenhum se perde', async ({ page }) => {
+  const { e } = await abrirEditor(page);
+  await alterar(page, 'Produto').click();
+  await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Sabor');
+  await botao(page, 'Pronto').click();
+  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data' }], estruturaPor: 'olga' });
+  await expect(campos(page)).toContainText('Prazo');
+  await semInternet(page, true);
+  await botao(page, 'Salvar campos').click();
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+  // Outra novidade da Olga, que este aparelho só vai ver depois de gravar.
+  await mudar(`${e}/listas/l1`, { campos: [...PEDIDO, { id: 'daOlga', nome: 'Prazo', tipo: 'data' }, { id: 'daOlga2', nome: 'Entrega', tipo: 'texto' }] });
+  await semInternet(page, false);
+  await tudoEnviado(page);
+  await expect(campos(page)).toContainText('Entrega');
+  expect(await nomesDosCampos(page)).toEqual(expect.arrayContaining(['Sabor', 'Tipo', 'Subtipo', 'Quantidade', 'Prazo', 'Entrega']));
+  await expect(campos(page).getByRole('listitem')).toHaveCount(6);
+});
+
+test('sair com mudanças pergunta antes, também no "voltar" do celular', async ({ page }) => {
+  await abrirEditor(page);
+  await botao(page, 'Descer Produto').click();
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Sair sem salvar?' })).toBeVisible();
+  await botao(page, 'Continuar editando').click();
+  await expect(titulo(page, 'Campos de Pedido da semana')).toBeVisible();
+  expect((await nomesDosCampos(page))[0]).toBe('Tipo');
+  await botao(page, 'Voltar').click();
+  await botao(page, 'Sair sem salvar').click();
+  await expect(titulo(page, 'Pedido da semana')).toBeVisible();
+  expect((await nomesDosCampos(page))[0]).toBe('Produto');
+  await page.goBack();
+  await expect(titulo(page, 'Fábrica')).toBeVisible();
+});
+
+test('quem perde o papel de organizador com o editor aberto deixa de editar', async ({ page }) => {
+  const { e, uid } = await abrirEditor(page);
+  await mudar(`${e}/membros/${uid}`, { organizador: false });
+  await expect(page.getByText('Só quem organiza a empresa muda os campos.')).toBeVisible();
+  await expect(botao(page, 'Salvar campos')).toBeHidden();
+});
+
+// ---------- Referência suspensa ou apagada ----------
+
+const REF = { id: 'r', nome: 'Produto', tipo: 'referencia', listaRef: 'l2', listaRefNome: 'Produtos' };
+
+test('referência suspensa diz "Sem acesso à lista Produtos", nunca "Sem nome", e volta sozinha', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Bia'));
+  const e = await montar([membro(uid, 'Bia')], {
+    'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([uid], { campos: [REF], agrupamento: [{ campoId: 'r', campoRefId: 't' }], referencias: [] }), 'listas/l2': PRODUTOS,
+  });
+  await elo(page, 'Pedido da semana').click();
+  await expect(campos(page)).toContainText('Sem acesso à lista Produtos');
+  await expect(page.getByText('Agrupada por Sem acesso')).toBeHidden();
+  await expect(page.getByText('Sem nome')).toBeHidden();
+  // O servidor devolve a leitura.
+  await semRegras(async (b) => {
+    await updateDoc(doc(b, `${e}/listas/l2`), { leitoresRef: [uid] });
+    await updateDoc(doc(b, `${e}/listas/l1`), { referencias: ['l2'] });
+  });
+  await expect(campos(page)).toContainText('Itens da lista Produtos', { timeout: 40_000 });
+  await expect(page.getByText('Agrupada por Tipo, de Produtos')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText('Sem acesso à lista Produtos')).toBeHidden();
+});
+
+test('no editor: a suspensa é explicada; a que o servidor apagou só volta como campo novo, com id novo', async ({ page }) => {
+  const { listaRef: _, ...semLista } = REF;
+  const { e } = await abrirEditor(page, { 'listas/l2': PRODUTOS }, {
+    campos: [TEXTO, REF, { ...semLista, id: 'apagada', nome: 'Sabor', removido: true }], agrupamento: [], referencias: [], temQuantidade: false,
+  });
+  await expect(campos(page)).toContainText('Sem acesso à lista Produtos');
+  await expect(page.getByText(/Os dados voltam sozinhos quando o acesso voltar/)).toBeVisible();
+  await expect(removidos(page)).toContainText('A ligação com a lista Produtos foi desfeita. Para puxar de novo, crie um campo novo.');
+  await expect(botao(page, 'Trazer Sabor de volta')).toHaveCount(0);
+  await botao(page, 'Novo campo').click();
+  await page.getByRole('textbox', { name: 'Nome do campo' }).fill('Sabor');
+  await page.getByRole('combobox', { name: 'Tipo' }).selectOption('Itens de outra lista');
+  await expect(page.getByRole('combobox', { name: 'Lista de onde vêm os itens' })).toBeVisible();
+  await botao(page, 'Incluir campo').click();
+  await botao(page, 'Salvar campos').click();
+  await tudoEnviado(page);
+  const { campos: gravados } = (await ler(`${e}/listas/l1`))!;
+  expect(gravados[2]).toEqual({ ...semLista, id: 'apagada', nome: 'Sabor', removido: true });
+  expect(gravados[3]).toMatchObject({ nome: 'Sabor', listaRef: 'l2' });
+  expect(['r', 'apagada']).not.toContain(gravados[3].id);
+});
+
+// ---------- Medidas ----------
+
+const COMPRIDO = 'Distribuidora Interestadual de Sorvetes Artesanais Supercalifragilisticoespialido';
+for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
+  test(`tudo cabe com nomes compridos: letra ${letra}, ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width: largura, height: 740 });
+    await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
+    const uid = await abrir(page, pessoa('Ana'));
+    await usarLetra(page, letra);
+    const medir = async (menos = '') => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu' && d !== menos)).toEqual([]);
+    const e = await montar([membro(uid, 'Ana', true)]);
+    await expect(page.getByRole('list', { name: 'Crie a primeira lista' })).toBeVisible();
+    await medir();
+    await elo(page, /^Pedido de loja/).click();
+    await medir('cortado: INPUT ""'); // nome digitado maior que o campo rola dentro dele, como em qualquer outro
+    await botao(page, 'Escolher outro modelo').click();
+    await medir();
+    await botao(page, 'Voltar').click();
+    const nomes = PEDIDO.map((c, i) => ({ ...c, nome: i === 0 ? 'Produto' : `${COMPRIDO.slice(0, 70)} ${i}` }));
+    await semRegras(async (b) => {
+      await setDoc(doc(b, `${e}/espacos/s1`), espaco(COMPRIDO, { arquivado: true }));
+      await setDoc(doc(b, `${e}/espacos/s2`), espaco(COMPRIDO.replaceAll(' ', ''), { ordem: 2 }));
+      await setDoc(doc(b, `${e}/listas/l1`), lista([], { nome: COMPRIDO, campos: [...nomes, { ...REF, nome: 'Item', listaRefNome: COMPRIDO }, { ...REF, id: 'x', listaRef: null, removido: true }], unidades: [COMPRIDO, 'kg'] }));
+      await setDoc(doc(b, `${e}/listas/l2`), { ...PRODUTOS, nome: COMPRIDO.replaceAll(' ', ''), espacoId: 's2' });
+    });
+    await expect(elo(page, COMPRIDO)).toBeVisible();
+    await medir();
+    await botao(page, 'Criar espaço').click();
+    await botao(page, 'Criar').click();
+    await medir();
+    await page.keyboard.press('Escape');
+    await elo(page, COMPRIDO).click();
+    await expect(campos(page)).toBeVisible();
+    await medir();
+    await elo(page, 'Editar campos').click();
+    await expect(campos(page)).toBeVisible();
+    await medir();
+    for (const abre of ['Alterar Produto', 'Novo campo', 'Novo grupo', 'Alterar unidades', 'Puxar produtos de outra lista']) {
+      await botao(page, abre).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await medir();
+      await page.keyboard.press('Escape');
+      await expect(botao(page, abre)).toBeFocused();
+    }
+    await botao(page, 'Descer Produto').click();
+    await botao(page, 'Voltar').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await medir();
+  });
+}

@@ -1,0 +1,62 @@
+.acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.mover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--toque-minimo);
+  height: var(--toque-minimo);
+  padding: 0;
+  color: var(--cor-texto-suave);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation; /* dois toques seguidos não dão zoom */
+}
+
+.mover[aria-disabled='true'] {
+  color: var(--cor-trilho);
+  cursor: default;
+}
+
+.paraCima {
+  rotate: 180deg;
+}
+
+/* A folha já tem margem. */
+.naFolha button {
+  padding-inline: 0;
+}
+
+.naFolha > li + li {
+  background-position-x: 0;
+  background-size: 100% 1px;
+}
+
+.explica {
+  margin-top: var(--espaco-pequeno);
+}
+
+.salvar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espaco-medio);
+  margin-top: var(--espaco);
+}
+
+.salvar p {
+  margin: 0 var(--espaco-pequeno);
+  overflow-wrap: anywhere;
+}
+
+.salvar p:empty {
+  display: none;
+}

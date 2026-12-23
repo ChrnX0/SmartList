@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef } from 'react';
+import type { EmpresaAtual } from '../../dados/empresa';
 import { useListas, useListasRef, useSituacaoListas } from '../../dados/listas';
 import { useRecusas } from '../../dados/pendentes';
 import { ativos, nomeDoNivel } from '../../dominio/estrutura';
 import type { Lista } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
+import { Elo } from '../../ui/Elo';
 import linhas from '../../ui/Linhas.module.css';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
@@ -40,18 +42,20 @@ export function useLista(id: string): { lista: Lista | undefined; jaViu: boolean
 }
 
 /** Mostra como a lista está montada. Os itens chegam na Tarefa 10, que troca esta tela pela de verdade. */
-export function ListaSimples({ id }: { id: string }) {
+export function ListaSimples({ id, eu }: { id: string; eu: EmpresaAtual['eu'] }) {
   const { lista, jaViu } = useLista(id);
   const refs = useListasRef(lista ?? null);
   const idCampos = useId();
   if (!lista) return <SemLista id={id} jaViu={jaViu} />;
   const mostrar = ativos(lista.campos);
+  // Grupo que vem de uma lista sem acesso não tem nome para mostrar: o próprio campo já explica.
+  const niveis = lista.agrupamento.filter((n) => !n.campoRefId || refs.listas.has(lista.campos.find((c) => c.id === n.campoId)?.listaRef ?? ''));
   return (
     <>
       <Topo titulo={lista.nome} />
       <Bloco className={estilos.pilha}>
         <p>Os itens ainda não estão disponíveis no app.</p>
-        <p className={estilos.apoio}>Por enquanto, dá para ver como a lista está montada.</p>
+        <p className={estilos.apoio}>Por enquanto, dá para ver como a lista está montada{eu.organizador && ' e mudar os campos'}.</p>
       </Bloco>
       <h2 id={idCampos} className={linhas.titulo}>Campos</h2>
       <Bloco>
@@ -61,10 +65,11 @@ export function ListaSimples({ id }: { id: string }) {
           ))}
         </ul>
         {mostrar.length === 0 && <p className={linhas.linha}>Esta lista não tem campos.</p>}
+        {eu.organizador && <Elo para={`/lista/${id}/campos`} className={`${linhas.linha} ${linhas.acao}`}><span>Editar campos</span></Elo>}
       </Bloco>
-      {(lista.agrupamento.length > 0 || lista.unidades.length > 0) && (
+      {(niveis.length > 0 || (lista.temQuantidade && lista.unidades.length > 0)) && (
         <Bloco className={`${estilos.pilha} ${estilos.criarEspaco}`}>
-          {lista.agrupamento.length > 0 && <p>Agrupada por {emPalavras(lista.agrupamento.map((n) => nomeDoNivel(n, lista, refs.listas)))}</p>}
+          {niveis.length > 0 && <p>Agrupada por {emPalavras(niveis.map((n) => nomeDoNivel(n, lista, refs.listas)))}</p>}
           {lista.temQuantidade && lista.unidades.length > 0 && <p>Unidades: {emPalavras(lista.unidades)}</p>}
         </Bloco>
       )}
