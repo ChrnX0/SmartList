@@ -483,7 +483,7 @@ const maior = (a: Papel | undefined, b: Papel): Papel => (a && PAPEIS.indexOf(a)
 /**
  * Convite feito para quem já está na empresa: soma os papéis dele aos que a pessoa tem, e o apaga. Nunca baixa um papel
  * nem tira acesso. Quem ainda vai entrar, ou entrou depois do convite, é com `aplicarConvite`.
- * Repetir não faz mal: o convite é o último a sair, e sem ele não há o que somar.
+ * Repetir não faz mal: o convite só sai depois de todos os papéis dados, e sem ele não há o que somar.
  * `perdidoAte`: só a rotina diária usa. O aviso de quem entrou até essa hora já não chega mais, então o convite que ficou
  * também é somado. Nunca por `aplicarConvite`: ele começa do zero, e apagaria o acesso dado à mão depois da entrada.
  */
@@ -520,14 +520,15 @@ async function somar(db: Firestore, empresaId: string, convite: DocumentSnapshot
   const espacos = [...papeisDe(convite.get('papeisEspaco'))].map(([id, papel]) => ({ id, papel }));
   const listas = [...papeisDe(convite.get('papeisLista'))].map(([id, papel]) => ({ id, papel }));
   await todos([...espacos.map(({ id, papel }) => dar(`espacos/${id}`, papel)), ...listas.map(({ id, papel }) => dar(`listas/${id}`, papel))]);
-  await todos([...listas.map(({ id }) => () => recalcularLista(db, empresaId, id)), ...espacos.map(({ id }) => () => recalcularEspaco(db, empresaId, id))]);
-
+  // O convite sai antes de refazer as listas: se uma delas falhasse sempre, ele ficaria, e um papel tirado à mão voltaria a
+  // cada repetição. Se parar aqui, nada se perde: a conta das listas lê os papéis já gravados, e o aviso delas ou a rotina a faz.
   await seVale(async (tx, atual) => {
     // Virar organizador só outro organizador decide, no app. O convite fica, sem papéis, para o app avisar quem o fez.
     // O da entrada já foi usado: a pessoa entrou organizando, e se hoje não organiza é porque alguém mudou isso depois.
     if (daEntrada || convite.get('organizador') !== true || atual.get('organizador') === true) tx.delete(convite.ref);
     else if (espacos.length + listas.length > 0) tx.update(convite.ref, { papeisEspaco: {}, papeisLista: {} });
   });
+  await todos([...listas.map(({ id }) => () => recalcularLista(db, empresaId, id)), ...espacos.map(({ id }) => () => recalcularEspaco(db, empresaId, id))]);
 }
 
 /** Tira de tudo quem saiu da empresa. Se a pessoa já voltou, quem limpa é `aplicarConvite`. */

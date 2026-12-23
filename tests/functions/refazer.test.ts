@@ -1,7 +1,7 @@
 // A rotina da madrugada. Aqui nenhum gatilho roda: é como se todos os avisos tivessem se perdido.
 import { beforeEach, describe, expect, test } from 'vitest';
 import { recalcularLista } from '../../servidor/src/acessos';
-import { type Firestore } from '../../servidor/src/banco';
+import { FieldValue, type Firestore } from '../../servidor/src/banco';
 import { refazerTudo } from '../../servidor/src/refazer';
 import { campoRef, comPausa, convite, daRotina as db, espaco, item, lista, membro, novaEmpresa, type Empresa } from './apoio';
 
@@ -29,6 +29,20 @@ async function empresa(): Promise<Empresa> {
   await db.doc(e.caminho).set({ nome: 'Sorvetes Teste' });
   return e;
 }
+
+/** O mesmo banco, com defeito em tudo que passa por `trecho`. O erro traz um e-mail, como o do banco de verdade. */
+const comDefeito = (trecho: string) => new Proxy(db, {
+  get(alvo, nome) {
+    if (nome === 'doc') {
+      return (c: string) => {
+        if (c.includes(trecho)) throw Object.assign(new Error(`caminho ${c} de nina@teste.com`), { code: 7 });
+        return alvo.doc(c);
+      };
+    }
+    const valor = Reflect.get(alvo, nome, alvo) as unknown;
+    return typeof valor === 'function' ? valor.bind(alvo) : valor;
+  },
+});
 
 describe('conserta o que os avisos perdidos deixaram errado', () => {
   test('acesso pelo espaço, papel direto e referência', async () => {
@@ -72,6 +86,14 @@ describe('conserta o que os avisos perdidos deixaram errado', () => {
     expect(await e.existe('membros/ana/aparelhos/f1')).toBe(true);
     expect((await rodar()).sairam).toBe(0);
   });
+
+  test('quem saiu e só aparece como criador de um espaço também é achado', async () => {
+    const e = await empresa();
+    await e.mudar('espacos/s1', { criadores: ['bia', 'caio'] });
+    await db.doc(`${e.caminho}/membros/bia`).delete();
+    expect((await rodar()).sairam).toBe(1);
+    expect((await e.ler('espacos/s1')).criadores).toEqual(['caio']);
+  });
 });
 
 describe('convites', () => {
@@ -107,9 +129,85 @@ describe('convites', () => {
     expect(await e.existe(NINA)).toBe(false);
   });
 
-  test('entrada recente fica para o aviso, que ainda pode chegar', async () => {
+  test('o aviso da entrada chega em até 24 horas: antes de 25 a rotina espera, depois ela aplica', async () => {
     const e = await ninaEntrou();
-    await rodar(db, new Date());
+    const entrou = (await db.doc(`${e.caminho}/membros/nina`).get()).createTime!.toMillis();
+    const horasDepois = (h: number) => new Date(entrou + h * 3_600_000);
+    for (const h of [0, 24.9]) {
+      await rodar(db, horasDepois(h));
+      expect((await e.ler('listas/l1')).papeis).toEqual({});
+      expect(await e.existe(NINA)).toBe(true);
+    }
+    await rodar(db, horasDepois(25.1));
+    expect((await e.ler('listas/l1')).papeis).toEqual({ nina: 'baixa' });
+    expect(await e.existe(NINA)).toBe(false);
+  });
+
+  test.each([['de quem entrou', 'nina'], ['de quem já estava', 'bia']])('convite %s, com uma lista que falha toda noite: o papel tirado à mão volta no máximo uma vez, e nada se perde', async (_nome, uid) => {
+    const e = await ninaEntrou();
+    const papeisLista = { l1: 'baixa', l2: 'baixa' };
+    if (uid === 'bia') await e.gravar('convites/bia@teste.com', convite('bia', { papeisLista }));
+    // Um pedido dessa pessoa puxa da lista com defeito: com o convite já apagado, a ligação não pode ser cortada.
+    await e.gravar('listas/c1', lista({ espacoId: 's2', papeis: { [uid]: 'editor' }, criadoPor: uid, estruturaPor: uid, campos: [campoRef('l2')] }));
+    let voltas = 0;
+    for (let noite = 1; noite <= 3; noite++) {
+      expect((await rodar(comDefeito('/listas/l2/servidor'))).falhas[7]).toBeGreaterThan(0);
+      if ((await e.ler('listas/l1')).papeis[uid]) voltas++;
+      await db.doc(`${e.caminho}/listas/l1`).update({ [`papeis.${uid}`]: FieldValue.delete() });
+    }
+    expect(voltas).toBe(1);
+    expect(await e.existe(`convites/${uid}@teste.com`)).toBe(false);
+    // Sem o defeito, a rotina acerta o que faltava, mesmo sem o convite.
+    expect((await rodar()).falhas).toEqual({});
+    expect((await e.ler('listas/l1')).leitores).not.toContain(uid);
+    expect((await e.ler('listas/l2')).leitores).toContain(uid);
+    expect(await e.ler('listas/c1')).toMatchObject({ campos: [campoRef('l2')], referencias: ['l2'] });
+  }, 60_000);
+
+  test('a rotina cai logo depois de apagar o convite: a noite seguinte completa', async () => {
+    const e = await ninaEntrou();
+    await e.gravar('listas/doEspaco', lista());
+    // Daqui em diante nada mais funciona, como numa queda.
+    const caindo = new Proxy(db, {
+      get(alvo, nome) {
+        if (nome === 'runTransaction') {
+          return async (fazer: never) => {
+            if (!(await e.existe(NINA))) throw Object.assign(new Error('caiu'), { code: 7 });
+            return alvo.runTransaction(fazer);
+          };
+        }
+        const valor = Reflect.get(alvo, nome, alvo) as unknown;
+        return typeof valor === 'function' ? valor.bind(alvo) : valor;
+      },
+    });
+    await rodar(caindo);
+    expect(await e.existe(NINA)).toBe(false);
+    expect((await e.ler('listas/l1')).leitores).toEqual([]);
+    await rodar();
+    for (const l of ['l1', 'l2', 'doEspaco']) expect((await e.ler(`listas/${l}`)).leitores).toEqual(['nina']);
+  });
+
+  test('pessoa que saiu e entrou de novo no meio da soma: o convite fica para o aviso da nova entrada', async () => {
+    const e = await ninaEntrou();
+    let voltou = false;
+    const voltando = new Proxy(db, {
+      get(alvo, nome) {
+        if (nome === 'runTransaction') {
+          return async (fazer: never) => {
+            if (!voltou) {
+              voltou = true;
+              await alvo.doc(`${e.caminho}/membros/nina`).delete();
+              await e.gravar('membros/nina', membro('nina'));
+            }
+            return alvo.runTransaction(fazer);
+          };
+        }
+        const valor = Reflect.get(alvo, nome, alvo) as unknown;
+        return typeof valor === 'function' ? valor.bind(alvo) : valor;
+      },
+    });
+    await rodar(voltando);
+    expect(voltou).toBe(true);
     expect((await e.ler('listas/l1')).papeis).toEqual({});
     expect(await e.existe(NINA)).toBe(true);
   });
@@ -155,20 +253,6 @@ describe('com tudo certo', () => {
 });
 
 describe('falhas e corrida', () => {
-  /** O mesmo banco, com defeito em tudo que passa por `trecho`. O erro traz um e-mail, como o do banco de verdade. */
-  const comDefeito = (trecho: string) => new Proxy(db, {
-    get(alvo, nome) {
-      if (nome === 'doc') {
-        return (c: string) => {
-          if (c.includes(trecho)) throw Object.assign(new Error(`caminho ${c} de nina@teste.com`), { code: 7 });
-          return alvo.doc(c);
-        };
-      }
-      const valor = Reflect.get(alvo, nome, alvo) as unknown;
-      return typeof valor === 'function' ? valor.bind(alvo) : valor;
-    },
-  });
-
   test('uma lista ou uma empresa com defeito não segura as outras; o resultado só traz números e códigos', async () => {
     const [ruim, boa] = [await empresa(), await empresa()];
     for (const e of [ruim, boa]) for (const l of ['l1', 'l2']) await e.gravar(`listas/${l}`, lista({ espacoId: 's2', papeis: { ana: 'leitor' } }));
