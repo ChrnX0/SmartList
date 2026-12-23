@@ -2,13 +2,14 @@
 // O estado fica aqui, e não numa tela, para a pessoa ir e voltar entre as telas sem carregar de novo.
 import {
   arrayRemove, arrayUnion, collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
-  type DocumentSnapshot, type FirestoreError, type QueryConstraint, type QuerySnapshot, type SnapshotMetadata, type Unsubscribe,
+  type DocumentSnapshot, type QueryConstraint, type QuerySnapshot,
 } from 'firebase/firestore';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
 import { MODELOS } from '../dominio/modelos';
 import type { Espaco, Lista } from '../dominio/tipos';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
+import { acompanhar, type Fonte } from './escuta';
 import { db } from './firebase';
 import { ler } from './itens';
 import { enviar, type Json } from './pendentes';
@@ -54,73 +55,7 @@ function publicar() {
 
 // ---------- Ouvir o banco ----------
 
-/** Uma busca que se mantém ligada: tenta de novo quando é recusada ou quando o servidor não responde. */
-interface Fonte { confirmado: boolean; falhou: boolean; parar: () => void; insistir: () => void }
 let fontes: Fonte[] = [];
-/** As das listas puxadas, que duram só enquanto a tela delas está aberta. */
-const avulsas = new Set<Fonte>();
-
-const RESPOSTA = 10_000;
-
-/**
- * Depois que a pessoa é removida e volta, a busca pode ficar muda, sem resposta nem erro (ver empresa.ts). Medido no
- * emulador, com duas abas: desligar e pedir de novo basta para ela responder.
- */
-function acompanhar<S extends { metadata: SnapshotMetadata }>(
-  escutar: (dados: (s: S) => void, falhou: (erro: FirestoreError) => void) => Unsubscribe,
-  guardar: (s: S | null) => void, // null: recusado
-  desconfiar = false, // só aceita resposta do servidor, desde o começo
-): Fonte {
-  let tentativas = 0;
-  let marcada: ReturnType<typeof setTimeout> | undefined;
-  let desligar = () => {};
-  const fonte: Fonte = {
-    confirmado: false,
-    falhou: false,
-    parar: () => { clearTimeout(marcada); desligar(); },
-    insistir: () => { if (!fonte.confirmado) deNovo(); },
-  };
-
-  /** Espera o dobro a cada vez, até 5 minutos: a recusa pode ser definitiva. */
-  function marcar() {
-    clearTimeout(marcada);
-    marcada = setTimeout(() => {
-      // Sem internet ou com o app guardado não há o que perguntar; `aoVoltar` pergunta depois.
-      if (navigator.onLine && document.visibilityState === 'visible') deNovo();
-    }, Math.min(RESPOSTA * 2 ** tentativas, 5 * 60_000));
-  }
-
-  function deNovo() {
-    tentativas++;
-    desligar();
-    ligar();
-  }
-
-  function ligar() {
-    marcar();
-    desligar = escutar((s) => {
-      if (!s.metadata.fromCache) {
-        fonte.confirmado = true;
-        fonte.falhou = desconfiar = false;
-        tentativas = 0;
-        clearTimeout(marcada);
-      }
-      // Depois de uma recusa, a cópia do aparelho ainda tem o que a pessoa não pode mais ver.
-      if (desconfiar) return;
-      guardar(s);
-      publicar();
-    }, (erro) => {
-      console.error(erro);
-      fonte.confirmado = false;
-      fonte.falhou = desconfiar = true;
-      if (erro.code === 'permission-denied') guardar(null);
-      marcar();
-      publicar();
-    });
-  }
-  ligar();
-  return fonte;
-}
 
 /** Uma coleção da empresa inteira, ou o que os filtros deixarem. */
 const colecao = (empresaId: string, nome: string, filtros: QueryConstraint[], guardar: (s: QuerySnapshot | null) => void) =>
@@ -130,6 +65,7 @@ const colecao = (empresaId: string, nome: string, filtros: QueryConstraint[], gu
       guardar(s);
       if (!s) void conferirCadastro(empresaId); // quase sempre quer dizer que a pessoa saiu da empresa
     },
+    publicar,
   );
 
 const maisNova = (a: Lista, b: Lista) => (b.criadoEm?.toMillis() ?? 0) - (a.criadoEm?.toMillis() ?? 0) || a.nome.localeCompare(b.nome, 'pt-BR');
@@ -166,18 +102,12 @@ function esquecer() {
   d = vazio();
 }
 
-const aoVoltar = () => { if (document.visibilityState === 'visible') [...fontes, ...avulsas].forEach((f) => f.insistir()); };
-
 /** Começa a acompanhar a empresa que estiver aberta. Devolve como parar, o que também esquece o que foi lido. */
 export function vigiarListas(): () => void {
   const soltar = observarEmpresa(seguirEmpresa);
   seguirEmpresa();
-  window.addEventListener('online', aoVoltar);
-  document.addEventListener('visibilitychange', aoVoltar);
   return () => {
     soltar();
-    window.removeEventListener('online', aoVoltar);
-    document.removeEventListener('visibilitychange', aoVoltar);
     esquecer();
     publicar();
   };
@@ -215,11 +145,10 @@ export function useListasRef(lista: Pick<Lista, 'campos' | 'referencias'> | null
       };
       const alvo = doc(db, `empresas/${empresaId}/listas/${id}`);
       const suspensa = !ligadas.split(' ').includes(id);
-      return [id, acompanhar<DocumentSnapshot>((dados, falhou) => onSnapshot(alvo, { includeMetadataChanges: true }, dados, falhou), guardar, suspensa || d.recusadas.has(id))];
+      return [id, acompanhar<DocumentSnapshot>((dados, falhou) => onSnapshot(alvo, { includeMetadataChanges: true }, dados, falhou), guardar, publicar, suspensa || d.recusadas.has(id))];
     }));
     desta.current = agora;
-    agora.forEach((f) => avulsas.add(f));
-    return () => agora.forEach((f) => { f.parar(); avulsas.delete(f); });
+    return () => agora.forEach((f) => f.parar());
     // `ligadas` só diz como começar; o efeito abaixo cuida de quando muda.
   }, [empresaId, faltam]);
   // O servidor acabou de mexer nas ligações: a que foi recusada pode ter voltado a valer.
