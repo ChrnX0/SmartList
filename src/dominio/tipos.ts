@@ -10,7 +10,8 @@ export type DataServidor = Timestamp | null;
 
 export type Papel = 'editor' | 'baixa' | 'leitor'; // organizador fica em membros
 export type TipoCampo = 'texto' | 'numero' | 'escolha' | 'data' | 'pessoa' | 'marcacao' | 'quantidade' | 'referencia';
-export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; removido?: boolean }
+// listaRefNome: o nome da outra lista quando ela foi escolhida, para explicar a quem não pode mais lê-la.
+export interface Campo { id: string; nome: string; tipo: TipoCampo; opcoes?: string[]; listaRef?: string; listaRefNome?: string; removido?: boolean }
 export interface NivelGrupo { campoId: string; campoRefId?: string } // campoRefId: agrupar por campo da lista referenciada
 export type Valor = string | number | boolean | null; // referencia = itemId; pessoa = uid; data = "AAAA-MM-DD"
 export type TipoHistorico = 'criacao' | 'baixa' | 'estorno' | 'restauracao' | 'edicao' | 'exclusao' | 'recuperacao';
