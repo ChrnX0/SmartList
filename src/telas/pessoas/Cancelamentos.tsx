@@ -16,7 +16,7 @@ function aoVivo(c: Cancelamento, { atual, convidados }: Situacao): Cancelamento 
   return convidados.some((f) => f.email === c.email) ? { ...c, resultado: 'convidado' } : c;
 }
 
-function texto({ resultado, email, nomeEmpresa, empresaId }: Cancelamento, conectado: boolean, { atual, empresas }: Situacao): string {
+function texto({ resultado, email, nome, nomeEmpresa, empresaId }: Cancelamento, conectado: boolean, { atual, empresas }: Situacao): string {
   // De outra empresa, só se sabe se a pessoa organiza depois de abrir.
   const podeRemover = empresaId === atual?.empresa.id ? atual.eu.organizador : empresas.some((e) => e.id === empresaId);
   switch (resultado) {
@@ -28,6 +28,8 @@ function texto({ resultado, email, nomeEmpresa, empresaId }: Cancelamento, conec
       return `Há um convite valendo para ${email} em ${nomeEmpresa}. Outro organizador pode ter convidado de novo.`;
     case 'incerto':
       return `Não dá para saber se ${email} ainda tem convite ou já entrou em ${nomeEmpresa}: você não tem mais acesso a essa informação.`;
+    case 'sem-efeito':
+      return `${nome} já entrou em ${nomeEmpresa}; o convite não mudou nada. Use Alterar.`;
     case undefined: // ainda não chegou ao servidor: a pessoa pode entrar até lá, então o texto não dá por feito
       return conectado ? `Cancelando o convite de ${email}…`
         : `O convite de ${email} só deixa de valer quando a internet voltar. Até lá, a pessoa ainda pode entrar.`;

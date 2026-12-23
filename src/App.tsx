@@ -7,7 +7,7 @@ import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dad
 import { useSessao, type Sessao } from './dados/sessao';
 import { nomeOuEmail } from './dominio/convite';
 import { Entrar } from './telas/entrar/Entrar';
-import { AceitarConvite } from './telas/inicio/AceitarConvite';
+import { AceitarConvite, NAO_VALE } from './telas/inicio/AceitarConvite';
 import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
 import { useAvisosDeCancelamento } from './telas/pessoas/Cancelamentos';
 import { Pessoas } from './telas/pessoas/Pessoas';
@@ -24,15 +24,16 @@ import { useFocoDeVolta } from './ui/useFocoDeVolta';
 import estilos from './App.module.css';
 
 /** A empresa aberta ou, para quem não tem, como conseguir uma. */
-function MinhaEmpresa({ situacao, email, aoEntrar, aoEsconder, aoMostrar }: {
-  situacao: Situacao; email: string; aoEntrar: (empresaId: string) => void; aoEsconder: (botao: Element) => void; aoMostrar: (botao: Element) => void;
+function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMostrar }: {
+  situacao: Situacao; email: string; aoEntrar: (empresaId: string) => void;
+  aoRecusar: (empresaId: string, botao: Element) => void; aoEsconder: (botao: Element) => void; aoMostrar: (botao: Element) => void;
 }) {
   const { estado, atual, empresas, convites, escondidos, convidados, aberta, daCopia } = situacao;
   const conectado = useConectado();
   return (
     <>
       {/* Pessoa em uma empresa também pode ser convidada para outra. */}
-      {convites.map((c) => <AceitarConvite key={c.empresaId} convite={c} email={email} aoEntrar={aoEntrar} aoEsconder={aoEsconder} />)}
+      {convites.map((c) => <AceitarConvite key={c.empresaId} convite={c} email={email} aoEntrar={aoEntrar} aoRecusar={aoRecusar} aoEsconder={aoEsconder} />)}
       {escondidos > 0 && (
         <Bloco className={estilos.conteudo}><Botao onClick={(e) => aoMostrar(e.currentTarget)}>Mostrar convites escondidos</Botao></Bloco>
       )}
@@ -69,8 +70,9 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoEsconder, aoMostrar }: {
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const recusas = useRecusas();
   const situacao = useSituacao();
-  const { estado, atual, empresas } = situacao;
-  const [aviso, setAviso] = useState<string | null>(null);
+  const { estado, atual, empresas, convites } = situacao;
+  const [aviso, setAviso] = useState<{ texto: string; saiuDe?: string } | null>(null); // `saiuDe`: o código da empresa
+  const [recusado, setRecusado] = useState<string | null>(null); // a empresa do convite que o servidor não aceitou
   const [entrouEm, setEntrouEm] = useState<string | null>(null);
   const antes = useRef({ estado, atual });
   const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
@@ -83,18 +85,28 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
     const { estado: estadoAntes, atual: era } = antes.current;
     if (estado === 'procurando') return; // ainda pode voltar a ser a mesma
     antes.current = { estado, atual };
-    if (era && !empresas.some((e) => e.id === era.empresa.id)) setAviso(`Você não faz mais parte de ${era.empresa.nome}.`);
+    if (era && !empresas.some((e) => e.id === era.empresa.id)) setAviso({ texto: `Você não faz mais parte de ${era.empresa.nome}.`, saiuDe: era.empresa.id });
     // Trocou a tela inteira e o botão tocado sumiu com ela. Na abertura do app não há foco a recuperar.
     const trocou = estadoAntes !== 'procurando' && era?.empresa.id !== atual?.empresa.id;
     if (trocou && document.activeElement === document.body) document.getElementById('titulo')?.focus();
   }, [estado, atual, empresas]);
+
+  // Voltou, por outro aparelho ou por outra aba.
+  useEffect(() => { setAviso((a) => (a?.saiuDe && empresas.some((e) => e.id === a.saiuDe) ? null : a)); }, [empresas]);
+
+  // Enquanto o convite está na tela, o motivo aparece nele.
+  useEffect(() => {
+    if (!recusado || convites.some((c) => c.empresaId === recusado)) return;
+    setRecusado(null);
+    if (!empresas.some((e) => e.id === recusado)) setAviso({ texto: NAO_VALE });
+  }, [recusado, convites, empresas]);
 
   useEffect(() => {
     if (!atual || atual.empresa.id !== entrouEm) return;
     setEntrouEm(null);
     // O nome é o da própria empresa, lido agora: o do convite foi digitado por quem convidou. E as listas dependem de
     // o servidor aplicar o convite, o que pode demorar: o texto não diz que já estão liberadas.
-    setAviso(`Você entrou em ${atual.empresa.nome}. As listas aparecem depois que o acesso for liberado.`);
+    setAviso({ texto: `Você entrou em ${atual.empresa.nome}. As listas aparecem depois que o acesso for liberado.` });
   }, [atual, entrouEm]);
 
   useEffect(() => {
@@ -114,9 +126,10 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
         }}
       />
       <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm}
+        aoRecusar={(empresaId, botao) => { sumindo.current = botao; setRecusado(empresaId); }}
         aoEsconder={(botao) => {
           sumindo.current = botao;
-          setAviso('Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".');
+          setAviso({ texto: 'Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".' });
         }}
         aoMostrar={(botao) => {
           sumindo.current = botao;
@@ -127,7 +140,7 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
         <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{usuario.displayName?.trim() && usuario.email && <small>{usuario.email}</small>}</p>
         <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
       </Bloco>
-      <Aviso texto={aviso} acao={{ rotulo: 'Fechar', aoTocar: () => setAviso(null) }} />
+      <Aviso texto={aviso?.texto ?? null} acao={{ rotulo: 'Fechar', aoTocar: () => { setAviso(null); document.getElementById('titulo')?.focus(); } }} />
     </>
   );
 }

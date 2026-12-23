@@ -161,6 +161,17 @@ test('falta a pessoa saber: sem resultado ou com um que não é o que ela pediu'
   expect(m.haCancelamentosPorVer()).toBe(false);
 });
 
+test('convite sem efeito não toma o lugar de um cancelamento que ainda espera resposta', async () => {
+  falso.apagar.mockReturnValue(new Promise(() => {}));
+  await cancelar();
+  act(() => m.registrarSemEfeito({ ...convite, uid: 'ana', nome: 'Bia' }));
+  expect(resultados()).toEqual([undefined]);
+  act(() => m.esquecerCancelamento({ ...convite, uid: 'ana' }));
+  act(() => m.registrarSemEfeito({ ...convite, uid: 'ana', nome: 'Bia' }));
+  expect(resultados()).toEqual(['sem-efeito']);
+  expect(m.haCancelamentosPorVer()).toBe(true);
+});
+
 test('o resultado espera por quem cancelou, e outra conta não o vê', async () => {
   await cancelar();
   await vi.waitFor(() => expect(resultados()).toEqual(['cancelado']));

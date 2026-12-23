@@ -2,17 +2,18 @@
 // O estado fica aqui, e não numa tela, porque as funções que gravam também precisam saber qual é a empresa.
 import type { User } from 'firebase/auth';
 import {
-  collection, collectionGroup, deleteField, doc, FieldPath, getDocFromServer, onSnapshot, query, runTransaction, serverTimestamp,
+  collection, collectionGroup, deleteField, doc, FieldPath, getCountFromServer, getDocFromServer, onSnapshot, query, runTransaction, serverTimestamp,
   updateDoc, where, writeBatch, type DocumentReference, type Transaction, type Unsubscribe,
 } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import { lerEmail, nomeOuEmail } from '../dominio/convite';
 import type { Convite, Empresa, Membro } from '../dominio/tipos';
-import { esquecerCancelamento, registrarCancelamento } from './cancelamentos';
+import { esquecerCancelamento, registrarCancelamento, registrarSemEfeito } from './cancelamentos';
 import { chaveEscondidos, criacaoDosConvites, gravarEscondidos, lerEscondidos, type Escondidos } from './escondidos';
 import { auth, db } from './firebase';
 import { ler } from './itens';
-import { enviar, operacoesDaPessoa, type Json } from './pendentes';
+import { comPrazo } from './limpeza';
+import { enviar, falhaPassageira, operacoesDaPessoa, type Json } from './pendentes';
 
 export interface EmpresaAtual { empresa: Empresa; eu: Membro; membros: Map<string, Membro> }
 /** Convite para quem está usando o app. O `id` dele é o e-mail, então a empresa vai à parte. */
@@ -47,7 +48,10 @@ const vazio = () => ({
   fora: new Set<string>(), // empresas de que a pessoa saiu, mas que a escuta ainda conta (ver conferirCadastro)
   meus: new Map<string, Membro>(), // `lidos` sem as de `fora`: é o que vale
   confirmado: false, // o servidor já respondeu "de quais empresas participo?"
+  soContado: false, // `confirmado` veio só da contagem, que diz quantas são, não quais
   recebidos: null as ConviteRecebido[] | null, // null: ainda não se sabe
+  respostas: 0, // quantas vezes a escuta trouxe novidade em `recebidos`
+  sumidos: new Set<string>(), // empresas de `recebidos` cujo convite o servidor diz que não existe mais
   escondidos: {} as Escondidos, // convites que não aparecem neste aparelho
   empresas: new Map<string, Empresa>(),
   membros: new Map<string, Map<string, Membro>>(), // por empresa
@@ -56,6 +60,7 @@ const vazio = () => ({
   aberta: null as string | null, // a empresa que está na tela
   abrir: null as string | null, // a que deve abrir assim que o cadastro chegar
   idNova: null as string | null, // ver criarEmpresa
+  semEfeito: new Set<string>(), // convites esperando para sair: ver conferirSemEfeito
 });
 let d = vazio();
 
@@ -84,7 +89,7 @@ function montar(): Situacao {
   const daCasa = new Set([...(atual?.membros.values() ?? [])].map((m) => m.email.toLowerCase()));
   // O convite aceito continua no banco até o servidor liberar as listas. Só dá para saber que ele já foi
   // aceito depois que o servidor diz de quais empresas a pessoa participa.
-  const recebidos = d.confirmado ? (d.recebidos ?? []).filter((c) => !d.meus.has(c.empresaId)) : [];
+  const recebidos = d.confirmado ? (d.recebidos ?? []).filter((c) => !d.meus.has(c.empresaId) && !d.sumidos.has(c.empresaId)) : [];
   const convites = recebidos.filter((c) => !Object.hasOwn(d.escondidos, c.empresaId));
   return {
     estado: estadoDaBusca(id, atual),
@@ -155,6 +160,7 @@ export function abrirEmpresa(id: string): void {
 const ouvindo = new Map<string, Unsubscribe>();
 const falhas = new Set<string>();
 let nova: ReturnType<typeof setTimeout> | undefined;
+let quando = Infinity; // o instante de `nova`
 let tentativas = 0;
 
 /**
@@ -195,20 +201,39 @@ function chegou(chave: string, daCopia: boolean) {
   }
   sincronizar();
   publicar();
+  conferirSemEfeito();
 }
 
 const duvidosas = () => [...d.fora].filter((id) => d.lidos.has(id));
 
+function desmarcar() {
+  clearTimeout(nova);
+  quando = Infinity;
+}
+
 /** Cada nova tentativa espera o dobro da anterior, de 10 segundos até 5 minutos: a recusa pode ser definitiva. */
 function repetirMaisTarde() {
+  const espera = Math.min(10_000 * 2 ** tentativas, 5 * 60_000);
+  if (Date.now() + espera >= quando) return; // já há uma marcada para antes: uma falha não adia a outra
   clearTimeout(nova);
+  quando = Date.now() + espera;
   nova = setTimeout(() => {
+    quando = Infinity;
+    if (document.visibilityState !== 'visible') return; // ninguém está olhando; `aoVoltar` pergunta quando ela voltar
     tentativas++;
-    for (const id of d.fora) void conferirCadastro(id);
-    sincronizar(true);
-    void conferirEscondidos();
-  }, Math.min(10_000 * 2 ** tentativas, 5 * 60_000));
+    perguntarDeNovo();
+  }, espera);
 }
+
+function perguntarDeNovo() {
+  desmarcar();
+  for (const id of d.fora) void conferirCadastro(id);
+  sincronizar(true);
+  void conferirBusca();
+}
+
+/** Com o celular guardado, algo pode ter mudado sem a escuta contar, como um convite refeito com o mesmo conteúdo. */
+const aoVoltar = () => { if (document.visibilityState === 'visible') perguntarDeNovo(); };
 
 // ---------- Saí desta empresa? ----------
 // Medido no emulador: quando a pessoa é removida, a escuta "de quais empresas participo?" pode ficar muda. Com o app em
@@ -228,7 +253,13 @@ function marcarFora(id: string, saiu: boolean) {
 }
 
 function atualizarMeus() {
+  const antes = d.meus;
   d.meus = new Map([...d.lidos].filter(([id]) => !d.fora.has(id)));
+  // O total pode ter batido por coincidência: a cópia com a empresa de que a pessoa saiu, o servidor com outra.
+  if (d.soContado && [...antes.keys()].some((id) => !d.meus.has(id))) {
+    d.confirmado = d.soContado = false;
+    void conferirBusca();
+  }
 }
 
 /** Só uma resposta do servidor tira ou devolve uma empresa. Sem internet, fica como está. */
@@ -253,6 +284,35 @@ async function conferirCadastro(id: string) {
   if (duvidosas().length > 0) repetirMaisTarde();
   atualizarMeus();
   sincronizar();
+  publicar();
+  if (!cadastro) void conferirBusca();
+}
+
+/**
+ * Com duas abas, a escuta pode nunca receber a resposta do servidor: o app ficaria "procurando" para sempre, ou oferecendo
+ * um convite que já foi usado. Aqui ele pergunta por fora da escuta. `getDocsFromServer` não serve: fica preso com ela.
+ */
+async function conferirBusca() {
+  const estado = d;
+  const { usuario } = d;
+  if (!usuario) return;
+  if (!d.confirmado) {
+    await umaSoVez(`${usuario.uid}/contagem`, contarEmpresas);
+    if (estado !== d) return;
+    if (!d.confirmado) repetirMaisTarde(); // não respondeu, ou o total não bateu
+  }
+  await umaSoVez(`${usuario.uid}/convites`, () => conferirConvites());
+}
+
+async function contarEmpresas() {
+  const estado = d;
+  let total = -1;
+  const pergunta = getCountFromServer(query(collectionGroup(db, 'membros'), where('uid', '==', d.usuario!.uid)));
+  // Com prazo: um pedido pendurado prenderia todas as próximas tentativas, que esperam por ele em `umaSoVez`.
+  await comPrazo(pergunta.then((t) => { total = t.data().count; }), 10_000);
+  // Se o total não bate, falta ler alguma empresa: ainda não dá para dizer quais são.
+  if (estado !== d || d.confirmado || total !== d.meus.size) return;
+  d.confirmado = d.soContado = true;
   publicar();
 }
 
@@ -304,6 +364,7 @@ function ouvirMeus(uid: string) {
     }
     if (!fromCache) {
       d.confirmado = true;
+      d.soContado = false;
       for (const id of [...d.fora]) {
         // Se nem a escuta conta mais a empresa, não há o que ignorar. Se conta, só o servidor diz se a pessoa voltou.
         if (d.lidos.has(id)) void conferirCadastro(id);
@@ -319,7 +380,12 @@ function ouvirRecebidos(email: string) {
     if (!s.empty || !s.metadata.fromCache || d.recebidos) {
       d.recebidos = s.docs.map((c) => ({ ...ler<Convite>(c), empresaId: c.ref.parent.parent!.id }));
     }
-    if (!s.metadata.fromCache) void conferirEscondidos();
+    if (!s.metadata.fromCache || s.docChanges().length > 0) d.respostas++;
+    if (s.metadata.fromCache) for (const { doc: c } of s.docChanges()) d.sumidos.delete(c.ref.parent.parent!.id);
+    else {
+      d.sumidos.clear();
+      void conferirConvites(true);
+    }
     chegou('recebidos', s.metadata.fromCache);
   }, aoFalhar('recebidos'));
 }
@@ -360,6 +426,7 @@ export function vigiarEmpresa(usuario: User): () => void {
   tentativas = 0;
   for (const id of d.fora) void conferirCadastro(id); // pode ter voltado por outro aparelho
   sincronizar();
+  const semResposta = setTimeout(() => { if (!d.confirmado) void conferirBusca(); }, 3000);
   window.addEventListener('storage', aoMudarOutraAba);
   window.addEventListener('online', aoVoltar);
   document.addEventListener('visibilitychange', aoVoltar);
@@ -367,7 +434,8 @@ export function vigiarEmpresa(usuario: User): () => void {
     window.removeEventListener('storage', aoMudarOutraAba);
     window.removeEventListener('online', aoVoltar);
     document.removeEventListener('visibilitychange', aoVoltar);
-    clearTimeout(nova);
+    desmarcar();
+    clearTimeout(semResposta);
     ouvindo.forEach((parar) => parar());
     ouvindo.clear();
     falhas.clear();
@@ -399,17 +467,29 @@ export async function esconderConvite(c: ConviteRecebido): Promise<void> {
 export const mostrarConvites = (): void => mudarEscondidos((e) => { for (const id of Object.keys(e)) delete e[id]; });
 
 /**
- * Traz de volta o convite que foi apagado e refeito. Só alterado, continua escondido: é o mesmo convite, e ele muda
- * sempre que alguém libera mais uma lista. Sem resposta do servidor, fica como está.
+ * Tira o convite que não existe mais e traz de volta o escondido que foi apagado e refeito. Só alterado, continua escondido:
+ * é o mesmo convite, e ele muda sempre que alguém libera mais uma lista. Sem resposta do servidor, fica como está.
+ * `soEscondidos`: a escuta acabou de responder, então o que ela conta vale.
  */
-async function conferirEscondidos() {
+async function conferirConvites(soEscondidos = false) {
   const estado = d;
+  const { respostas } = d;
   const antes = { ...d.escondidos };
-  if (!d.usuario || Object.keys(antes).length === 0) return;
+  const naTela = d.recebidos?.map((c) => c.empresaId); // o que chegar durante a pergunta não entra na conta
+  if (!d.usuario?.email || (Object.keys(antes).length === 0 && (soEscondidos || naTela?.length === 0))) return;
   try {
     const agora = await criacaoDosConvites(d.usuario);
+    if (estado !== d) return;
+    if (!soEscondidos) {
+      // A escuta trouxe algo mais novo durante a pergunta, como um convite apagado e refeito: esta resposta já é velha.
+      if (respostas !== d.respostas) return await conferirConvites();
+      if (naTela) d.sumidos = new Set(naTela.filter((id) => !agora[id]));
+      else if (Object.keys(agora).length === 0) d.recebidos ??= [];
+      else if (!d.recebidos) repetirMaisTarde(); // há convite, mas a escuta ainda não o trouxe
+      publicar();
+    }
     const mudou = Object.keys(antes).filter((id) => agora[id] !== antes[id]);
-    if (estado !== d || mudou.length === 0) return;
+    if (mudou.length === 0) return;
     // Compara de novo com o que foi perguntado: a pessoa pode ter escondido o convite novo enquanto isso.
     mudarEscondidos((e) => { for (const id of mudou) if (e[id] === antes[id]) delete e[id]; });
   } catch (erro) {
@@ -417,9 +497,6 @@ async function conferirEscondidos() {
     if (estado === d) repetirMaisTarde();
   }
 }
-
-/** Com o celular guardado, o convite pode ter sido refeito sem a escuta contar: para ela, o conteúdo é igual. */
-const aoVoltar = () => { if (document.visibilityState === 'visible') void conferirEscondidos(); };
 
 // ---------- Criar empresa e aceitar convite: só com internet ----------
 // Vão por transação, que não entra na fila do aparelho: ou vale agora ou falha. Se ficassem na fila, a pessoa
@@ -509,6 +586,9 @@ export function aceitarConvite(c: ConviteRecebido): Promise<void> {
       // Relê o convite: o que está na tela pode ter mudado, e o servidor só aceita o que vale agora.
       const convite = await t.get(doc(db, `empresas/${c.empresaId}/convites/${c.email}`));
       t.set(cadastro, meuCadastro(usuario, convite.get('organizador') === true));
+    }).catch((erro: unknown) => {
+      if (estado === d && (erro as { code?: string }).code === 'permission-denied') void conferirConvites();
+      throw erro;
     });
     if (estado === d) entrou(c.empresaId);
   });
@@ -581,8 +661,60 @@ export function cancelarConvite(email: string): void {
     convite && antes);
 }
 
+// ---------- Convite que não muda nada ----------
+// O servidor só usa o convite quando a pessoa entra. Quem convida sem internet pode não saber que ela já entrou: o convite
+// ficaria no banco, sem efeito e sem aparecer para ninguém.
+
+const ESPERA = 10_000; // logo depois de um aceite, o servidor ainda está usando o convite
+
+/**
+ * Quem avisa é o app de quem assinou o convite; se essa pessoa não organiza mais, o de qualquer organizador.
+ * Convite com papéis fica: o servidor pode repetir por até 24 horas, e sem o convite a pessoa perderia as listas.
+ */
+function semEfeito(c: Convite, m: Membro, { eu, membros }: EmpresaAtual): boolean {
+  const temPapeis = Object.keys({ ...c.papeisLista, ...c.papeisEspaco }).length > 0;
+  return !temPapeis && c.organizador && !m.organizador && (c.criadoPor === eu.uid || !membros.get(c.criadoPor)?.organizador);
+}
+
+function conferirSemEfeito() {
+  const { atual } = situacao;
+  if (!atual?.eu.organizador || d.daCopia.has(atual.empresa.id)) return;
+  const estado = d;
+  for (const c of d.feitos.get(atual.empresa.id) ?? []) {
+    const membro = membroComEmail(atual, c.email);
+    const caminho = `empresas/${atual.empresa.id}/convites/${c.email}`;
+    if (!membro || d.semEfeito.has(caminho) || !semEfeito(c, membro, atual)) continue;
+    d.semEfeito.add(caminho);
+    setTimeout(() => { if (estado === d) void tirarSemEfeito(caminho, membro, atual); }, ESPERA);
+  }
+}
+
+/** Apaga e avisa. A transação confere no servidor: com o app em várias abas ou aparelhos, só um apaga, e só ele avisa. */
+async function tirarSemEfeito(caminho: string, { uid, nome, email }: Membro, atual: EmpresaAtual) {
+  const estado = d;
+  const { empresa, eu } = atual;
+  try {
+    const apagou = await runTransaction(db, async (t) => {
+      const convite = await t.get(doc(db, caminho));
+      const membro = await t.get(doc(db, `empresas/${empresa.id}/membros/${uid}`));
+      if (!convite.exists() || !membro.exists() || !semEfeito(ler<Convite>(convite), ler<Membro>(membro), atual)) return false;
+      t.delete(convite.ref);
+      return true;
+    });
+    if (apagou) registrarSemEfeito({ uid: eu.uid, empresaId: empresa.id, nomeEmpresa: nomeOuEmail(empresa.nome, 'Empresa sem nome'), email: email.toLowerCase(), nome: nomeOuEmail(nome, email) });
+    estado.semEfeito.delete(caminho);
+  } catch (erro) {
+    console.error(erro);
+    if (!falhaPassageira(erro)) return; // recusado: insistir não adianta
+    estado.semEfeito.delete(caminho);
+    if (estado === d) conferirSemEfeito();
+  }
+}
+
 export function mudarOrganizador(uid: string, valor: boolean): void {
   const { membro, caminho } = exigirOutro(uid);
+  const { empresa, eu } = exigirEmpresa();
+  if (valor) esquecerCancelamento({ uid: eu.uid, empresaId: empresa.id, email: membro.email.toLowerCase() }); // fez o que o aviso pedia
   const nome = nomeOuEmail(membro.nome, membro.email);
   enviar(
     { caminho, descricao: valor ? `Tornar ${nome} organizador` : `Tirar ${nome} da organização`, esperado: { organizador: valor } },

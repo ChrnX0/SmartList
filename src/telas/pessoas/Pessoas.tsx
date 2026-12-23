@@ -89,6 +89,8 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
   useEffect(() => {
     setFeito((f) => (f && cancelamentos.some((c) => c.email === f.email && c.empresaId === atual.empresa.id) ? null : f));
   }, [cancelamentos, atual.empresa.id]);
+  // Entrou, o recado de que está convidando ficou velho.
+  useEffect(() => { setFeito((f) => (f && membroComEmail(atual, f.email) ? null : f)); }, [atual]);
   // Recusado, o recado e o botão de mandar o link somem: quem diz o que houve é o aviso de recusa.
   useEffect(() => aoRecusar((ops) => {
     setFeito((f) => (f && ops.some((op) => op.caminho.endsWith(`/convites/${f.email}`)) ? null : f));
@@ -157,7 +159,11 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
   // O mesmo vale para o convite: se a pessoa entrar com a pergunta aberta, não há mais o que cancelar.
   const convite = (eu.organizador && convidados.find((c) => c.email === conviteAberto)) || null;
 
+  const organizava = useRef(eu.organizador);
   useEffect(() => {
+    // Quem deixa de organizar perde os botões e as folhas de uma vez, com o foco que estava neles.
+    if (organizava.current && !eu.organizador && document.activeElement === document.body) titulo.current?.focus();
+    organizava.current = eu.organizador;
     if (pessoaAberta && !aberto) { sumindo.current = tocado.current; setPessoaAberta(null); }
     if (conviteAberto && !convite) { sumindo.current = tocado.current; setConviteAberto(null); }
   });

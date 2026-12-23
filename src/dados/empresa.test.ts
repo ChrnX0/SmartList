@@ -5,7 +5,7 @@ import type { User } from 'firebase/auth';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 type Escuta = { alvo: string; dados: (s: unknown) => void; falhou: (e: unknown) => void };
-const falso = vi.hoisted(() => ({ escutas: [] as unknown[], ler: vi.fn<(caminho: string) => Promise<unknown>>() }));
+const falso = vi.hoisted(() => ({ escutas: [] as unknown[], ler: vi.fn<(caminho: string) => Promise<unknown>>(), contar: vi.fn<() => Promise<unknown>>() }));
 const escutas = falso.escutas as Escuta[];
 
 vi.mock('./firebase', () => ({ db: {}, auth: { currentUser: null }, app: { options: { projectId: 'p' } }, enderecoFirestore: 'http://banco' }));
@@ -17,6 +17,7 @@ vi.mock('firebase/firestore', async (original) => ({
   query: (alvo: string) => alvo,
   where: () => null,
   getDocFromServer: falso.ler,
+  getCountFromServer: falso.contar,
   onSnapshot: (alvo: string, _: unknown, dados: Escuta['dados'], falhou: Escuta['falhou']) => {
     const parar = () => { if (falso.escutas.includes(escuta)) falso.escutas.splice(falso.escutas.indexOf(escuta), 1); };
     const escuta = { alvo, dados, falhou: (e: unknown) => { parar(); falhou(e); } }; // recusada, a escuta acaba, como na de verdade
@@ -35,11 +36,13 @@ const recusa = Object.assign(new Error('recusado'), { code: 'permission-denied' 
 let parar: () => void;
 beforeEach(() => {
   vi.useFakeTimers();
+  falso.ler.mockReset();
+  falso.contar.mockReset().mockResolvedValue({ data: () => ({ count: 0 }) });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   localStorage.clear();
   parar = vigiarEmpresa({ uid: 'ana', email: 'ana@teste.com' } as User);
 });
-afterEach(() => { parar(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { parar(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 test('cada nova tentativa espera mais, até 5 minutos, e um sucesso volta ao começo', () => {
   const segundos = () => {
@@ -111,6 +114,71 @@ test('pergunta que não chegou ao servidor é repetida, mesmo com a cópia do ap
   expect(result.current.empresas).toHaveLength(1);
 });
 
+/** Aberto com internet; a escuta, que ficou muda, ainda conta a empresa de que a pessoa saiu. */
+async function abrirComEscutaMuda() {
+  parar();
+  localStorage.setItem('smartlist:fora:ana', '["e1"]');
+  falso.ler.mockRejectedValue(recusa);
+  await act(async () => { parar = vigiarEmpresa({ uid: 'ana', email: null } as User); }); // sem e-mail não há convites a conferir
+  const { result } = renderHook(() => useSituacao());
+  await act(async () => { escuta('grupo:membros')!.dados(lista([cadastro])); });
+  expect(result.current.estado).toBe('sem-empresa');
+  return result;
+}
+
+test('enquanto a escuta contar uma empresa de que a pessoa saiu, pergunta de novo sozinho', async () => {
+  const result = await abrirComEscutaMuda();
+  falso.ler.mockResolvedValue(cadastro);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(result.current.empresas).toHaveLength(1);
+});
+
+test('com o app escondido não pergunta nada; ao voltar, pergunta logo', async () => {
+  await abrirComEscutaMuda();
+  const visivel = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  falso.ler.mockClear();
+  await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+  expect(falso.ler).not.toHaveBeenCalled();
+  visivel.mockReturnValue('visible');
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(0); });
+  expect(falso.ler).toHaveBeenCalledTimes(1);
+});
+
+test('ao sair, nada fica marcado para depois', async () => {
+  await abrirComEscutaMuda();
+  falso.ler.mockClear();
+  parar();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('a resposta de uma conta que chega depois da troca não entra na conta seguinte', async () => {
+  const result = await abrirForaDaE1();
+  let responder!: (c: unknown) => void;
+  falso.ler.mockReturnValue(new Promise((sim) => { responder = sim; }));
+  await act(async () => { escuta('grupo:membros')!.dados(lista([cadastro])); });
+  parar();
+  await act(async () => { parar = vigiarEmpresa({ uid: 'caio', email: 'caio@teste.com' } as User); });
+  await act(async () => { escuta('grupo:convites')!.dados(lista([])); escuta('grupo:membros')!.dados(lista([])); });
+  await act(async () => responder(cadastro));
+  expect(result.current).toMatchObject({ estado: 'sem-empresa', empresas: [] });
+});
+
+test('a escuta nunca responde: o app conta no servidor, e só acredita se o total bater com o que leu', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockImplementation(async () => Response.json([{}])));
+  parar();
+  falso.contar.mockResolvedValue({ data: () => ({ count: 1 }) });
+  await act(async () => { parar = vigiarEmpresa({ uid: 'ana', email: 'ana@teste.com', getIdToken: async () => 'token' } as unknown as User); });
+  const { result } = renderHook(() => useSituacao());
+  const daCopia = { ...lista([]), metadata: { fromCache: true } };
+  await act(async () => { escuta('grupo:convites')!.dados(daCopia); escuta('grupo:membros')!.dados(daCopia); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(falso.contar).toHaveBeenCalledTimes(1);
+  expect(result.current.estado).toBe('procurando');
+  falso.contar.mockResolvedValue({ data: () => ({ count: 0 }) });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(result.current.estado).toBe('sem-empresa');
+});
+
 test('ao voltar para o app, convite escondido que foi refeito igual aparece, mesmo com a escuta muda', async () => {
   parar();
   localStorage.setItem('smartlist:escondidos:ana', '{"e1":"2026-12-22T10:00:00.1Z","e2":"2026-12-22T10:00:00.2Z"}');
@@ -133,5 +201,107 @@ test('ao voltar para o app, convite escondido que foi refeito igual aparece, mes
   expect(result.current.convites).toMatchObject([{ empresaId: 'e1' }]);
   expect(result.current.escondidos).toBe(1);
   expect(localStorage.getItem('smartlist:escondidos:ana')).toBe('{"e2":"2026-12-22T10:00:00.2Z"}');
-  vi.unstubAllGlobals();
 });
+
+test('uma falha não adia a nova pergunta que outra já marcou', () => {
+  escuta('grupo:membros')!.falhou(recusa);
+  vi.advanceTimersByTime(5000);
+  escuta('grupo:convites')!.falhou(recusa);
+  vi.advanceTimersByTime(5000);
+  expect(escuta('grupo:membros')).toBeDefined();
+});
+
+// ---------- Quando a escuta fica muda ----------
+
+const doBanco = (id: string) => ({ ...cadastro, ref: { parent: { parent: { id } } } });
+const convite = (id: string) => ({ ...doBanco(id), id: 'ana@teste.com', data: () => ({ email: 'ana@teste.com' }) });
+const daCopia = (docs: unknown[]) => ({ ...lista(docs), metadata: { fromCache: true }, docChanges: () => docs.map((doc) => ({ doc })) });
+const total = (count: number) => ({ data: () => ({ count }) });
+const criados = (...ids: string[]) => Response.json(ids.length === 0 ? [{}]
+  : ids.map((e) => ({ document: { name: `projects/p/databases/(default)/documents/empresas/${e}/convites/ana@teste.com`, createTime: '2026-12-22T10:00:00Z' } })));
+
+/** Abre de novo, com a busca de convites respondendo o que estiver em `buscar`. */
+async function abrirComBusca(buscar = vi.fn<typeof fetch>().mockImplementation(async () => criados())) {
+  vi.stubGlobal('fetch', buscar);
+  parar();
+  await act(async () => { parar = vigiarEmpresa({ uid: 'ana', email: 'ana@teste.com', getIdToken: async () => 'token' } as unknown as User); });
+  return { buscar, result: renderHook(() => useSituacao()).result };
+}
+const passar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const voltarAoApp = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(0); });
+
+test('contagem que nunca responde não trava a busca: desiste em 10 segundos, confere os convites e conta de novo', async () => {
+  falso.contar.mockReturnValueOnce(new Promise(() => {}));
+  const { buscar, result } = await abrirComBusca();
+  await act(async () => { escuta('grupo:convites')!.dados(daCopia([])); escuta('grupo:membros')!.dados(daCopia([])); });
+  await passar(3000);
+  expect(result.current.estado).toBe('procurando');
+  await passar(10_000);
+  expect(buscar).toHaveBeenCalledTimes(1);
+  await passar(10_000);
+  expect(falso.contar).toHaveBeenCalledTimes(2);
+  expect(result.current.estado).toBe('sem-empresa');
+});
+
+test('sair e entrar de novo com a contagem pendurada: a nova entrada também conta', async () => {
+  falso.contar.mockReturnValueOnce(new Promise(() => {}));
+  await abrirComBusca();
+  await passar(3000);
+  const { result } = await abrirComBusca();
+  await act(async () => { escuta('grupo:convites')!.dados(daCopia([])); escuta('grupo:membros')!.dados(daCopia([])); });
+  await passar(30_000);
+  expect(result.current.estado).toBe('sem-empresa');
+});
+
+for (const aba of ['nesta aba', 'em outra aba'] as const) {
+  test(`total igual por coincidência: ao descobrir ${aba} que saiu, conta de novo em vez de dizer que não há empresa`, async () => {
+    falso.contar.mockResolvedValue(total(1)); // no servidor, a pessoa está só na e2, que a escuta não contou
+    falso.ler.mockRejectedValue(recusa);
+    const { result } = await abrirComBusca();
+    await act(async () => { escuta('grupo:convites')!.dados(daCopia([])); escuta('grupo:membros')!.dados(daCopia([doBanco('e1')])); });
+    await passar(3000);
+    expect(falso.contar).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      if (aba === 'nesta aba') return escuta('empresas/e1/membros')!.falhou(recusa);
+      localStorage.setItem('smartlist:fora:ana', '["e1"]');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'smartlist:fora:ana' }));
+    });
+    expect(result.current.estado).toBe('procurando');
+    expect(falso.contar).toHaveBeenCalledTimes(2);
+    falso.contar.mockResolvedValue(total(0));
+    await passar(10_000);
+    expect(result.current.estado).toBe('sem-empresa');
+  });
+}
+
+test('quando foi a escuta que confirmou, sair da empresa não volta a "procurando" nem conta', async () => {
+  falso.contar.mockResolvedValue(total(1));
+  falso.ler.mockRejectedValue(recusa);
+  const { result } = await abrirComBusca();
+  await act(async () => { escuta('grupo:convites')!.dados(daCopia([])); escuta('grupo:membros')!.dados(daCopia([doBanco('e1')])); });
+  await passar(3000); // a contagem chegou primeiro, e a escuta confirmou depois
+  await act(async () => { escuta('grupo:convites')!.dados(lista([])); escuta('grupo:membros')!.dados(lista([doBanco('e1')])); });
+  falso.contar.mockClear();
+  await act(async () => { escuta('empresas/e1/membros')!.falhou(recusa); });
+  expect(result.current.estado).toBe('sem-empresa');
+  expect(falso.contar).not.toHaveBeenCalled();
+});
+
+const novidades = {
+  'apagado e refeito': () => { escuta('grupo:convites')!.dados(lista([])); escuta('grupo:convites')!.dados(lista([convite('e1')])); },
+  'confirmado pelo servidor, sem mudança': () => escuta('grupo:convites')!.dados({ ...lista([convite('e1')]), docChanges: () => [] }),
+  'refeito, contado pela outra aba': () => escuta('grupo:convites')!.dados(daCopia([convite('e1')])),
+};
+for (const [nome, chegar] of Object.entries(novidades)) {
+  test(`convite ${nome} durante a pergunta continua na tela: a resposta velha é descartada, e pergunta de novo`, async () => {
+    const { buscar, result } = await abrirComBusca();
+    await act(async () => { escuta('grupo:membros')!.dados(lista([])); escuta('grupo:convites')!.dados(lista([convite('e1')])); });
+    let responder!: (r: Response) => void;
+    buscar.mockReturnValueOnce(new Promise((sim) => { responder = sim; })).mockImplementation(async () => criados('e1'));
+    await voltarAoApp();
+    await act(async () => chegar());
+    await act(async () => responder(criados()));
+    expect(result.current.convites).toMatchObject([{ empresaId: 'e1' }]);
+    expect(buscar).toHaveBeenCalledTimes(2);
+  });
+}

@@ -6,20 +6,28 @@ import { useConectado } from '../../ui/useConectado';
 import estilos from './Inicio.module.css';
 import { faltouInternet, semResposta, useEnvio } from './useEnvio';
 
+const recusado = (falha: unknown) => (falha as { code?: string }).code === 'permission-denied';
+export const NAO_VALE = 'Este convite não vale mais. Peça outro a quem convidou.';
+
 function explicar(falha: unknown): string {
   if (semResposta(falha)) return 'O servidor não respondeu. Recarregue o app: se você já tiver entrado, a empresa vai aparecer.';
   if (faltouInternet(falha)) return 'Não foi possível aceitar o convite. Verifique a internet e tente de novo.';
-  if ((falha as { code?: string }).code === 'permission-denied') return 'Este convite não vale mais. Peça outro a quem convidou.';
+  if (recusado(falha)) return NAO_VALE;
   return 'Não foi possível aceitar o convite. Tente de novo.';
 }
 
 const explicarEsconder = (falha: unknown) =>
   `Não foi possível esconder o convite. ${faltouInternet(falha) ? 'Verifique a internet e tente de novo.' : 'Tente de novo.'}`;
 
-interface Props { convite: ConviteRecebido; email: string; aoEntrar: (empresaId: string) => void; aoEsconder: (botao: Element) => void }
+interface Props {
+  convite: ConviteRecebido; email: string; aoEntrar: (empresaId: string) => void;
+  /** O servidor não aceita mais o convite. O cartão pode sumir a qualquer momento, e o motivo não pode ir junto. */
+  aoRecusar: (empresaId: string, botao: Element) => void;
+  aoEsconder: (botao: Element) => void;
+}
 
 /** Um convite recebido. Os nomes foram digitados por quem convidou, e o texto não os trata como conferidos. */
-export function AceitarConvite({ convite, email, aoEntrar, aoEsconder }: Props) {
+export function AceitarConvite({ convite, email, aoEntrar, aoRecusar, aoEsconder }: Props) {
   const { estado, erro, enviar } = useEnvio(explicar);
   const esconder = useEnvio(explicarEsconder);
   const conectado = useConectado();
@@ -36,8 +44,14 @@ export function AceitarConvite({ convite, email, aoEntrar, aoEsconder }: Props) 
       </p>
       <p className={estilos.apoio}>Você entrou com {email}</p>
       <Botao principal aria-disabled={!pode} aria-describedby={`${id}-quem ${id}-rede`}
-        onClick={() => {
-          if (pode) void enviar(async () => { await aceitarConvite(convite); aoEntrar(convite.empresaId); });
+        onClick={({ currentTarget: botao }) => {
+          if (pode) void enviar(async () => {
+            await aceitarConvite(convite).catch((falha: unknown) => {
+              if (recusado(falha)) aoRecusar(convite.empresaId, botao);
+              throw falha;
+            });
+            aoEntrar(convite.empresaId);
+          });
         }}>
         {parado ? 'Aceitar convite' : estado === 'travou' ? 'Recarregar o app' : 'Entrando…'}
       </Botao>

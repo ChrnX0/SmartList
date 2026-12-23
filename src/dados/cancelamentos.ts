@@ -16,8 +16,10 @@ export interface Cancelamento {
   /**
    * Ausente enquanto não se sabe. `entrou`: a pessoa já é da empresa. `cancelado`: não é, e não há convite.
    * `convidado`: não é, mas há convite; outro organizador o refez, ou o cancelamento não valeu. `incerto`: sem acesso para saber.
+   * `sem-efeito`: ninguém cancelou; o app tirou o convite de quem já tinha entrado, porque ele não mudava nada.
    */
-  resultado?: 'entrou' | 'cancelado' | 'convidado' | 'incerto';
+  resultado?: 'entrou' | 'cancelado' | 'convidado' | 'incerto' | 'sem-efeito';
+  nome?: string; // só em `sem-efeito`: de quem já entrou
 }
 
 // Uma chave por convite: duas abas gravam ao mesmo tempo sem uma apagar o que é da outra.
@@ -78,6 +80,13 @@ export function registrarCancelamento(novo: Omit<Cancelamento, 'uid' | 'em' | 'r
   // A gravação é registrada primeiro: outra aba que visse só o cancelamento acharia que ela já terminou.
   enviar({ caminho, descricao: `Cancelar o convite de ${c.email}`, esperado: null, antes }, () => deleteDoc(doc(db, caminho)));
   guardar(c);
+}
+
+/** Usa o mesmo lugar dos cancelamentos: fica guardado até a pessoa ver, vale para todas as abas, e "Sair" pergunta antes. */
+export function registrarSemEfeito(c: Omit<Cancelamento, 'em' | 'resultado'>): void {
+  const atual = ler(chaveDe(c));
+  if (atual && !atual.resultado) return; // ela está cancelando este convite: quem avisa é o cancelamento
+  guardar({ ...c, em: agora(), resultado: 'sem-efeito' });
 }
 
 // ---------- Descobrir o que aconteceu ----------
