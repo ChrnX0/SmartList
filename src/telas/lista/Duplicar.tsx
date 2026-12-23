@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { comPrazo } from '../../dados/controle';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { buscarItens, itensDoAparelho } from '../../dados/itens';
 import { duplicarLista, NOME_MAXIMO, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
@@ -19,12 +20,6 @@ import pessoas from '../pessoas/Pessoas.module.css';
 import { SemLista, useLista } from './SemLista';
 
 const ESPERA_NOMES = 1000;
-/** Espera `promessa`, mas não mais que `ms`. */
-async function noMaximo(ms: number, promessa: Promise<unknown>): Promise<void> {
-  let relogio: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([promessa, new Promise((passou) => { relogio = setTimeout(passou, ms); })]);
-  clearTimeout(relogio);
-}
 
 const COPIA = ' (cópia)';
 const RECADOS = {
@@ -77,7 +72,7 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
         const { id: empresaId } = atual.empresa;
         itens = await buscarItens({ empresaId, listaId: lista.id });
         const lidos = Promise.all(referenciasDe(lista.campos).map(async (listaId) => { refs.set(listaId, await itensDoAparelho({ empresaId, listaId })); }));
-        await noMaximo(ESPERA_NOMES, lidos); // nome é só para o aviso: não vale segurar a cópia
+        await comPrazo(lidos, ESPERA_NOMES); // nome é só para o aviso: não vale segurar a cópia
       } catch (falha) {
         console.error(falha);
         duplicando.current = false;

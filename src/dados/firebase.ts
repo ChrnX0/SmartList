@@ -7,30 +7,11 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
+import { opcoesFirebase } from './variaveis';
 
-const env = import.meta.env;
+export { configFaltando } from './variaveis';
 
-const variaveis = {
-  VITE_FIREBASE_API_KEY: env.VITE_FIREBASE_API_KEY,
-  VITE_FIREBASE_AUTH_DOMAIN: env.VITE_FIREBASE_AUTH_DOMAIN,
-  VITE_FIREBASE_PROJECT_ID: env.VITE_FIREBASE_PROJECT_ID,
-  VITE_FIREBASE_APP_ID: env.VITE_FIREBASE_APP_ID,
-};
-
-/** Nomes das variáveis que faltam; com alguma faltando, o app só mostra o aviso. */
-export const configFaltando = Object.entries(variaveis)
-  .filter(([, valor]) => !valor)
-  .map(([nome]) => nome);
-
-// O texto de reserva evita que o Firebase quebre a tela antes de o aviso aparecer.
-const ou = (valor: string | undefined) => valor || 'sem-configuracao';
-
-export const app = initializeApp({
-  apiKey: ou(variaveis.VITE_FIREBASE_API_KEY),
-  authDomain: ou(variaveis.VITE_FIREBASE_AUTH_DOMAIN),
-  projectId: ou(variaveis.VITE_FIREBASE_PROJECT_ID),
-  appId: ou(variaveis.VITE_FIREBASE_APP_ID),
-});
+export const app = initializeApp(opcoesFirebase);
 
 export const auth = getAuth(app);
 

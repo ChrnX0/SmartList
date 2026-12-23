@@ -2,6 +2,6 @@
   // O service worker roda fora da página: tem os próprios tipos, sem os da tela.
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["ES2023", "WebWorker"], "types": [] },
-  "include": ["src/sw.ts"],
+  "include": ["src/sw.ts", "src/vite-env.d.ts"],
   "exclude": []
 }
