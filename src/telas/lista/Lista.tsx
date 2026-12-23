@@ -4,11 +4,12 @@ import { gruposFechados, lembrarGrupo } from '../../dados/grupos';
 import {
   baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, recuperarItem, restaurar, somarPedido, type Baixa, type Ref,
 } from '../../dados/itens';
+import { arquivarLista, useEspacos } from '../../dados/listas';
 import { useItens, type Itens } from '../../dados/useItens';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { situacao, tituloItem } from '../../dominio/item';
-import { papelNaLista } from '../../dominio/permissao';
+import { papelNaLista, podeArquivar, podeDuplicar } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
 import type { Item, Lista } from '../../dominio/tipos';
 import { Aviso } from '../../ui/Aviso';
@@ -18,9 +19,10 @@ import { Elo } from '../../ui/Elo';
 import { Folha } from '../../ui/Folha';
 import { Icone } from '../../ui/Icone';
 import linhas from '../../ui/Linhas.module.css';
-import { ignorarSegundoToque, pontoDe, type Ponto } from '../../ui/toqueDuplo';
+import { ignorarSegundoToque, pontoDe, segurarToque, type Ponto } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
+import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { useSaida } from '../../ui/useSaida';
 import simples from '../inicio/Inicio.module.css';
 import { Concluidos } from './Concluidos';
@@ -29,7 +31,7 @@ import { Excluidos } from './Excluidos';
 import { FolhaBaixa } from './FolhaBaixa';
 import { FolhaHistorico } from './FolhaHistorico';
 import { Grupo } from './Grupo';
-import { LinhaItem, podeEditar, type Acoes, type PropsLinha } from './LinhaItem';
+import { LinhaItem, podeBaixar, podeEditar, type Acoes, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
 import { detalhes, SEM_PESSOA, type Nomes } from './textos';
@@ -75,10 +77,31 @@ function porQueFaltam({ semAcesso, faltando, listasRef, situacao: s, esperandoNo
   });
 }
 
+/** O que dá para fazer com a lista inteira. Só entra o que esta pessoa pode. No editor de campos nada vale antes de "Salvar": ali o toque duplo não precisa de proteção. */
+function AcoesDaLista({ lista, eu, aoArquivar }: { lista: Lista; eu: EmpresaAtual['eu']; aoArquivar: (botao: Element) => void }) {
+  const espaco = useEspacos().find((e) => e.id === lista.espacoId);
+  const muda = eu.organizador && !lista.arquivada;
+  const elos = [
+    ...(muda ? [['compartilhar', 'Compartilhar']] : []), ...(podeDuplicar(espaco, eu) ? [['duplicar', 'Duplicar lista']] : []), ...(muda ? [['campos', 'Editar campos']] : []),
+  ];
+  const arquiva = !lista.arquivada && podeArquivar(lista, eu);
+  if (elos.length === 0 && !arquiva) return null;
+  const classe = `${linhas.linha} ${linhas.acao}`;
+  return (
+    <Bloco className={simples.criarEspaco}>
+      <ul className={linhas.linhas} aria-label="Ações da lista">
+        {elos.map(([parte, nome]) => <li key={parte}><Elo para={`/lista/${lista.id}/${parte}`} onClickCapture={parte === 'campos' ? undefined : segurarToque} className={classe}><span>{nome}</span></Elo></li>)}
+        {arquiva && <li><button type="button" className={classe} onClick={(e) => { segurarToque(e); aoArquivar(e.currentTarget); }}><span>Arquivar lista</span></button></li>}
+      </ul>
+    </Bloco>
+  );
+}
+
 function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtual; guardado: RefObject<RascunhoItem | null> }) {
   const { eu, membros } = atual;
-  // Sem papel, a lista está saindo da tela: até lá, só leitura.
-  const papel = papelNaLista(lista, eu) ?? 'leitor';
+  const { arquivada } = lista;
+  // Arquivada é só leitura para todos. Sem papel, a lista está saindo da tela: até lá, também.
+  const papel = (!arquivada && papelNaLista(lista, eu)) || 'leitor';
   const edita = podeEditar(papel);
   const conectado = useConectado();
   const [verExcluidos, setVerExcluidos] = useState(false);
@@ -156,7 +179,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   function desfazer() {
     const { item, volta } = recado!;
     setRecado(null);
-    if (!item || !volta) return document.getElementById('titulo')?.focus();
+    if (!item || !volta || arquivada) return document.getElementById('titulo')?.focus();
     const i = porId.get(item.id) ?? item;
     foco.seguir(i.id);
     if (volta.tipo === 'baixa') return desfazerBaixa(ref, i, volta.baixa);
@@ -193,6 +216,20 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     excluirItem(ref, i);
     avisar(`${titulo(i)} excluído`, i, { tipo: 'exclusao' });
   }
+
+  // ---- Arquivar ----
+  const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
+  function arquivar(valor: boolean, botao: Element) {
+    sumindo.current = botao;
+    arquivarLista(lista, valor);
+  }
+  // Pode ser outra pessoa que arquivou, com o editor aberto aqui. Os toques em [−] e [+] ainda são gravados, por `usePedidos`.
+  useLayoutEffect(() => {
+    if (!arquivada || !guardado.current) return;
+    const perdeu = mudou(guardado.current);
+    mudarRascunho(null);
+    if (perdeu) avisar('A lista foi arquivada. O que você preencheu no item não foi salvo.');
+  }, [arquivada]);
 
   // As linhas guardam estas funções entre um desenho e outro: elas são sempre as mesmas e chamam as de agora.
   const agora = useRef<Acoes>(null!);
@@ -234,8 +271,16 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   };
 
   const naFolha = aberta ? porId.get(aberta.id) ?? null : null;
-  const naBaixa = aberta?.qual === 'baixa' && naFolha && !naFolha.excluidoEm ? naFolha : null;
+  const naBaixa = aberta?.qual === 'baixa' && naFolha && !naFolha.excluidoEm && podeBaixar(papel) ? naFolha : null;
   const fechar = () => setAberta(null);
+  // Sem isto, a folha voltaria sozinha quando a lista fosse desarquivada. O instante de espera é para o item que passa de
+  // aberto a concluído: ele pode sumir por um desenho da tela, e a folha dele continua valendo.
+  const semFolha = aberta?.qual === 'baixa' && !naBaixa;
+  useEffect(() => {
+    if (!semFolha) return;
+    const marcado = setTimeout(() => setAberta(null), 500);
+    return () => clearTimeout(marcado);
+  }, [semFolha]);
   // Um toque abriu, trocou ou fechou uma folha: o segundo, de um toque duplo, cairia no que apareceu ali, como "Excluir item".
   const folha = rascunho ? `editor ${rascunho.id} ${perguntando}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : '';
   useLayoutEffect(() => {
@@ -259,6 +304,12 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       <Topo titulo={lista.nome}>
         {edita && !negada && <button type="button" aria-label="Novo item" onClick={() => abrirEditor(null)}><Icone nome="mais" /></button>}
       </Topo>
+      {arquivada && (
+        <Bloco className={simples.pilha}>
+          <p role="status">Lista arquivada: só para leitura.</p>
+          {podeArquivar(lista, eu) && <Botao onClick={(e) => { segurarToque(e); arquivar(false, e.currentTarget); }}>Desarquivar</Botao>}
+        </Bloco>
+      )}
       {(texto || faltas.length > 0) && (
         <Bloco className={simples.pilha}>
           <p role="status">{texto}</p>
@@ -280,9 +331,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
           )}
         </>
       )}
-      {eu.organizador && (
-        <Bloco className={simples.criarEspaco}><Elo para={`/lista/${lista.id}/campos`} className={`${linhas.linha} ${linhas.acao}`}><span>Editar campos</span></Elo></Bloco>
-      )}
+      <AcoesDaLista lista={lista} eu={eu} aoArquivar={(botao) => arquivar(true, botao)} />
 
       <Folha aberta={!!naBaixa} titulo={naBaixa ? `Baixa de ${titulo(naBaixa)}` : ''} aoFechar={fechar}>
         {naBaixa && (
@@ -310,7 +359,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
             aoMudar={mudarRascunho} aoSalvar={salvar} aoExcluir={() => (suja ? setPerguntando('excluir') : excluir())} />
         )}
       </Folha>
-      <Aviso texto={passou ? null : recado?.texto ?? null} vez={recado?.vez} acao={{ rotulo: recado?.volta ? 'Desfazer' : 'Fechar', aoTocar: desfazer }} />
+      <Aviso texto={passou ? null : recado?.texto ?? null} vez={recado?.vez} acao={{ rotulo: recado?.volta && !arquivada ? 'Desfazer' : 'Fechar', aoTocar: desfazer }} />
     </div>
   );
 }

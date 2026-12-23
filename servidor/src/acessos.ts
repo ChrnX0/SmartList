@@ -15,7 +15,7 @@
 //                 em `assinantes` ela vale, em `suspensos` espera a pessoa voltar a ler
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { FieldPath, type DocumentData, type DocumentSnapshot, type Firestore } from './banco.js';
+import { FieldPath, type DocumentData, type DocumentSnapshot, type Firestore, type Timestamp } from './banco.js';
 import { aponta, camposDe, idValido, leitoresDe, PAPEIS, papeisDe, textos, versoesQueValem, type Papel } from './conferir.js';
 
 /** Uma lista de verdade tem um ou dois campos de referência. O teto impede uma lista inventada de custar caro. */
@@ -34,7 +34,7 @@ interface Aprovada { campo: string; lista: string; por: string; organizador: boo
 interface Resposta { espera?: string; repassar?: string | null }
 
 /** Entrada de alguém pelo convite: o acesso antigo dessa pessoa sai, e entra `papel`, se houver. */
-interface Entrada { uid: string; convite: string; papel?: Papel }
+interface Entrada { uid: string; convite: DocumentSnapshot; papel?: Papel }
 
 /** Lê documentos em grupo dentro da transação, cada um uma vez só. */
 function leitor(db: Firestore, tx: FirebaseFirestore.Transaction) {
@@ -58,6 +58,9 @@ function caminhoConvite(empresaId: string, membro: DocumentData): string[] {
   const id = typeof membro.email === 'string' ? membro.email.toLowerCase() : '';
   return idValido(id) ? [`empresas/${empresaId}/convites/${id}`] : [];
 }
+
+/** É o mesmo convite, criado na mesma hora? Cancelado e feito de novo é outro, com o mesmo endereço. */
+const mesmoConvite = (a: DocumentSnapshot | undefined, b: DocumentSnapshot) => a?.exists === true && !!b.createTime && a.createTime?.isEqual(b.createTime) === true;
 
 /**
  * Recalcula uma lista e o que ela muda nas listas de destino, tudo numa transação: ou vale tudo, ou nada.
@@ -121,7 +124,7 @@ async function recalcular(db: Firestore, empresaId: string, listaId: string, vis
     // 4. Quem assinou e não lê algum destino pode ter um convite a caminho.
     const convitesDe = (uid: string) => (ehMembro(uid) && !ehOrganizador(uid) ? caminhoConvite(empresaId, dados(cMembro(uid))) : []);
     await buscar(assinantes.filter((uid) => destinos.some((l) => !recebeu(uid, l))).flatMap(convitesDe));
-    const temConvite = (uid: string) => convitesDe(uid).some(existe);
+    const temConvite = (uid: string) => convitesDe(uid).map(dados).some((c) => papeisDe(c.papeisEspaco).size + papeisDe(c.papeisLista).size > 0);
 
     // ---------- Quem lê esta lista ----------
     const papeis = soMembros(papeisDe(lista.papeis));
@@ -356,12 +359,14 @@ export async function recalcularLista(db: Firestore, empresaId: string, listaId:
 async function trocarPapel(db: Firestore, empresaId: string, listaId: string, { uid, convite, papel }: Entrada): Promise<void> {
   const ref = db.doc(`empresas/${empresaId}/listas/${listaId}`);
   await db.runTransaction(async (tx) => {
-    const [lista, membro, pendente] = await tx.getAll(ref, db.doc(`empresas/${empresaId}/membros/${uid}`), db.doc(convite));
+    const [lista, membro, pendente] = await tx.getAll(ref, db.doc(`empresas/${empresaId}/membros/${uid}`), convite.ref);
     if (!lista?.exists) return;
+    // Outro aviso igual já terminou e apagou o convite, ou ele foi cancelado: o que está na lista vale.
+    if (membro?.exists && !mesmoConvite(pendente, convite)) return;
     const papeis = papeisDe(lista.get('papeis'));
     papeis.delete(uid);
-    // Convite cancelado ou pessoa removida no meio do caminho: não entra.
-    if (papel && membro?.exists && pendente?.exists) papeis.set(uid, papel);
+    // Pessoa removida no meio do caminho: não entra.
+    if (papel && membro?.exists) papeis.set(uid, papel);
     const novo = Object.fromEntries(papeis);
     if (!isDeepStrictEqual(novo, lista.get('papeis'))) tx.update(ref, { papeis: novo });
   });
@@ -381,13 +386,14 @@ async function conferirEspaco(db: Firestore, empresaId: string, espacoId: string
     if (uids.length > 0) {
       for (const m of await tx.getAll(...uids.map((uid) => db.doc(`empresas/${empresaId}/membros/${uid}`)))) if (m.exists) membros.add(m.id);
     }
-    const conviteVale = entrada ? (await tx.get(db.doc(entrada.convite))).exists : false;
+    // Como em `trocarPapel`: se o convite não é mais este, o que está no espaço vale.
+    const conviteVale = entrada ? mesmoConvite(await tx.get(entrada.convite.ref), entrada.convite) : false;
     for (const uid of papeis.keys()) if (!membros.has(uid)) papeis.delete(uid);
     criadores = criadores.filter((uid) => membros.has(uid));
-    if (entrada) {
+    if (entrada && conviteVale && membros.has(entrada.uid)) {
       papeis.delete(entrada.uid);
       criadores = criadores.filter((uid) => uid !== entrada.uid);
-      if (entrada.papel && conviteVale && membros.has(entrada.uid)) papeis.set(entrada.uid, entrada.papel);
+      if (entrada.papel) papeis.set(entrada.uid, entrada.papel);
     }
     const novo = { papeis: Object.fromEntries(papeis), criadores };
     if (!isDeepStrictEqual(novo, { papeis: dados.papeis, criadores: dados.criadores })) tx.update(ref, novo);
@@ -434,20 +440,23 @@ async function ondeAparece(db: Firestore, empresaId: string, uid: string): Promi
  * Começa do zero: acesso de uma passagem anterior pela empresa sai, mesmo que a limpeza da saída tenha atrasado.
  * O convite é o último a sair; se algo falhar antes, ele continua lá e repetir refaz tudo.
  * Primeiro entram todos os papéis; só depois as referências são conferidas, já com o acesso completo da pessoa.
+ * `entrouEm` é a hora do cadastro que veio no aviso: convite feito depois dela é para quem já estava, e é de `somarConvite`.
+ * Sem isso, um aviso de entrada repetido zeraria o acesso atual da pessoa.
  */
-export async function aplicarConvite(db: Firestore, empresaId: string, uid: string, email: string): Promise<void> {
-  await usarConvite(db, empresaId, uid, email);
+export async function aplicarConvite(db: Firestore, empresaId: string, uid: string, email: string, entrouEm?: Timestamp): Promise<void> {
+  await usarConvite(db, empresaId, uid, email, entrouEm);
   // Sem convite pendente, o que dependia dele já pode ser decidido. Fica fora de `usarConvite` para ser
   // feito também na repetição, quando o convite já foi apagado.
   await conferirAssinadasPor(db, empresaId, uid);
 }
 
-async function usarConvite(db: Firestore, empresaId: string, uid: string, email: string): Promise<void> {
+async function usarConvite(db: Firestore, empresaId: string, uid: string, email: string, entrouEm?: Timestamp): Promise<void> {
   const id = email.toLowerCase();
   if (!idValido(id) || !idValido(uid)) return;
   const caminho = `empresas/${empresaId}/convites/${id}`;
   const [convite, membro] = await db.getAll(db.doc(caminho), db.doc(`empresas/${empresaId}/membros/${uid}`));
   if (!convite?.exists || !membro?.exists) return;
+  if (entrouEm && veioDepois(convite, entrouEm)) return;
   // Só para a própria pessoa convidada.
   const doMembro: unknown = membro.get('email');
   if (typeof doMembro !== 'string' || doMembro.toLowerCase() !== id || convite.get('email') !== id) return;
@@ -455,7 +464,7 @@ async function usarConvite(db: Firestore, empresaId: string, uid: string, email:
   const espacos = papeisDe(convite.get('papeisEspaco'));
   const listas = papeisDe(convite.get('papeisLista'));
   const antes = await ondeAparece(db, empresaId, uid);
-  const entrada = (papel?: Papel): Entrada => ({ uid, convite: caminho, ...(papel && { papel }) });
+  const entrada = (papel?: Papel): Entrada => ({ uid, convite, ...(papel && { papel }) });
   const todosEspacos = [...new Set([...antes.espacos, ...espacos.keys()])];
   await todos(todosEspacos.map((e) => () => conferirEspaco(db, empresaId, e, entrada(espacos.get(e)))));
   const todasListas = [...new Set([...antes.listas, ...listas.keys()])];
@@ -464,6 +473,56 @@ async function usarConvite(db: Firestore, empresaId: string, uid: string, email:
   await todos(todosEspacos.map((e) => () => recalcularEspaco(db, empresaId, e)));
   // Se o convite mudou enquanto isso, o apagar falha de propósito: o aviso é repetido e vale a versão nova.
   await convite.ref.delete({ lastUpdateTime: convite.updateTime });
+}
+
+const veioDepois = (convite: DocumentSnapshot, entrouEm: Timestamp) => !!convite.createTime && convite.createTime.valueOf() > entrouEm.valueOf();
+
+/** O papel que pode mais; `PAPEIS` está do maior para o menor. */
+const maior = (a: Papel | undefined, b: Papel): Papel => (a && PAPEIS.indexOf(a) <= PAPEIS.indexOf(b) ? a : b);
+
+/**
+ * Convite feito para quem já está na empresa: soma os papéis dele aos que a pessoa tem, e o apaga. Nunca baixa um papel
+ * nem tira acesso. Quem ainda vai entrar, ou entrou depois do convite, é com `aplicarConvite`.
+ * Repetir não faz mal: o convite é o último a sair, e sem ele não há o que somar.
+ */
+export async function somarConvite(db: Firestore, empresaId: string, id: string): Promise<void> {
+  if (!idValido(id)) return;
+  const empresa = db.doc(`empresas/${empresaId}`);
+  // O cadastro guarda o e-mail como a pessoa o escreve, então a comparação não dá para fazer na busca.
+  const membros = await empresa.collection('membros').select('email').get();
+  const membro = membros.docs.find((m) => String(m.get('email')).toLowerCase() === id);
+  if (!membro || !idValido(membro.id)) return;
+  const convite = await empresa.collection('convites').doc(id).get();
+  if (convite.exists) await somar(db, empresaId, convite, membro);
+  await conferirAssinadasPor(db, empresaId, membro.id);
+}
+
+async function somar(db: Firestore, empresaId: string, convite: DocumentSnapshot, membro: DocumentSnapshot): Promise<void> {
+  if (convite.get('email') !== convite.id || !membro.createTime || !veioDepois(convite, membro.createTime)) return;
+  const uid = membro.id;
+  /** Roda só se o convite e o cadastro ainda são os que foram lidos. Se mudaram, a mudança traz o próprio aviso. */
+  const seVale = (fazer: (tx: FirebaseFirestore.Transaction, atual: DocumentSnapshot) => Promise<void>) => db.runTransaction(async (tx) => {
+    const [c, m] = await tx.getAll(convite.ref, membro.ref);
+    if (!c?.exists || !m?.exists || !convite.updateTime || !c.updateTime?.isEqual(convite.updateTime) || !m.createTime?.isEqual(membro.createTime!)) return;
+    await fazer(tx, m);
+  });
+  const dar = (caminho: string, papel: Papel) => () => seVale(async (tx) => {
+    const alvo = await tx.get(db.doc(`empresas/${empresaId}/${caminho}`));
+    if (!alvo.exists) return;
+    const atual = papeisDe(alvo.get('papeis')).get(uid);
+    const novo = maior(atual, papel);
+    if (novo !== atual) tx.update(alvo.ref, new FieldPath('papeis', uid), novo);
+  });
+  const espacos = [...papeisDe(convite.get('papeisEspaco'))].map(([id, papel]) => ({ id, papel }));
+  const listas = [...papeisDe(convite.get('papeisLista'))].map(([id, papel]) => ({ id, papel }));
+  await todos([...espacos.map(({ id, papel }) => dar(`espacos/${id}`, papel)), ...listas.map(({ id, papel }) => dar(`listas/${id}`, papel))]);
+  await todos([...listas.map(({ id }) => () => recalcularLista(db, empresaId, id)), ...espacos.map(({ id }) => () => recalcularEspaco(db, empresaId, id))]);
+
+  await seVale(async (tx, atual) => {
+    // Virar organizador só outro organizador decide, no app. O convite fica, sem papéis, para o app avisar quem o fez.
+    if (convite.get('organizador') !== true || atual.get('organizador') === true) tx.delete(convite.ref);
+    else if (espacos.length + listas.length > 0) tx.update(convite.ref, { papeisEspaco: {}, papeisLista: {} });
+  });
 }
 
 /** Tira de tudo quem saiu da empresa. Se a pessoa já voltou, quem limpa é `aplicarConvite`. */

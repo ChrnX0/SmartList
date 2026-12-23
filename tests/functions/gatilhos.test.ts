@@ -32,7 +32,8 @@ async function acordar(): Promise<void> {
   const e = await novaEmpresa(db);
   await e.gravar('listas/l1', lista());
   await e.gravar('listas/l1/itens/i1', item());
-  const todas = ['aoMudarAcessoMembro', 'aoMudarAcessoEspaco', 'aoMudarAcessoLista', 'aoMudarItem'];
+  await e.gravar('convites/ze@teste.com', convite('ze'));
+  const todas = ['aoMudarAcessoMembro', 'aoMudarAcessoEspaco', 'aoMudarAcessoLista', 'aoMudarItem', 'aoMudarConvite'];
   const inicio = Date.now();
   while (!todas.every((nome) => chamadas.includes(nome))) {
     if (Date.now() - inicio > 60_000) throw new Error('Nem todas as funções foram chamadas');
@@ -114,6 +115,24 @@ test('entrar pelo convite e sair da empresa; nenhum registro traz nome ou e-mail
   expect((await e.ler('espacos/s1')).papeis).toEqual({});
   expect(registros.length).toBeGreaterThan(0);
   expect(registros.filter((r) => /@teste\.com|Particular|Falhou/.test(r))).toEqual([]);
+}, 180_000);
+
+test('convite para quem já entrou soma os papéis e para; o de organizador fica, vazio', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('listas/l1', lista({ papeis: { bia: 'leitor' }, leitores: ['bia'] }));
+  await e.gravar('listas/l2', lista({ espacoId: 's2', papeis: { bia: 'editor' }, leitores: ['bia'] }));
+  // Convite: criado e apagado. As listas: uma pela soma, outra pelo recálculo, se houver.
+  const conta = await contar(() => e.gravar('convites/bia@teste.com', convite('bia', { papeisLista: { l1: 'baixa', l2: 'leitor' } })));
+  expect(conta.aoMudarConvite).toBe(2);
+  expect((await e.ler('listas/l1')).papeis).toEqual({ bia: 'baixa' });
+  expect((await e.ler('listas/l2')).papeis).toEqual({ bia: 'editor' });
+  expect(await e.existe('convites/bia@teste.com')).toBe(false);
+
+  const outra = await contar(() => e.gravar('convites/bia@teste.com', convite('bia', { organizador: true, papeisEspaco: { s1: 'editor' } })));
+  expect(outra.aoMudarConvite).toBe(2);
+  expect(await e.ler('convites/bia@teste.com')).toEqual(convite('bia', { organizador: true }));
+  expect(await e.ler('listas/l1')).toMatchObject({ papeis: { bia: 'baixa' }, papeisEspaco: { bia: 'editor' } });
+  expect(registros.filter((r) => /@teste\.com|Falhou/.test(r))).toEqual([]);
 }, 180_000);
 
 test('tirar e devolver o papel no destino, ou virar organizador: a referência para e volta sozinha', async () => {

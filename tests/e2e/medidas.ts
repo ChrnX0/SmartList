@@ -42,7 +42,7 @@ export const defeitos = (page: Page) => page.evaluate(() => {
     // Exceção combinada: [−] e [+] podem ter 40px de largura. A altura e todo o resto continuam em 48px.
     const larguraMinima = e.closest('[role="group"]') ? 39.5 : 47.5;
     // A caixa de marcar é pequena, mas o texto ao lado também recebe o toque: vale o tamanho do conjunto.
-    const toque = e.matches('[type="checkbox"]') ? e.closest('label')!.getBoundingClientRect() : r;
+    const toque = e.matches('[type="checkbox"], [type="radio"]') ? e.closest('label')!.getBoundingClientRect() : r;
     if (e.matches('button, input, select, textarea, a') && (toque.width < larguraMinima || toque.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
   }
   // Dois botões da mesma linha nunca podem ocupar o mesmo lugar.

@@ -6,6 +6,7 @@ import type { Historico, Item, Membro } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
 import { Foto } from '../../ui/Foto';
 import linhas from '../../ui/Linhas.module.css';
+import { segurarToque } from '../../ui/toqueDuplo';
 import { useConectado } from '../../ui/useConectado';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import estilos from './Lista.module.css';
@@ -50,6 +51,7 @@ export function FolhaHistorico({ refLista, itemId, item, papel, eu, nomes, quem,
               </span>
               {item && !item.excluidoEm && podeDesfazer(h, item, eu, papel, estornadas) && (
                 <Botao aria-label={`Desfazer: ${frases[0]}`} onClick={(e) => {
+                  segurarToque(e); // o estorno entra no alto e empurra os outros: outro "Desfazer" pode parar debaixo do dedo
                   sumindo.current = e.currentTarget;
                   setDesfeitas(new Set([...desfeitas, h.id]));
                   aoDesfazer(item, h);

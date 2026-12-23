@@ -2,7 +2,9 @@
 // a conta fica em acessos.ts e conclusao.ts.
 import { logger, setGlobalOptions } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/firestore';
-import { aplicarConvite, avisoDeLista, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista } from './acessos.js';
+import {
+  aplicarConvite, avisoDeLista, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista, somarConvite,
+} from './acessos.js';
 import { getFirestore, initializeApp, type DocumentData } from './banco.js';
 import { mudaConclusao, recalcularConclusao } from './conclusao.js';
 import { mudouNoEspaco } from './conferir.js';
@@ -54,12 +56,18 @@ export const aoMudarAcessoMembro = onDocumentWritten({ document: 'empresas/{empr
   const { empresaId, uid } = evento.params;
   if (!antes && typeof depois?.email === 'string') {
     const { email } = depois;
-    await semDadosPessoais('aoMudarAcessoMembro', () => aplicarConvite(db, empresaId, uid, email));
+    await semDadosPessoais('aoMudarAcessoMembro', () => aplicarConvite(db, empresaId, uid, email, evento.data?.after.createTime));
   }
   if (antes && depois && antes.organizador !== depois.organizador) {
     await semDadosPessoais('aoMudarAcessoMembro', () => conferirAssinadasPor(db, empresaId, uid));
   }
   if (antes && !depois) await semDadosPessoais('aoMudarAcessoMembro', () => limparMembro(db, empresaId, uid));
+});
+
+// Convite para quem já está na empresa. Para quem ainda vai entrar, o aviso que vale é o do cadastro, acima.
+export const aoMudarConvite = onDocumentWritten({ document: 'empresas/{empresaId}/convites/{email}', ...opcoes }, async (evento) => {
+  const { empresaId, email } = evento.params;
+  if (evento.data?.after.exists) await semDadosPessoais('aoMudarConvite', () => somarConvite(db, empresaId, email));
 });
 
 export const aoMudarItem = onDocumentWritten({ document: 'empresas/{empresaId}/listas/{listaId}/itens/{itemId}', retry: true }, async (evento) => {

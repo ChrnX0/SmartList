@@ -53,7 +53,7 @@ function donoDe(atual: EmpresaAtual | null, ref: Ref): string {
 const useDono = (ref: Ref): string => donoDe(useEmpresa(), ref);
 
 /** A criação da lista ainda não chegou ao servidor? Até lá ele recusaria a busca, e a cópia do aparelho tem tudo. */
-function useSoNoAparelho(caminho: string): boolean {
+export function useSoNoAparelho(caminho: string): boolean {
   return useSyncExternalStore(observarPendentes, () => operacoesDaPessoa().some((op) => !op.recusada && op.caminho === caminho && op.descricao.startsWith('Criação')));
 }
 

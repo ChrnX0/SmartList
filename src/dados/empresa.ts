@@ -38,7 +38,17 @@ export interface Situacao {
   aberta: string | null;
   /** A lista de pessoas veio da cópia do aparelho, sem o servidor confirmar: pode faltar alguém. */
   daCopia: boolean;
+  /**
+   * Por uid: quem acabou de entrar e tem um convite que o servidor ainda não terminou de usar. Ele começa do zero e apagaria um
+   * acesso dado agora. Convite de organizador para quem já é membro não conta: fica até o app avisar (ver `semEfeito`).
+   */
+  entrando: ReadonlyMap<string, Espera>;
+  /** O servidor já disse quem está na empresa, mas não quem foi convidado: `entrando` pode estar incompleto. */
+  faltamConvites: Espera | null;
 }
+
+/** 'demorou': passou 1 minuto desde que este aparelho viu a espera começar, e a tela não segura mais ninguém. */
+export type Espera = 'esperando' | 'demorou';
 
 // ---------- Estado ----------
 
@@ -57,6 +67,7 @@ const vazio = () => ({
   membros: new Map<string, Map<string, Membro>>(), // por empresa
   daCopia: new Set<string>(), // empresas com `membros` ainda sem confirmação do servidor
   feitos: new Map<string, Convite[]>(), // por empresa
+  feitosDoServidor: new Set<string>(), // empresas com `feitos` já confirmados
   aberta: null as string | null, // a empresa que está na tela
   abrir: null as string | null, // a que deve abrir assim que o cadastro chegar
   idNova: null as string | null, // ver criarEmpresa
@@ -64,7 +75,7 @@ const vazio = () => ({
 });
 let d = vazio();
 
-const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, daCopia: false };
+const PROCURANDO: Situacao = { estado: 'procurando', atual: null, empresas: [], convites: [], escondidos: 0, convidados: [], aberta: null, daCopia: false, entrando: new Map(), faltamConvites: null };
 let situacao = PROCURANDO;
 const observadores = new Set<() => void>();
 
@@ -84,7 +95,49 @@ export const observarEmpresa = observar;
 
 function publicar(nova: Situacao = montar()) {
   situacao = nova;
+  cronometrar();
   observadores.forEach((avisar) => avisar());
+}
+
+// ---------- Prazo das esperas ----------
+// O servidor pode estar parado, e o convite nunca sumir: sem prazo, ninguém mais daria nem tiraria o acesso da pessoa.
+
+const PRAZO_DA_ESPERA = 60_000;
+/** As que estão valendo na empresa aberta. Ficam aqui, e não na tela, para fechar e abrir a tela não recomeçar a conta. */
+const esperas = new Map<string, { relogio: ReturnType<typeof setTimeout>; demorou: boolean }>();
+const espera = (chave: string): Espera => (esperas.get(chave)?.demorou ? 'demorou' : 'esperando');
+
+/** Os convites que o servidor ainda está usando, por uid. A chave leva o convite inteiro: um diferente conta de novo. */
+function convitesEmUso(): Map<string, string> {
+  const id = aberta();
+  const atual = id ? montarAtual(id) : null;
+  if (!atual?.eu.organizador) return new Map();
+  const uids = new Map([...atual.membros.values()].map((m) => [m.email.toLowerCase(), m.uid]));
+  return new Map((d.feitos.get(atual.empresa.id) ?? []).filter((c) => !c.organizador && uids.has(c.email))
+    .map((c) => [uids.get(c.email)!, `${id} ${JSON.stringify(c)}`]));
+}
+
+/** A chave da espera pelos convites; null se não falta nada. */
+function convitesQueFaltam(): string | null {
+  const id = aberta();
+  // Sem internet as duas buscas vêm da cópia do aparelho, e vale o que ela tem: esperar prenderia a tela.
+  return id && montarAtual(id)?.eu.organizador && !d.daCopia.has(id) && !d.feitosDoServidor.has(id) ? `${id} convites` : null;
+}
+
+/** Liga o relógio das esperas que começaram e desliga o das que acabaram, também por troca de empresa ou de conta. */
+function cronometrar() {
+  const falta = convitesQueFaltam();
+  const agora = new Set([...convitesEmUso().values(), ...(falta ? [falta] : [])]);
+  for (const [chave, { relogio }] of esperas) {
+    if (agora.has(chave)) continue;
+    clearTimeout(relogio);
+    esperas.delete(chave);
+  }
+  for (const chave of agora) {
+    if (esperas.has(chave)) continue;
+    const nova = { demorou: false, relogio: setTimeout(() => { nova.demorou = true; publicar(); }, PRAZO_DA_ESPERA) };
+    esperas.set(chave, nova);
+  }
 }
 
 function montar(): Situacao {
@@ -95,6 +148,7 @@ function montar(): Situacao {
   // aceito depois que o servidor diz de quais empresas a pessoa participa.
   const recebidos = d.confirmado ? (d.recebidos ?? []).filter((c) => !d.meus.has(c.empresaId) && !d.sumidos.has(c.empresaId)) : [];
   const convites = recebidos.filter((c) => !Object.hasOwn(d.escondidos, c.empresaId));
+  const falta = convitesQueFaltam();
   return {
     estado: estadoDaBusca(id, atual),
     atual,
@@ -104,6 +158,8 @@ function montar(): Situacao {
     convidados: (atual?.eu.organizador && d.feitos.get(atual.empresa.id) || []).filter((c) => !daCasa.has(c.email)),
     aberta: id,
     daCopia: id !== null && d.daCopia.has(id),
+    entrando: new Map([...convitesEmUso()].map(([uid, chave]) => [uid, espera(chave)])),
+    faltamConvites: falta === null ? null : espera(falta),
   };
 }
 
@@ -184,7 +240,7 @@ function sincronizar(repetir = false) {
     querer.set(`empresas/${id}/membros`, () => ouvirMembros(id));
     // Pedir os convites sem ser organizador seria recusado.
     if (d.meus.get(id)!.organizador) querer.set(`empresas/${id}/convites`, () => ouvirFeitos(id));
-    else d.feitos.delete(id);
+    else { d.feitos.delete(id); d.feitosDoServidor.delete(id); }
   }
   for (const [chave, parar] of ouvindo) {
     if (querer.has(chave)) continue;
@@ -193,7 +249,7 @@ function sincronizar(repetir = false) {
   }
   for (const chave of falhas) if (!querer.has(chave)) falhas.delete(chave);
   // Da empresa de que a pessoa saiu, não fica nada.
-  for (const lidos of [d.empresas, d.membros, d.feitos]) for (const e of lidos.keys()) if (!d.meus.has(e)) lidos.delete(e);
+  for (const lidos of [d.empresas, d.membros, d.feitos, d.feitosDoServidor]) for (const e of lidos.keys()) if (!d.meus.has(e)) lidos.delete(e);
   for (const [chave, ligar] of querer) if (!ouvindo.has(chave) && (repetir || !falhas.has(chave))) ouvindo.set(chave, ligar());
 }
 
@@ -416,6 +472,8 @@ function ouvirFeitos(id: string) {
   const chave = `empresas/${id}/convites`;
   return onSnapshot(collection(db, chave), comOrigem, (s) => {
     d.feitos.set(id, s.docs.map((c) => ler<Convite>(c)));
+    if (s.metadata.fromCache) d.feitosDoServidor.delete(id);
+    else d.feitosDoServidor.add(id);
     chegou(chave, s.metadata.fromCache);
   }, aoFalhar(chave));
 }

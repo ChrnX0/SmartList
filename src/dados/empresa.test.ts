@@ -2,7 +2,7 @@
 // As escutas com um Firestore de mentira: aqui importa quando o app repete e o que ele conclui de cada falha.
 // O caminho com o banco de verdade está em tests/e2e/empresa.spec.ts.
 import type { User } from 'firebase/auth';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 type Escuta = { alvo: string; dados: (s: unknown) => void; falhou: (e: unknown) => void };
 const falso = vi.hoisted(() => ({ escutas: [] as unknown[], ler: vi.fn<(caminho: string) => Promise<unknown>>(), contar: vi.fn<() => Promise<unknown>>() }));
@@ -25,7 +25,7 @@ vi.mock('firebase/firestore', async (original) => ({
     return parar;
   },
 }));
-const { useEmpresa, useSituacao, vigiarEmpresa } = await import('./empresa');
+const { abrirEmpresa, useEmpresa, useSituacao, vigiarEmpresa } = await import('./empresa');
 const { renderHook, act } = await import('@testing-library/react');
 
 const cadastro = { id: 'ana', ref: { parent: { parent: { id: 'e1' } } }, exists: () => true, data: () => ({ uid: 'ana', nome: 'Ana', email: 'ana@teste.com', organizador: false }) };
@@ -305,3 +305,85 @@ for (const [nome, chegar] of Object.entries(novidades)) {
     expect(buscar).toHaveBeenCalledTimes(2);
   });
 }
+
+describe('convite que o servidor ainda está usando', () => {
+  const pessoa = (uid: string, organizador = false, email = `${uid}@teste.com`) => ({ id: uid, exists: () => true, data: () => ({ uid, nome: uid, email, organizador }) });
+  const convite = (uid: string, organizador = false, papeisLista = {}) => ({ id: `${uid}@teste.com`, data: () => ({ email: `${uid}@teste.com`, organizador, papeisLista, papeisEspaco: {}, criadoPor: 'ana' }) });
+  const daCopia = (docs: unknown[]) => ({ ...lista(docs), metadata: { fromCache: true } });
+  const cadastroEm = (e: string) => ({ ...cadastro, ref: { parent: { parent: { id: e } } }, data: () => ({ ...cadastro.data(), organizador: true }) });
+  const chegam = (alvo: string, dados: unknown) => act(() => escuta(alvo)!.dados(dados));
+  const passar = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  function abrir(...empresas: string[]) {
+    const { result } = renderHook(() => useSituacao());
+    chegam('grupo:membros', lista(empresas.map(cadastroEm)));
+    for (const e of empresas) chegam(`empresas/${e}`, { exists: () => true, id: e, data: () => ({ nome: 'Sorvetes' }), metadata: { fromCache: false } });
+    return () => [Object.fromEntries(result.current.entrando), result.current.faltamConvites];
+  }
+
+  test('a tela sabe quem é, e deixa de saber quando o convite some', () => {
+    const agora = abrir('e1');
+    // Sem internet, vale o que o aparelho tem: ninguém fica preso à espera do servidor.
+    chegam('empresas/e1/membros', daCopia([pessoa('ana', true), pessoa('bia')]));
+    chegam('empresas/e1/convites', daCopia([convite('bia')]));
+    expect(agora()).toEqual([{ bia: 'esperando' }, null]);
+    // O servidor já disse quem está, e ainda não disse quem foi convidado.
+    chegam('empresas/e1/membros', lista([pessoa('ana', true), pessoa('bia', false, 'Bia@Teste.com'), pessoa('caio')]));
+    expect(agora()).toEqual([{ bia: 'esperando' }, 'esperando']);
+    // Convite de organizador para quem já está: é outro caminho, que pode demorar.
+    chegam('empresas/e1/convites', lista([convite('bia'), convite('caio', true), convite('nina')]));
+    expect(agora()).toEqual([{ bia: 'esperando' }, null]);
+    chegam('empresas/e1/convites', lista([convite('caio', true)]));
+    expect(agora()).toEqual([{}, null]);
+  });
+
+  test('o convite que nunca some só segura por 1 minuto; um convite novo conta de novo', () => {
+    const agora = abrir('e1');
+    chegam('empresas/e1/membros', lista([pessoa('ana', true), pessoa('bia')]));
+    chegam('empresas/e1/convites', lista([convite('bia')]));
+    passar(30_000);
+    chegam('empresas/e1/convites', lista([convite('bia'), convite('nina')])); // outra novidade não recomeça a conta
+    passar(29_999);
+    expect(agora()).toEqual([{ bia: 'esperando' }, null]);
+    passar(1);
+    expect(agora()).toEqual([{ bia: 'demorou' }, null]);
+    chegam('empresas/e1/convites', lista([convite('bia', false, { l1: 'leitor' })])); // trocado de uma vez, sem sumir antes
+    expect(agora()).toEqual([{ bia: 'esperando' }, null]);
+    passar(60_000);
+    chegam('empresas/e1/convites', lista([]));
+    chegam('empresas/e1/convites', lista([convite('bia')]));
+    expect(agora()).toEqual([{ bia: 'esperando' }, null]);
+  });
+
+  test('o servidor não diz quem foi convidado: libera depois de 1 minuto', () => {
+    const agora = abrir('e1');
+    chegam('empresas/e1/membros', lista([pessoa('ana', true), pessoa('bia')]));
+    passar(59_999);
+    expect(agora()).toEqual([{}, 'esperando']);
+    passar(1);
+    expect(agora()).toEqual([{}, 'demorou']);
+    chegam('empresas/e1/convites', lista([]));
+    expect(agora()).toEqual([{}, null]);
+  });
+
+  test('o relógio para quando o convite some, e quando a empresa ou a conta muda', () => {
+    const agora = abrir('e1', 'e2');
+    const relogios = vi.getTimerCount();
+    const comecar = () => {
+      chegam('empresas/e1/membros', lista([pessoa('ana', true), pessoa('bia')]));
+      chegam('empresas/e1/convites', lista([convite('bia')]));
+      expect(vi.getTimerCount()).toBe(relogios + 1);
+    };
+    comecar();
+    chegam('empresas/e1/convites', lista([]));
+    expect(vi.getTimerCount()).toBe(relogios);
+    comecar();
+    act(() => abrirEmpresa('e2'));
+    expect(vi.getTimerCount()).toBe(relogios);
+    expect(agora()).toEqual([{}, null]);
+    passar(60_000);
+    act(() => abrirEmpresa('e1'));
+    expect(agora()).toEqual([{ bia: 'esperando' }, null]);
+    act(() => parar());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

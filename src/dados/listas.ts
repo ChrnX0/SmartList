@@ -1,17 +1,19 @@
 // Os espaços e as listas da empresa aberta, sempre atualizados pelo banco, e tudo o que grava neles.
 // O estado fica aqui, e não numa tela, para a pessoa ir e voltar entre as telas sem carregar de novo.
 import {
-  arrayRemove, arrayUnion, collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
+  arrayRemove, arrayUnion, collection, deleteField, doc, FieldPath, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
   type DocumentSnapshot, type QueryConstraint, type QuerySnapshot,
 } from 'firebase/firestore';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { arrumarCampos, arrumarLista, conferirEstrutura, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
+import { nomeOuEmail } from '../dominio/convite';
+import { tituloItem } from '../dominio/item';
 import { MODELOS } from '../dominio/modelos';
-import type { Espaco, Lista } from '../dominio/tipos';
+import type { Espaco, Item, Lista, Papel } from '../dominio/tipos';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
 import { acompanhar, type Fonte } from './escuta';
 import { db } from './firebase';
-import { ler } from './itens';
+import { ler, prepararCopia, type Ref } from './itens';
 import { enviar, type Json } from './pendentes';
 
 export const NOME_MAXIMO = 80;
@@ -169,7 +171,7 @@ export function useListasRef(lista: Pick<Lista, 'campos' | 'referencias'> | null
 function exigirEmpresa() {
   const atual = empresaAberta();
   if (!atual) throw new Error('Nenhuma empresa aberta');
-  return { e: `empresas/${atual.empresa.id}`, uid: atual.eu.uid };
+  return { e: `empresas/${atual.empresa.id}`, uid: atual.eu.uid, atual };
 }
 
 function exigirNome(nome: string): string {
@@ -193,17 +195,42 @@ const VAZIA: Estrutura = { campos: [{ id: 'nome', nome: 'Nome', tipo: 'texto' }]
 
 /** Cria a lista pronta para usar, só com quem criou. `base`: um dos modelos, ou 'vazia', com um campo de nome. */
 export function criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string {
-  const { e, uid } = exigirEmpresa();
+  const { uid } = exigirEmpresa();
   // Cópia: o modelo é o mesmo para todas as listas e nunca pode mudar.
   const modelo = structuredClone(base === 'vazia' ? VAZIA : MODELOS[base]) as Estrutura;
-  const dados: Omit<Lista, 'id' | 'criadoEm'> = {
-    ...modelo, campos: arrumarCampos(modelo.campos),
-    nome: exigirNome(nome), espacoId, papeis: { [uid]: 'editor' }, papeisEspaco: {}, leitores: [uid], leitoresRef: [], referencias: [],
-    estruturaPor: uid, duplicadaDe: null, arquivada: false, concluidaEm: null, criadoPor: uid,
+  return gravarNova({ ...modelo, campos: arrumarCampos(modelo.campos), nome, espacoId, papeis: { [uid]: 'editor' }, referencias: [], duplicadaDe: null });
+}
+
+/** `comItens` recebe o endereço da lista e devolve o que enviar logo depois dela. Se der erro, a lista nem é criada. */
+function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis' | 'referencias' | 'duplicadaDe'>, comItens?: (id: string) => () => void): string {
+  const { e, uid } = exigirEmpresa();
+  const nome = exigirNome(dados.nome);
+  const inteira: Omit<Lista, 'id' | 'criadoEm'> = {
+    ...dados, nome, papeisEspaco: {}, leitores: Object.keys(dados.papeis), leitoresRef: [], estruturaPor: uid, arquivada: false, concluidaEm: null, criadoPor: uid,
   };
   const nova = doc(collection(db, `${e}/listas`));
-  enviar({ caminho: nova.path, descricao: `Criação da lista ${dados.nome}`, esperado: { criadoPor: uid } }, () => setDoc(nova, { ...dados, criadoEm: serverTimestamp() }));
+  const enviarItens = comItens?.(nova.id);
+  // "Criação" no começo: é assim que as telas sabem que a lista ainda não chegou ao servidor, ou que ele a recusou.
+  enviar({ caminho: nova.path, descricao: `Criação da lista ${nome}`, esperado: { criadoPor: uid } }, () => setDoc(nova, { ...inteira, criadoEm: serverTimestamp() }));
+  enviarItens?.();
   return nova.id;
+}
+
+/**
+ * Cópia da lista no mesmo espaço, com os itens dados ou, com null, sem nenhum. Os campos mantêm o `id`: é por ele que o
+ * servidor sabe quais ligações com outras listas a cópia pode ter.
+ * Nasce só com quem duplicou, e o servidor depois dá acesso a quem tem a original. Copiar daqui os papéis devolveria o
+ * acesso a quem outro organizador acabou de tirar, sem este aparelho saber.
+ * A lista vai numa gravação própria e primeiro: as regras só aceitam item em lista que já existe.
+ * `titulo`: o nome de cada item para o aviso de recusa. Se lançar erro, nada foi gravado, e dá para tentar de novo.
+ */
+export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null, titulo: Ref['titulo'] = (i) => tituloItem(i, lista, new Map(), new Map())): string {
+  const { uid, atual } = exigirEmpresa();
+  const { campos, agrupamento, temQuantidade, unidades } = structuredClone(arrumarLista(lista));
+  return gravarNova({
+    campos, agrupamento, temQuantidade, unidades, nome, espacoId: lista.espacoId, referencias: referenciasDe(campos), duplicadaDe: lista.id,
+    papeis: { [uid]: 'editor' },
+  }, itens ? (id) => prepararCopia({ empresaId: atual.empresa.id, listaId: id, titulo }, itens, nome.trim()) : undefined);
 }
 
 /**
@@ -254,6 +281,42 @@ export function salvarEstrutura(lista: Lista, e: Estrutura): void {
     lote.update(alvo, { ...mudou, campos: arrayUnion(...meus), estruturaPor: uid, ...(refEntram.length > 0 && { referencias: arrayUnion(...refEntram) }) });
     return lote.commit();
   });
+}
+
+// ---------- Quem tem acesso ----------
+// Só organizador pode. Cada função grava só a entrada daquela pessoa, nunca o mapa inteiro: assim dois organizadores ao
+// mesmo tempo não apagam a mudança um do outro.
+
+/** Nome da pessoa para o texto do aviso. */
+function nomeDe(uid: string): string {
+  const m = exigirEmpresa().atual.membros.get(uid);
+  return nomeOuEmail(m?.nome, m?.email);
+}
+
+/** Dá, troca ou, com null, tira o papel direto de uma pessoa na lista. */
+export function definirPapel(lista: Lista, uid: string, papel: Papel | null): void {
+  if ((lista.papeis[uid] ?? null) === papel) return;
+  const caminho = `${exigirEmpresa().e}/listas/${lista.id}`;
+  // `leitores` muda junto para valer já, sem esperar o servidor. Quem também entra pelo espaço continua nele.
+  const leitores = papel ? [arrayUnion(uid)] : lista.papeisEspaco[uid] ? [] : [arrayRemove(uid)];
+  enviar({ caminho, descricao: `Acesso de ${nomeDe(uid)} à lista ${lista.nome}`, esperado: { [`papeis.${uid}`]: papel } },
+    () => updateDoc(doc(db, caminho), new FieldPath('papeis', uid), papel ?? deleteField(), ...leitores.flatMap((l) => ['leitores', l])));
+}
+
+/** O mesmo no espaço. Quem leva a mudança a cada lista dele é o servidor. */
+export function definirPapelEspaco(espaco: Espaco, uid: string, papel: Papel | null): void {
+  if ((espaco.papeis[uid] ?? null) === papel) return;
+  const caminho = `${exigirEmpresa().e}/espacos/${espaco.id}`;
+  enviar({ caminho, descricao: `Acesso de ${nomeDe(uid)} ao espaço ${espaco.nome}`, esperado: { [`papeis.${uid}`]: papel } },
+    () => updateDoc(doc(db, caminho), new FieldPath('papeis', uid), papel ?? deleteField()));
+}
+
+/** Deixa, ou não, uma pessoa criar listas no espaço. */
+export function definirCriador(espaco: Espaco, uid: string, pode: boolean): void {
+  if (espaco.criadores.includes(uid) === pode) return;
+  const caminho = `${exigirEmpresa().e}/espacos/${espaco.id}`;
+  enviar({ caminho, descricao: `Criação de listas por ${nomeDe(uid)} no espaço ${espaco.nome}`, esperado: {}, contem: { criadores: { [uid]: pode } } },
+    () => updateDoc(doc(db, caminho), { criadores: pode ? arrayUnion(uid) : arrayRemove(uid) }));
 }
 
 const verbo = (valor: boolean) => (valor ? 'Arquivar' : 'Desarquivar');

@@ -11,7 +11,7 @@ import { MODELOS } from '../../dominio/modelos';
 import type { Campo, Historico, Item, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
-  situacaoListas: { confirmado: true, falhou: false }, itens: [] as unknown[], excluidos: [] as unknown[], extra: {} as object, historico: {} as object, listas: [] as unknown[], avisar: new Set<() => void>(), versao: 0,
+  situacaoListas: { confirmado: true, falhou: false }, itens: [] as unknown[], excluidos: [] as unknown[], extra: {} as object, historico: {} as object, listas: [] as unknown[], espacos: [] as unknown[], avisar: new Set<() => void>(), versao: 0,
   gravou: [] as [string, ...unknown[]][], recebeu: [] as unknown[], fechados: new Set<string>(), pediuExcluidos: [] as boolean[], pediuHistorico: [] as (string | null)[], refs: { listas: new Map(), negadas: new Set() } as unknown,
 }));
 const ATRASO = 20;
@@ -61,7 +61,12 @@ vi.mock('../../dados/useItens', () => ({
 }));
 vi.mock('../../dados/listas', () => ({
   useListas: () => { useSyncExternalStore((f) => { banco.avisar.add(f); return () => banco.avisar.delete(f); }, () => banco.versao); return banco.listas; },
-  useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => [],
+  useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => banco.espacos,
+  arquivarLista: (l: Lista, valor: boolean) => {
+    banco.gravou.push(['arquivar', l.id, valor]);
+    banco.listas = (banco.listas as Lista[]).map((x) => ({ ...x, arquivada: valor }));
+    publicar();
+  },
 }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 vi.mock('../../dados/grupos', () => ({
@@ -125,7 +130,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(medir);
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
   HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
-  Object.assign(banco, { situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], recebeu: [], fechados: new Set(), pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
+  Object.assign(banco, { espacos: [], situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], recebeu: [], fechados: new Set(), pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
   // Dentro do grupo, os itens ficam em ordem alfabética.
   banco.itens = [
     linhaDe('Picolé', 'Limão', 8, 5), linhaDe('Picolé', 'Chocolate', 6, 2), linhaDe('Picolé', 'Morango', 2, 0, 'caixa B'), linhaDe('Picolé', 'Coco', 1250),
@@ -1214,4 +1219,123 @@ test('lista sem agrupamento não tem cabeçalho vazio', () => {
   abrir({ l: { ...PEDIDO, agrupamento: [] } });
   expect(screen.getAllByRole('heading').map((h) => h.textContent).filter((t) => !t?.trim())).toEqual([]);
   expect(falta('Chocolate')).toBeTruthy();
+});
+
+test('histórico: o segundo toque de um toque duplo em "Desfazer" não cai no "Desfazer" que desceu para ali', () => {
+  const baixa = (id: string, minuto: number, quantidade: number) =>
+    historico({ id, itemId: 'Chocolate', tipo: 'baixa', quantidade, uid: 'A', em: hora(`2026-12-22T12:0${minuto}:00Z`) });
+  const [nova, velha] = [baixa('h2', 2, 1000), baixa('h1', 1, 2000)];
+  banco.historico = { registros: [nova, velha] };
+  abrir();
+  fireEvent.click(linha('Chocolate').getByRole('button', { name: /Ver histórico$/ }));
+  const folha = within(screen.getByRole('dialog', { name: 'Histórico de Chocolate' }));
+  const botoes = () => folha.queryAllByRole('button', { name: /^Desfazer:/ });
+  expect(botoes()).toHaveLength(2);
+  tocar(botoes()[1]!, 1, 500);
+  // O estorno entra no alto e empurra os outros: no ponto tocado fica o botão da baixa mais nova.
+  banco.historico = { registros: [historico({ id: 'h3', itemId: 'Chocolate', tipo: 'estorno', alvo: 'h1', quantidade: 2000, uid: 'A' }), nova, velha] };
+  passar();
+  expect(botoes()).toHaveLength(1);
+  tocar(botoes()[0]!, 2, 500);
+  passar();
+  expect(banco.gravou).toEqual([['estorno', 'Chocolate', 'h1']]);
+  // Quem espera, toca longe dali ou usa o teclado desfaz a outra.
+  tocar(botoes()[0]!, 1, 700);
+  passar();
+  expect(banco.gravou).toHaveLength(2);
+});
+
+// ---------- Compartilhar, duplicar e arquivar ----------
+
+const acoes = () => screen.queryAllByRole('list', { name: 'Ações da lista' }).flatMap((l) => within(l).getAllByRole('listitem')).map((l) => l.textContent);
+const arquivarPorFora = (valor = true) => act(() => { banco.listas = (banco.listas as Lista[]).map((l) => ({ ...l, arquivada: valor })); publicar(); });
+const MUDAM = /^(Baixa de tudo|Diminuir|Aumentar|Restaurar|Novo item|Desfazer|Excluídos|Recuperar)|Dar baixa em parte|Editar$/;
+const queMudam = () => screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent!).filter((n) => MUDAM.test(n));
+
+test('as ações da lista: cada um vê só o que pode', () => {
+  const fabrica = { id: 's9', nome: 'Fábrica', ordem: 1, papeis: {}, criadores: ['A'], arquivado: false };
+  const l = { ...PEDIDO, espacoId: 's9' };
+  abrir({ papel: 'organizador', l });
+  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Arquivar lista']);
+  cleanup();
+  abrir({ l });
+  expect(acoes()).toEqual([]);
+  cleanup();
+  banco.espacos = [fabrica];
+  abrir({ papel: 'leitor', l });
+  expect(acoes()).toEqual(['Duplicar lista']);
+  cleanup();
+  banco.espacos = [{ ...fabrica, arquivado: true }];
+  abrir({ l: { ...l, criadoPor: 'A', leitores: ['A'] } });
+  expect(acoes()).toEqual(['Arquivar lista']);
+  cleanup();
+  // Criou, mas quem organiza tirou o acesso direto: as regras não aceitariam.
+  abrir({ l: { ...l, criadoPor: 'A', leitores: [] } });
+  expect(acoes()).toEqual([]);
+});
+
+test.each(['organizador', 'editor', 'baixa', 'leitor'] as const)('arquivada só se lê, também para %s', (papel) => {
+  abrir({ papel, l: { ...PEDIDO, arquivada: true } });
+  fireEvent.click(grupo(/^Concluídos/));
+  expect(screen.getByText('Lista arquivada: só para leitura.')).toBeTruthy();
+  expect(queMudam()).toEqual([]);
+  expect(linha('Coco').getByText('1.250')).toBeTruthy();
+  expect(!!screen.queryByRole('button', { name: 'Desarquivar' })).toBe(papel === 'organizador');
+  expect(acoes()).toEqual(papel === 'organizador' ? ['Duplicar lista'] : []);
+});
+
+test('arquivar e desarquivar: a tela muda na hora, o foco vai para o título e o toque duplo não desfaz', () => {
+  abrir({ papel: 'organizador' });
+  tocar(screen.getByRole('button', { name: 'Arquivar lista' }), 1, 60);
+  expect(queMudam()).toEqual([]);
+  expect(document.activeElement!.id).toBe('titulo');
+  tocar(screen.getByRole('button', { name: 'Desarquivar' }), 2, 60);
+  expect(banco.gravou).toEqual([['arquivar', 'l1', true]]);
+  passar(600);
+  tocar(screen.getByRole('button', { name: 'Desarquivar' }), 1, 60);
+  expect(banco.gravou.at(-1)).toEqual(['arquivar', 'l1', false]);
+  expect(baixar('Coco')).toBeTruthy();
+});
+
+test('arquivada por outra pessoa com [+] ainda por gravar: nada se perde, e o aviso não oferece desfazer', () => {
+  mudarItem('Creme', () => ({ pedida: 3000, baixada: 2000 }));
+  abrir();
+  tocar(mais('Chocolate'));
+  tocar(mais('Chocolate'));
+  tocar(menos('Creme')); // vai concluir, e o aviso só vem depois de gravar
+  arquivarPorFora();
+  expect(linha('Chocolate').getByText('8')).toBeTruthy();
+  passar(800);
+  expect(banco.gravou).toEqual([['edicao', 'Chocolate', 2000], ['edicao', 'Creme', -1000]]);
+  passar();
+  expect(aviso()).toContain('Creme concluído');
+  expect(screen.queryByRole('button', { name: 'Desfazer' })).toBeNull();
+  expect(linha('Chocolate').getByText('8')).toBeTruthy();
+});
+
+test('arquivada com uma folha aberta: a baixa fecha, o editor avisa que não salvou, e o histórico fica sem desfazer', () => {
+  abrir();
+  fireEvent.click(falta('Chocolate'));
+  expect(screen.getByRole('dialog', { name: 'Baixa de Chocolate' })).toBeTruthy();
+  arquivarPorFora();
+  expect(screen.queryByRole('dialog', { name: /Baixa/ })).toBeNull();
+
+  passar(500);
+  arquivarPorFora(false);
+  expect(screen.queryByRole('dialog', { name: /Baixa/ })).toBeNull(); // não reabre sozinha
+  fireEvent.click(screen.getByRole('button', { name: 'Novo item' }));
+  fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'Uva' } });
+  arquivarPorFora();
+  expect(screen.queryByRole('dialog', { name: 'Novo item' })).toBeNull();
+  expect(aviso()).toContain('não foi salvo');
+  arquivarPorFora(false);
+  expect(screen.queryByRole('dialog', { name: 'Novo item' })).toBeNull();
+
+  banco.historico = { registros: [historico({ id: 'h2', itemId: 'Chocolate', tipo: 'baixa', quantidade: 1000, uid: 'A' })] };
+  fireEvent.click(linha('Chocolate').getByRole('button', { name: /Ver histórico$/ }));
+  const folha = within(screen.getByRole('dialog', { name: 'Histórico de Chocolate' }));
+  expect(folha.getByRole('button', { name: /^Desfazer:/ })).toBeTruthy();
+  arquivarPorFora();
+  expect(folha.queryByRole('button', { name: /^Desfazer:/ })).toBeNull();
+  expect(folha.getByText('Ana deu baixa de 1')).toBeTruthy();
 });
