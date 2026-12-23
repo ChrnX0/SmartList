@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerQuantidade, MAXIMO_MILESIMOS, mostrarFalta, mostrarQuantidade } from './quantidade';
+import { lerNumero, mostrarNumero, lerQuantidade, MAXIMO_MILESIMOS, mostrarFalta, mostrarQuantidade } from './quantidade';
 
 describe('lerQuantidade', () => {
   it('lê vírgula e ponto como decimal', () => {
@@ -62,4 +62,17 @@ it.each([
   [1_250_000, 'faltam 1.250'],
 ])('%i milésimos: "%s"', (milesimos, texto) => {
   expect(mostrarFalta(milesimos)).toBe(texto);
+});
+
+describe('lerNumero, para campo do tipo número', () => {
+  it.each([
+    ['0', 0], ['0,00', 0], ['-0', 0], ['12', 12], ['2,5', 2.5], ['-2,5', -2.5], ['−3', -3], ['1.500', 1500], ['1.234,56', 1234.56], [' 7 ', 7],
+    ['7891234567895', 7891234567895], // código de barras
+  ])('"%s" vira %s', (texto, numero) => expect(lerNumero(texto)).toBe(numero));
+  it.each(['', ' ', 'abc', '2,', '1,2,3', '--2', '1e3', '12 34', '1234.567', '99999999999999999'])('"%s" não é aceito, e nunca vira zero', (texto) => {
+    expect(lerNumero(texto)).toBeNull();
+  });
+  it('mostrar e ler de volta dá o mesmo número', () => {
+    for (const n of [0, 2.5, -1234.56, 7891234567895]) expect(lerNumero(mostrarNumero(n))).toBe(n);
+  });
 });

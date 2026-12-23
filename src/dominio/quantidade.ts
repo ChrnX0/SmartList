@@ -42,3 +42,14 @@ export function mostrarQuantidade(milesimos: number): string {
 export function mostrarFalta(milesimos: number): string {
   return `${milesimos < 2000 ? 'falta' : 'faltam'} ${mostrarQuantidade(milesimos)}`;
 }
+
+/** Para o campo do tipo número, que aceita zero, negativo e código comprido. Guarda o número como é, não em milésimos. */
+export function lerNumero(texto: string): number | null {
+  const [, sinal, resto] = /^([-−]?)(.*)$/s.exec(texto.trim())!;
+  const milesimos = lerQuantidade(resto!);
+  const numero = /^\d{1,15}$/.test(resto!) ? Number(resto) : /^0+,0{1,3}$/.test(resto!) ? 0 : milesimos === null ? null : milesimos / 1000;
+  return numero && sinal ? -numero : numero;
+}
+
+/** Sem ponto de milhar: o número pode ser um código. */
+export const mostrarNumero = (n: number): string => n.toLocaleString('pt-BR', { maximumFractionDigits: 3, useGrouping: false });
