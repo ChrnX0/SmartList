@@ -15,6 +15,14 @@ export interface DadosAviso { para: string; empresaId: string; listaId: string; 
 /** O que fica guardado no aviso que está na barra do celular. `ids`: os registros que ele já conta. */
 export type AvisoNaBarra = Pick<DadosAviso, 'para' | 'empresaId' | 'listaId'> & { ids: string[] };
 
+/**
+ * O aviso é de quem está usando o aparelho agora, e os avisos estão ligados para ela? Se não der para saber, não é.
+ * `dono`: de quem é a cópia das listas. `aparelho` conta também: quando a sessão acaba sem o botão Sair, a cópia continua
+ * sendo da conta anterior. `saindo`: tocou em Sair e o resto ainda está acontecendo.
+ */
+export const podeMostrar = (c: { dono: string | null; saindo: string | null; aparelho: { uid: string } | null } | null, para: string): boolean =>
+  !!c && c.dono === para && c.aparelho?.uid === para && c.saindo === null;
+
 /** O código do registro pode se repetir entre listas. */
 export const chaveDoAviso = (a: Pick<DadosAviso, 'listaId' | 'histId'>): string => `${a.listaId}/${a.histId}`;
 /** O Google pode entregar o mesmo aviso duas vezes. `vistos`: os últimos que este aparelho já mostrou. */

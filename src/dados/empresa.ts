@@ -92,6 +92,8 @@ export const useEmpresa = (): EmpresaAtual | null => useSyncExternalStore(observ
 /** O mesmo, para os outros módulos de dados. */
 export const empresaAberta = (): EmpresaAtual | null => situacao.atual;
 export const observarEmpresa = observar;
+/** Todas as empresas da pessoa, por código. Vazio enquanto não se sabe. */
+export const minhasEmpresas = (): string[] => situacao.empresas.map((e) => e.id);
 
 function publicar(nova: Situacao = montar()) {
   situacao = nova;
