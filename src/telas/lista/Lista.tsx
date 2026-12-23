@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { gruposFechados, lembrarGrupo } from '../../dados/grupos';
 import {
@@ -18,6 +18,7 @@ import { Elo } from '../../ui/Elo';
 import { Folha } from '../../ui/Folha';
 import { Icone } from '../../ui/Icone';
 import linhas from '../../ui/Linhas.module.css';
+import { ignorarSegundoToque, pontoDe, type Ponto } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
 import { useSaida } from '../../ui/useSaida';
@@ -33,14 +34,10 @@ import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
 import { detalhes, SEM_PESSOA, type Nomes } from './textos';
 import { useFocoNaLista } from './useFocoNaLista';
+import { useListaParada } from './useListaParada';
 import { usePedidos } from './usePedidos';
 
 const PERDE = 'O que você preencheu no item será perdido.';
-/** Quando um item sai do lugar, outro sobe para debaixo do dedo: por este tempo, a tela ignora outro toque no mesmo ponto. */
-const TRAVA = 500;
-/** Até quantos pixels ainda é o mesmo ponto: meia linha (62 px). Mais que isso pegaria o toque de propósito na linha vizinha. */
-const PERTO = 31;
-interface Ponto { x: number; y: number }
 const focar = (b: HTMLElement | null) => b?.focus();
 const DESCONHECIDA = { nome: SEM_PESSOA, fotoUrl: '' };
 const ordem = new Intl.Collator('pt-BR', { numeric: true });
@@ -87,14 +84,21 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const [verExcluidos, setVerExcluidos] = useState(false);
   const base: Ref = { empresaId: atual.empresa.id, listaId: lista.id };
   const dados = useItens(base, { verExcluidos: verExcluidos && edita });
-  const { abertos, concluidos, excluidos, refs, listasRef } = dados;
+  const { excluidos, refs, listasRef } = dados;
 
   const nomes = useMemo<Nomes>(
     () => ({ lista, pessoas: new Map([...membros].map(([uid, m]) => [uid, m.nome])), refs, listasRef }), [lista, membros, refs, listasRef],
   );
   const titulo = (i: Pick<Item, 'valores'>) => tituloItem(i, lista, refs, listasRef);
   const ref: Ref = { ...base, titulo };
-  const porId = useMemo(() => new Map([...excluidos, ...concluidos, ...abertos].map((i) => [i.id, i])), [excluidos, concluidos, abertos]);
+  const porId = useMemo(() => new Map([...excluidos, ...dados.concluidos, ...dados.abertos].map((i) => [i.id, i])), [excluidos, dados.concluidos, dados.abertos]);
+  const raiz = useRef<HTMLDivElement>(null);
+  const parada = useListaParada(raiz, porId, dados);
+  const { paradas, concluidos } = parada;
+  /** O que a tela mostra em aberto: também o que esta pessoa acabou de concluir e ainda não saiu do lugar. */
+  const abertos = useMemo(
+    () => (paradas.size === 0 ? dados.abertos : [...dados.abertos.filter((i) => !paradas.has(i.id)), ...[...paradas.values()].map((p) => p.item)]), [dados.abertos, paradas],
+  );
   const textos = useMemo(
     () => new Map([...abertos, ...concluidos].map((i) => [i.id, { nome: tituloItem(i, lista, refs, listasRef), detalhes: detalhes(i, nomes) }])),
     [abertos, concluidos, lista, refs, listasRef, nomes],
@@ -105,8 +109,9 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   }, [abertos, textos, lista, refs, listasRef, nomes]);
   const fechado = gruposFechados(lista.id); // lido de novo a cada desenho: um grupo pode sair da tela e voltar
 
-  const raiz = useRef<HTMLDivElement>(null);
-  const foco = useFocoNaLista(raiz);
+  const dedo = useRef<Ponto | null>(null); // o último toque na tela; nulo se foi pelo teclado
+  const dedoNaFolha = useRef(false);
+  const foco = useFocoNaLista(raiz, () => !dedo.current);
   const [aberta, setAberta] = useState<Aberta>(null);
   const [recado, setRecado] = useState<Recado | null>(null);
   const vez = useRef(0);
@@ -127,49 +132,13 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     const faltam = [...pedidas].filter(([id, antes]) => antes.includes(porId.get(id)?.ultimo.id ?? ''));
     if (faltam.length < pedidas.size) setPedidas(new Map(faltam));
   }, [pedidas, porId]);
-  /** Em que parte da tela o item está. */
-  const lugar = (id: string) => { const i = porId.get(id); return !i || i.excluidoEm ? 'fora' : situacao(i).concluido ? 'concluído' : 'aberto'; };
-  const dedo = useRef<Ponto | null>(null); // o último toque na tela; nulo se foi pelo teclado
-  const toques = useRef(new Map<string, Ponto | null>()); // o último em cada item: [−] só grava 800 ms depois
-  /** Pontos da tela em que o que estava debaixo do dedo sai, por item. `ate` 0: ainda não saiu. */
-  const travas = useRef(new Map<string, { ponto: Ponto; lugar: string; saiu: boolean; ate: number }>());
-  /** O item vai sair de onde foi tocado. `ja`: outra coisa, como uma folha, sai agora. */
-  function travar(id: string, ponto = dedo.current, ja = false) {
-    if (ponto) travas.current.set(id, { ponto, lugar: lugar(id), saiu: false, ate: ja ? Date.now() + TRAVA : 0 });
-  }
-  useLayoutEffect(() => {
-    travas.current.forEach((t, id) => {
-      const fora = lugar(id) !== t.lugar;
-      if (fora && !t.saiu) travas.current.set(id, { ...t, saiu: true, ate: Date.now() + TRAVA });
-      if (!fora && t.saiu) travas.current.delete(id); // voltou, como em "Desfazer": o que está debaixo do dedo é ele de novo
-    });
-  }, [porId]);
-  /** Segura o segundo toque do dedo no mesmo ponto, quando o que estava ali já é outra coisa. Pelo teclado (`detail` 0) vale sempre. */
-  function segurarEngano(e: MouseEvent) {
-    const alvo = e.target as Element;
-    if (!raiz.current!.contains(alvo)) return; // avisos ficam fora da raiz
-    const ponto = e.detail === 0 ? null : { x: e.clientX, y: e.clientY };
-    if (ponto && !alvo.closest('dialog')) {
-      travas.current.forEach((t, id) => { if (t.ate && Date.now() >= t.ate) travas.current.delete(id); });
-      if ([...travas.current.values()].some((t) => t.ate && Math.hypot(ponto.x - t.ponto.x, ponto.y - t.ponto.y) <= PERTO)) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-    }
-    dedo.current = ponto;
-    const id = alvo.closest<HTMLElement>('[data-item]')?.dataset.item;
-    if (id) toques.current.set(id, ponto);
-  }
 
   // ---- Mudanças ----
   function aoConcluirPedido(antes: Item, soma: number) {
+    parada.parar(antes, { ...antes, pedida: antes.pedida + soma }, porId.get(antes.id)!.ultimo.id);
     avisar(`${titulo(antes)} concluído`, antes, { tipo: 'pedido', soma: -soma });
   }
-  const pedidos = usePedidos(ref, (id) => porId.get(id), (antes, soma) => {
-    travar(antes.id, toques.current.get(antes.id));
-    aoConcluirPedido(antes, soma);
-  });
+  const pedidos = usePedidos(ref, (id) => porId.get(id), aoConcluirPedido);
 
   function baixar(id: string, milesimos: number | 'tudo') {
     const naTela = porId.get(id);
@@ -178,8 +147,8 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     const baixa = milesimos === 'tudo' ? baixarTudo(ref, i) : darBaixa(ref, i, milesimos);
     if (!baixa) return;
     const concluiu = situacao({ ...i, baixada: i.baixada + baixa.quantidade }).concluido;
-    const daFolha = milesimos !== 'tudo'; // a folha fecha, e a lista aparece debaixo do dedo
-    if (concluiu || daFolha) travar(id, dedo.current, daFolha);
+    if (concluiu) parada.parar(i, { ...i, baixada: i.baixada + baixa.quantidade }, naTela.ultimo.id);
+    if (dedo.current) ignorarSegundoToque(dedo.current, '#avisos'); // o aviso pode aparecer debaixo do dedo, com "Desfazer"
     desligar(id, naTela.ultimo.id, i.ultimo.id);
     avisar(concluiu ? `${titulo(i)} concluído` : `Baixa de ${mostrarQuantidade(baixa.quantidade)} em ${titulo(i)}`, naTela, { tipo: 'baixa', baixa });
   }
@@ -216,7 +185,6 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     editarItem(ref, editando, mudancas);
     const { pedida } = mudancas;
     if (pedida === undefined || situacao(editando).concluido || !situacao({ ...editando, pedida }).concluido) return;
-    travar(editando.id, dedo.current, true);
     aoConcluirPedido(editando, pedida - editando.pedida);
   }
   function excluir() {
@@ -234,7 +202,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       abrirBaixa: (i) => { pedidos.gravar(i.id); setAberta({ qual: 'baixa', id: i.id }); },
       pedir: (i, passo) => pedidos.tocar(i.id, passo),
       restaurar(i) {
-        travar(i.id);
+        parada.vaiAndar(i.id);
         desligar(i.id, i.ultimo.id);
         calar(i.id);
         foco.seguir(i.id);
@@ -254,7 +222,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     item: i, ...textos.get(i.id)!, quem: quem(i.ultimo.uid), papel, comQuantidade: lista.temQuantidade, desligada: pedidas.has(i.id), acoes,
   });
   const desenhar = (g: GrupoDeItens, nivel: number) => {
-    const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} item={pedidos.comAjuste(i)} />)}</ul></Bloco>;
+    const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} parada={paradas.get(i.id)} item={paradas.has(i.id) ? i : pedidos.comAjuste(i)} />)}</ul></Bloco>;
     // Lista sem grupos: um só, sem título.
     if (lista.agrupamento.length === 0) return <div key={g.chave}>{itens}</div>;
     return (
@@ -268,12 +236,19 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const naFolha = aberta ? porId.get(aberta.id) ?? null : null;
   const naBaixa = aberta?.qual === 'baixa' && naFolha && !naFolha.excluidoEm ? naFolha : null;
   const fechar = () => setAberta(null);
-  const texto = recadoDaBusca(dados, conectado, edita);
+  // Fechou por um toque: o segundo, de um toque duplo, cairia no que estava atrás ou no aviso.
+  const comFolha = !!naBaixa || aberta?.qual === 'historico' || !!rascunho;
+  useEffect(() => {
+    if (!comFolha) return;
+    return () => { if (dedo.current && dedoNaFolha.current) ignorarSegundoToque(dedo.current); };
+  }, [comFolha]);
+  const texto = recadoDaBusca({ ...dados, abertos, concluidos }, conectado, edita);
   const faltas = porQueFaltam(dados, lista);
   const negada = dados.situacao === 'negada';
   const sumiu = rascunho?.id && !editando;
   return (
-    <div ref={raiz} className={estilos.tela} onFocus={foco.aoFocar} onClickCapture={segurarEngano}>
+    <div ref={raiz} className={estilos.tela} onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar}
+      onClickCapture={(e) => { dedo.current = pontoDe(e); dedoNaFolha.current = !!(e.target as Element).closest('dialog'); parada.aoTocar(e); }}>
       <Topo titulo={lista.nome}>
         {edita && !negada && <button type="button" aria-label="Novo item" onClick={() => abrirEditor(null)}><Icone nome="mais" /></button>}
       </Topo>
@@ -286,11 +261,11 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       {!negada && !dados.esperandoNomes && (
         <>
           {abertos.length > 0 && grupos.map((g) => desenhar(g, 1))}
-          <Concluidos itens={concluidos} haMais={dados.haMais} buscarMais={dados.buscarMais} linhaDe={props} />
+          <Concluidos itens={concluidos} haMais={parada.haMais} buscarMais={dados.buscarMais} linhaDe={props} />
           {edita && (
             <Excluidos itens={excluidos} aberto={verExcluidos} situacao={dados.situacaoExcluidos} conectado={conectado} nome={titulo} quem={quem} aoAbrir={setVerExcluidos}
               aoRecuperar={(i) => {
-                travar(i.id);
+                parada.vaiAndar(i.id);
                 calar(i.id);
                 foco.seguir(i.id);
                 recuperarItem(ref, i);

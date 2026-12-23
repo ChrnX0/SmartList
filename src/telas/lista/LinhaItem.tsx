@@ -8,6 +8,7 @@ import { Foto } from '../../ui/Foto';
 import { Icone } from '../../ui/Icone';
 import estilos from './Lista.module.css';
 import { comVirgula, faltaDe } from './textos';
+import type { Parada } from './useListaParada';
 
 export type PapelNaTela = NonNullable<ReturnType<typeof papelNaLista>>;
 export const podeEditar = (p: PapelNaTela) => p === 'editor' || p === 'organizador';
@@ -33,6 +34,8 @@ export interface PropsLinha {
   comQuantidade: boolean;
   /** A baixa, ou a volta, já foi pedida e a tela ainda não a mostrou. */
   desligada: boolean;
+  /** Acabou de ser concluído por esta pessoa e ainda não saiu do lugar. */
+  parada?: Parada;
   acoes: Acoes;
 }
 
@@ -54,7 +57,7 @@ function Anel({ item: i }: { item: Item }) {
       <circle cx="19" cy="19" r="17" className={estilos.trilho} />
       {i.baixada > 0 && (
         <circle data-progresso cx="19" cy="19" r="17" pathLength="100" transform="rotate(-90 19 19)"
-          strokeDasharray={`${(100 * i.baixada) / i.pedida} 100`} />
+          strokeDasharray={`${Math.min((100 * i.baixada) / i.pedida, 100)} 100`} />
       )}
     </svg>
   );
@@ -78,17 +81,24 @@ function Nome({ nome, rotulo, aoTocar, children }: { nome: string; rotulo: strin
   return <button type="button" data-foco className={classe} aria-label={rotulo} onClick={aoTocar}>{nome}{children}</button>;
 }
 
-/** Item com algo a baixar. Tocar no nome abre a baixa de uma parte; o ✓ dá baixa de tudo. */
-export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, acoes }: PropsLinha) {
+const quantoSaiu = (i: Item) => comVirgula(`${mostrarQuantidade(i.baixada)} de ${mostrarQuantidade(i.pedida)}`, i.unidade);
+const PARADO: Acoes = { baixarTudo() {}, abrirBaixa() {}, pedir() {}, restaurar() {}, abrirHistorico() {}, editar() {} };
+
+/**
+ * Item com algo a baixar. Tocar no nome abre a baixa de uma parte; o ✓ dá baixa de tudo.
+ * Parado, já está concluído: guarda o lugar e a altura, sem ação, e o teclado e o leitor de tela passam direto por ele.
+ */
+export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, parada, acoes: vivas }: PropsLinha) {
+  const acoes = parada ? PARADO : vivas;
   const pedida = mostrarQuantidade(i.pedida);
-  const [minimo, maximo] = [i.pedida <= 1000, i.pedida >= MAXIMO_MILESIMOS];
-  const falta = comQuantidade ? comVirgula(faltaDe(i), i.unidade) : '';
+  const [minimo, maximo] = [!!parada || i.pedida <= 1000, !!parada || i.pedida >= MAXIMO_MILESIMOS];
+  const falta = !comQuantidade ? '' : parada ? quantoSaiu(i) : comVirgula(faltaDe(i), i.unidade);
   const [edita, baixa] = [podeEditar(papel), podeBaixar(papel)];
   const [aoTocar, convite] = comQuantidade && baixa ? [acoes.abrirBaixa, 'Dar baixa em parte'] : edita ? [acoes.editar, 'Editar'] : [undefined, ''];
   // Antes da primeira baixa, só a unidade: o número já está ao lado.
-  const apoio = !comQuantidade ? '' : i.baixada > 0 ? falta : i.unidade;
+  const apoio = !comQuantidade ? '' : (parada ? parada.comecada : i.baixada > 0) ? falta : i.unidade;
   return (
-    <li className={estilos.item} data-item={i.id} aria-label={nome}>
+    <li className={`${estilos.item} ${parada ? estilos.parada : ''}`} data-item={i.id} aria-label={nome} inert={!!parada} style={{ height: parada?.altura }}>
       <Quem nome={nome} quem={quem} aoTocar={() => acoes.abrirHistorico(i)} />
       <Nome nome={nome} aoTocar={aoTocar && (() => aoTocar(i))} rotulo={`${nome}${falta && `: ${falta}`}. ${detalhes && `${detalhes}. `}${convite}`}>
         {apoio && <small>{apoio}</small>}
@@ -113,10 +123,10 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
         {baixa && (
           <>
             <span data-vao className={estilos.vao} />
-            <button type="button" className={estilos.baixa} aria-disabled={desligada}
+            <button type="button" className={estilos.baixa} aria-disabled={desligada || !!parada}
               {...(comQuantidade
                 ? { 'aria-label': `Baixa de tudo: ${comVirgula(nome, `${mostrarQuantidade(situacao(i).restante)} ${i.unidade}`.trim())}` }
-                : { role: 'checkbox', 'aria-checked': false, 'aria-label': `Concluir ${nome}` })}
+                : { role: 'checkbox', 'aria-checked': !!parada, 'aria-label': `Concluir ${nome}` })}
               onClick={() => { if (!desligada) acoes.baixarTudo(i); }}>
               <Anel item={i} />
               <Icone nome="check" className={estilos.check} />
@@ -131,7 +141,7 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
 /** Item concluído: quanto saiu, o que passou do pedido e, para quem edita, a volta para a lista. */
 export const LinhaConcluida = memo(function LinhaConcluida({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, acoes }: PropsLinha) {
   const { excedente } = situacao(i);
-  const quanto = comVirgula(`${mostrarQuantidade(i.baixada)} de ${mostrarQuantidade(i.pedida)}`, i.unidade);
+  const quanto = quantoSaiu(i);
   return (
     <li className={estilos.item} data-outro={i.id} aria-label={nome}>
       <Quem nome={nome} quem={quem} aoTocar={() => acoes.abrirHistorico(i)} />

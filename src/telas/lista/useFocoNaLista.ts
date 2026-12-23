@@ -6,15 +6,16 @@ const ESPERA = 1500;
 
 const idDe = (l: HTMLElement) => l.dataset.item ?? l.dataset.outro!;
 const naVista = (l: HTMLElement) => !l.closest('[inert]');
-const irAoTitulo = () => document.getElementById('titulo')?.focus();
+const irAoTitulo = (opcoes?: FocusOptions) => document.getElementById('titulo')?.focus(opcoes);
 /** O nome, e não o ✓: apertar Enter de novo por engano só abre a folha. */
-const focar = (l: HTMLElement) => (l.querySelector<HTMLElement>('[data-foco]') ?? l.querySelector<HTMLElement>('button'))?.focus();
+const focar = (l: HTMLElement, opcoes?: FocusOptions) => (l.querySelector<HTMLElement>('[data-foco]') ?? l.querySelector<HTMLElement>('button'))?.focus(opcoes);
 
 /**
  * Quando a linha em que está o foco sai da tela, por quem usa ou por outra pessoa, leva o foco à linha seguinte, à anterior ou
- * ao título. Sem isto, o teclado e o leitor de tela voltariam ao começo da página a cada baixa.
+ * ao título. Sem isto, o teclado e o leitor de tela voltariam ao começo da página a cada baixa. A linha `inert` conta como fora.
+ * `rolar`: se a página acompanha o foco. Com o dedo, não: a lista andaria debaixo dele.
  */
-export function useFocoNaLista(raiz: RefObject<HTMLElement | null>) {
+export function useFocoNaLista(raiz: RefObject<HTMLElement | null>, rolar: () => boolean) {
   const lugar = useRef<{ linha: HTMLElement; id: string; vizinhos: string[]; aberta: boolean } | null>(null);
   const destino = useRef<{ id: string; de: Element | null } | null>(null);
   const relogio = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -33,25 +34,26 @@ export function useFocoNaLista(raiz: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (document.querySelector('dialog[open]')) return;
     const foco = document.activeElement;
-    const perdido = !foco || foco === document.body;
+    const perdido = !foco || foco === document.body || !!foco.closest('li[inert]');
     const linhas = (tipo: string) => [...raiz.current!.querySelectorAll<HTMLElement>(tipo)];
     if (destino.current) {
       const { id, de } = destino.current;
       if (!perdido && foco !== de) { destino.current = null; return anotar(); } // a pessoa já foi para outro lugar
-      const linha = linhas('[data-item]').find((l) => idDe(l) === id);
+      const linha = linhas('[data-item]:not([inert])').find((l) => idDe(l) === id);
       if (!linha) return; // ainda não chegou
       destino.current = null;
       if (naVista(linha)) focar(linha);
       else irAoTitulo();
       return;
     }
-    if (!perdido || !lugar.current || lugar.current.linha.isConnected) return anotar();
+    if (!perdido || !lugar.current || (lugar.current.linha.isConnected && !lugar.current.linha.matches('[inert]'))) return anotar();
     const { id, vizinhos, aberta } = lugar.current;
     lugar.current = null;
     const agora = new Map(linhas(aberta ? '[data-item]' : '[data-outro]').filter(naVista).map((l) => [idDe(l), l]));
     const vai = [id, ...vizinhos].find((x) => agora.has(x));
-    if (vai) focar(agora.get(vai)!);
-    else irAoTitulo();
+    const opcoes = { preventScroll: !rolar() };
+    if (vai) focar(agora.get(vai)!, opcoes);
+    else irAoTitulo(opcoes);
   });
   useEffect(() => () => clearTimeout(relogio.current), []);
 

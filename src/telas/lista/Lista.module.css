@@ -154,6 +154,11 @@
   scroll-margin-block: calc(2 * max(var(--toque-minimo), var(--altura-tipo)) + 8px) 5rem;
 }
 
+/* Concluído, esperando a hora de sair do lugar. */
+.parada .nome {
+  color: var(--cor-texto-suave);
+}
+
 .quem,
 .nome,
 .pedido button,

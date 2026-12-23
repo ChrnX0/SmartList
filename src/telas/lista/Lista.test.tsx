@@ -95,13 +95,33 @@ const mais = (nome: string) => linha(nome).getByRole('button', { name: /^Aumenta
 const numero = (nome: string) => linha(nome).getByRole('group').textContent;
 const aviso = () => document.querySelector('#avisos')!.textContent;
 const desfazer = () => screen.getByRole('button', { name: 'Desfazer' });
+const LINHA = 62;
+/** O jsdom não mede nada: aqui, linhas e títulos à vista ficam um embaixo do outro, todos com a mesma altura. */
+function medir(this: Element) {
+  const todos = [...document.querySelectorAll('li, h2, h3')].filter((e) => !e.closest('dialog, div[inert]'));
+  const y = todos.indexOf(this) * LINHA;
+  return { top: y, bottom: y + LINHA, height: LINHA, left: 0, right: 390, width: 390, x: 0, y } as DOMRect;
+}
+const meio = (nome: string) => screen.getByRole('listitem', { name: nome }).getBoundingClientRect().top + LINHA / 2;
+const altura = (b: HTMLElement) => (b.closest('#avisos') ? 3000 : b.closest('dialog') ? 2000 : (b.closest('li, h2, h3')?.getBoundingClientRect().top ?? 1000) + LINHA / 2);
 /** Um toque com o dedo, na altura `y` da tela; o do teclado vem sem contagem (`detail` 0). O foco está no botão na hora do toque. */
-function tocar(botao: HTMLElement, detail = 1, y = 100) { botao.focus(); fireEvent.click(botao, { detail, clientX: detail && 340, clientY: detail && y }); }
-const LINHA = 62; // altura de uma linha: a distância entre dois ✓ vizinhos
+function tocar(botao: HTMLElement, detail = 1, y = altura(botao)) { botao.focus(); fireEvent.click(botao, { detail, clientX: detail && 340, clientY: detail && y }); }
+/** Toca no ✓ de quem estiver agora nesta altura. */
+function tocarEm(y: number) {
+  const alvo = [...document.querySelectorAll('li')].find((l) => !l.closest('dialog, div[inert]') && Math.abs(l.getBoundingClientRect().top + LINHA / 2 - y) < LINHA / 2)!;
+  tocar(within(alvo).getByRole('button', { name: /^Baixa de tudo/ }), 1, y);
+}
+/** O tempo sem toque até as linhas concluídas saírem. */
+const assentar = () => { passar(); passar(500); };
+/** Depois que a lista anda, os itens que mudaram de lugar ainda não valem por um instante. */
+const passarTudo = () => { assentar(); passar(300); };
+const nomes = () => screen.getAllByRole('listitem').filter((l) => !l.closest('div[inert]')).map((l) => l.getAttribute('aria-label'));
 const gravou = () => banco.gravou.map((g) => g.slice(0, 2).join(' '));
 
+let agora = Date.now();
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: agora += 3_600_000 }); // cada teste começa depois do fim do anterior
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(medir);
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
   HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
   Object.assign(banco, { situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], recebeu: [], fechados: new Set(), pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
@@ -142,7 +162,7 @@ test('quem só dá baixa vê a quantidade, mesmo sem [−] e [+]', () => {
 test('dar baixa conclui o item, e desfazer estorna só aquela baixa', () => {
   abrir();
   tocar(baixar('Chocolate'));
-  passar();
+  assentar();
   expect(aviso()).toContain('Chocolate concluído');
   expect(linha('Chocolate').queryByRole('button', { name: /^Baixa de tudo/ })).toBeNull();
   // Outra pessoa mexe no pedido antes do "Desfazer": o que ela fez fica.
@@ -237,18 +257,6 @@ test('dois toques seguidos no mesmo ✓ dão uma baixa só', () => {
   expect(gravou()).toEqual(['baixa Chocolate']);
 });
 
-test('o segundo toque, que cai no item que subiu, não conclui esse outro; pouco depois volta a valer', () => {
-  abrir();
-  tocar(baixar('Chocolate'));
-  passar();
-  tocar(baixar('Coco'));
-  tocar(mais('Coco'));
-  expect(gravou()).toEqual(['baixa Chocolate']);
-  passar(600);
-  tocar(baixar('Coco'));
-  expect(gravou()).toEqual(['baixa Chocolate', 'baixa Coco']);
-});
-
 test('baixa recusada pelo servidor: o item volta como era, e o botão volta a valer', () => {
   abrir();
   tocar(baixar('Chocolate'));
@@ -265,95 +273,294 @@ test('quem usa teclado não espera', () => {
   expect(gravou()).toEqual(['baixa Chocolate', 'baixa Coco']);
 });
 
-test('o segundo toque que cai em um título não recolhe o grupo; pelo teclado, recolhe', () => {
+// ---------- A lista não anda debaixo do dedo ----------
+
+test.each([150, 300, 450])('✓ em um item e, %i ms depois, onde estava o ✓ do seguinte: valem esses dois', (ms) => {
   abrir();
+  const y = meio('Coco');
   tocar(baixar('Chocolate'));
-  passar();
-  const tipo = grupo(/^Picolé/);
-  tocar(tipo);
-  expect(tipo.getAttribute('aria-expanded')).toBe('true');
-  tocar(tipo, 0);
-  expect(tipo.getAttribute('aria-expanded')).toBe('false');
+  passar(ms);
+  tocarEm(y);
+  expect(gravou()).toEqual(['baixa Chocolate', 'baixa Coco']);
+  assentar();
+  expect(nomes()).toEqual(['Limão', 'Morango', 'Creme', 'Flocos']);
 });
 
-test('dois ✓ rápidos em itens distantes dão as duas baixas', () => {
+test('toque que chega logo depois de a lista andar não vale em quem mudou de lugar; em quem não se mexeu, sim', () => {
+  abrir();
+  const y = meio('Limão');
+  tocar(baixar('Coco'));
+  passar(600);
+  tocarEm(y); // agora é o Morango que está ali
+  tocar(grupo(/^Sorvete/));
+  expect(gravou()).toEqual(['baixa Coco']);
+  expect(grupo(/^Sorvete/).getAttribute('aria-expanded')).toBe('true');
+  tocar(baixar('Chocolate')); // acima do que saiu
+  expect(gravou()).toEqual(['baixa Coco', 'baixa Chocolate']);
+  passar(300);
+  tocarEm(y);
+  expect(gravou()).toEqual(['baixa Coco', 'baixa Chocolate', 'baixa Morango']);
+});
+
+test('quatro ✓ de cima para baixo, um a cada 300 ms, concluem exatamente os quatro, e só então eles saem, juntos', () => {
+  abrir();
+  const onde = ['Chocolate', 'Coco', 'Limão', 'Morango'].map(meio);
+  for (const y of onde) {
+    tocarEm(y);
+    passar(300);
+    expect(nomes()).toHaveLength(6);
+  }
+  expect(gravou()).toEqual(['baixa Chocolate', 'baixa Coco', 'baixa Limão', 'baixa Morango']);
+  expect(grupo(/^Picolé/)).toBeTruthy();
+  passar(200);
+  expect(nomes()).toEqual(['Creme', 'Flocos']);
+  expect(screen.queryByRole('button', { name: /^Picolé/ })).toBeNull(); // o título sai com o último item
+});
+
+test('toque duplo no mesmo ponto conclui um item só, também no último do grupo', () => {
+  for (const nome of ['Chocolate', 'Flocos']) {
+    banco.gravou = [];
+    abrir();
+    const y = meio(nome);
+    tocarEm(y);
+    passar(120);
+    tocarEm(y);
+    passarTudo();
+    expect(gravou()).toEqual([`baixa ${nome}`]);
+    cleanup();
+  }
+});
+
+test('dois ✓ rápidos em grupos diferentes valem', () => {
   abrir();
   tocar(baixar('Chocolate'));
   passar();
-  tocar(baixar('Flocos'), 1, 500);
+  tocar(baixar('Flocos'));
   expect(gravou()).toEqual(['baixa Chocolate', 'baixa Flocos']);
 });
 
-test('dois ✓ rápidos em linhas vizinhas dão as duas baixas, antes ou depois de a primeira sair da tela', () => {
-  abrir();
-  tocar(baixar('Limão'), 1, 100 + LINHA);
-  tocar(baixar('Morango'), 1, 100 + 2 * LINHA);
-  passar();
-  tocar(baixar('Coco'), 1, 100 + 14); // a de cima não saiu do lugar; o dedo caiu fora do centro
-  expect(gravou()).toEqual(['baixa Limão', 'baixa Morango', 'baixa Coco']);
-});
-
-test('baixa em parte não segura o [+] de outro item', () => {
-  abrir();
-  tocar(falta('Chocolate'));
-  fireEvent.change(screen.getByRole('textbox', { name: /Quanto/ }), { target: { value: '3' } });
-  tocar(screen.getByRole('button', { name: 'Dar baixa de 3' }), 1, 700);
-  passar();
-  tocar(mais('Coco'), 1, 162);
-  expect(numero('Coco')).toBe('1.251');
-});
-
-test('o segundo toque em "Dar baixa" não cai no item que estava atrás da folha', () => {
-  abrir();
-  tocar(falta('Chocolate'));
-  fireEvent.change(screen.getByRole('textbox', { name: /Quanto/ }), { target: { value: '3' } });
-  tocar(screen.getByRole('button', { name: 'Dar baixa de 3' }), 1, 700);
-  tocar(baixar('Flocos'), 1, 705);
-  expect(gravou()).toEqual(['baixa Chocolate']);
-});
-
-test('o segundo toque em "Salvar", quando a edição conclui o item, não cai no que estava atrás da folha', () => {
-  abrir();
-  tocar(falta('Limão'));
-  tocar(screen.getByRole('button', { name: 'Editar item' }));
-  fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '5' } });
-  tocar(screen.getByRole('button', { name: 'Salvar' }), 1, 700);
-  tocar(baixar('Flocos'), 1, 700);
-  expect(gravou()).toEqual(['edicao Limão']);
-});
-
-test('concluir, desfazer e concluir de novo no mesmo ponto: a volta do item não segura o toque', () => {
+test('a linha em espera mostra o que saiu e não faz mais nada; o leitor de tela e o teclado já não a encontram', () => {
   abrir();
   tocar(baixar('Chocolate'));
   passar();
-  tocar(desfazer(), 1, 700);
+  const li = screen.getByRole('listitem', { name: 'Chocolate' });
+  expect(li.hasAttribute('inert')).toBe(true);
+  expect(li.style.height).toBe(`${LINHA}px`);
+  expect(li.textContent).toContain('6 de 6, caixa A');
+  expect(li.textContent).not.toContain('falta');
+  expect(li.querySelector('[data-progresso]')!.getAttribute('stroke-dasharray')).toBe('100 100');
+  for (const b of within(li).getAllByRole('button')) fireEvent.click(b);
+  passar(400);
+  expect(gravou()).toEqual(['baixa Chocolate']);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(falta('Coco'));
+});
+
+test('enquanto a linha espera, nada aparece nem cresce acima do que se toca', () => {
+  banco.itens = [linhaDe('Picolé', 'Uva', 1)];
+  abrir();
+  tocar(baixar('Uva'));
   passar();
+  expect(screen.queryByText('Tudo concluído.')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Concluídos/ })).toBeNull();
+  passar(500);
+  expect(screen.getByText('Tudo concluído.')).toBeTruthy();
+  expect(grupo(/^Concluídos/).textContent).toContain('1 item');
+});
+
+test('Concluídos cheio e aberto: o mais antigo só sai da página quando a lista assentar', () => {
+  const [abacaxi, maracuja] = ['Abacaxi', 'Maracujá'].map((id) => (banco.itens as Item[]).find((i) => i.id === id)!);
+  abrir();
+  fireEvent.click(grupo(/^Concluídos/));
+  tocar(baixar('Chocolate'));
+  act(() => {
+    vi.clearAllTimers();
+    mudarItem('Chocolate', () => ({ baixada: 6000 }));
+    banco.itens = (banco.itens as Item[]).filter((i) => i.id !== maracuja!.id);
+    banco.extra = { haMais: true };
+    publicar();
+  });
+  expect(nomes()).toEqual(expect.arrayContaining([abacaxi!.id, maracuja!.id]));
+  expect(screen.queryByRole('button', { name: 'Ver mais antigos' })).toBeNull();
+});
+
+test('cada toque na lista recomeça a contagem, e com o dedo na tela ela não anda', () => {
+  abrir();
+  tocar(baixar('Chocolate'));
+  passar(450);
+  tocar(mais('Flocos'));
+  passar(450);
+  expect(nomes()).toContain('Chocolate');
+  fireEvent.pointerDown(falta('Flocos'));
+  passar(2000);
+  expect(nomes()).toContain('Chocolate');
+  fireEvent.pointerUp(falta('Flocos'));
+  passar(499);
+  expect(nomes()).toContain('Chocolate');
+  passar(1);
+  expect(nomes()).not.toContain('Chocolate');
+});
+
+test('"Dar baixa" pela folha, [−] pelo relógio e "Salvar" também deixam a linha no lugar', () => {
+  const ficou = (nome: string) => {
+    passar();
+    expect(aviso()).toContain(`${nome} concluído`);
+    expect(screen.getByRole('listitem', { name: nome }).hasAttribute('inert')).toBe(true);
+    passar(500);
+    expect(nomes()).not.toContain(nome);
+    passar(300);
+  };
+  abrir();
+  tocar(falta('Chocolate'));
+  fireEvent.change(screen.getByRole('textbox', { name: /Quanto/ }), { target: { value: '4' } });
+  tocar(screen.getByRole('button', { name: 'Dar baixa de 4' }));
+  ficou('Chocolate');
+  for (let i = 0; i < 3; i++) tocar(menos('Limão'));
+  passar(800);
+  expect(gravou()).toContain('edicao Limão');
+  ficou('Limão');
+  mudarItem('Coco', () => ({ baixada: 5000 }));
+  act(publicar);
+  tocar(falta('Coco'));
+  tocar(screen.getByRole('button', { name: 'Editar item' }));
+  fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '5' } });
+  tocar(screen.getByRole('button', { name: 'Salvar' }));
+  ficou('Coco');
+});
+
+test('item que outra pessoa conclui sai na hora', () => {
+  abrir();
+  act(() => { mudarItem('Coco', (i) => ({ baixada: i.pedida })); publicar(); });
+  expect(nomes()).not.toContain('Coco');
+});
+
+test('Desfazer durante a espera devolve a mesma linha, no mesmo lugar e na mesma hora', () => {
+  abrir();
+  const [li, y] = [screen.getByRole('listitem', { name: 'Chocolate' }), meio('Chocolate')];
+  tocar(baixar('Chocolate'));
+  passar(200);
+  tocar(desfazer());
+  expect(nomes()).toHaveLength(6); // o estorno ainda não apareceu, e nada andou
+  passar();
+  expect(screen.getByRole('listitem', { name: 'Chocolate' })).toBe(li);
+  expect([li.hasAttribute('inert'), meio('Chocolate'), li.style.height]).toEqual([false, y, '']);
+  expect(document.activeElement).toBe(falta('Chocolate'));
   tocar(baixar('Chocolate'));
   expect(gravou()).toEqual(['baixa Chocolate', 'estorno Chocolate', 'baixa Chocolate']);
 });
 
-test('a espera conta de quando a linha sai do lugar, mesmo que a tela demore', () => {
+test('na espera, vale o que outra pessoa fizer: restaurado volta ao normal; excluído sai e não vai para Concluídos', () => {
   abrir();
   tocar(baixar('Chocolate'));
-  act(() => { vi.setSystemTime(Date.now() + 2000); });
-  passar();
   tocar(baixar('Coco'));
-  expect(gravou()).toEqual(['baixa Chocolate']);
+  passar();
+  act(() => {
+    mudarItem('Chocolate', (i) => ({ baixada: 0, ultimo: { ...i.ultimo, id: 'z', tipo: 'restauracao' } }));
+    mudarItem('Coco', () => ({ excluidoEm: hora('2026-12-22T12:00:00Z') }));
+    publicar();
+  });
+  expect(baixar('Chocolate').getAttribute('aria-disabled')).toBe('false');
+  passar(500);
+  expect(nomes()).toEqual(['Chocolate', 'Limão', 'Morango', 'Creme', 'Flocos']);
+  expect(grupo(/^Concluídos/).textContent).toContain('2 itens');
 });
 
-test('[−] que conclui pelo relógio: só o toque onde foi o último nele é ignorado', () => {
+test('baixa recusada durante a espera: a linha volta ao normal', () => {
   abrir();
-  for (let i = 0; i < 3; i++) tocar(menos('Limão'), 1, 300);
-  tocar(mais('Flocos'), 1, 500); // o último toque na tela foi em outro item
-  passar(800);
+  tocar(baixar('Chocolate'));
+  const antes = (banco.itens as Item[]).find((i) => i.id === 'Chocolate')!;
   passar();
-  expect(linha('Limão').queryByRole('group')).toBeNull();
-  banco.gravou = [];
-  tocar(baixar('Morango'), 1, 305);
-  expect(banco.gravou).toEqual([]);
-  tocar(baixar('Creme'), 1, 500);
-  expect(gravou()).toEqual(['baixa Creme']);
+  act(() => { mudarItem('Chocolate', () => antes); publicar(); });
+  expect(screen.getByRole('listitem', { name: 'Chocolate' }).hasAttribute('inert')).toBe(false);
 });
+
+test('sair da tela durante a espera não perde a baixa nem deixa relógio solto', () => {
+  const { unmount } = abrir();
+  tocar(baixar('Chocolate'));
+  passar();
+  unmount();
+  expect(gravou()).toEqual(['baixa Chocolate']);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test('com o dedo, o foco vai ao item seguinte sem rolar a página; pelo teclado, a página acompanha', () => {
+  abrir();
+  const focou = vi.spyOn(HTMLElement.prototype, 'focus');
+  fireEvent.click(baixar('Chocolate'), { detail: 1, clientX: 340, clientY: 100 });
+  // O jsdom não tira o foco de uma linha `inert`; aqui ele está nela por causa do toque.
+  baixar('Coco').focus();
+  focou.mockClear();
+  fireEvent.click(baixar('Coco'), { detail: 1, clientX: 340, clientY: 162 });
+  expect(focou.mock.calls).toEqual([[{ preventScroll: true }]]);
+  baixar('Limão').focus();
+  focou.mockClear();
+  fireEvent.click(baixar('Limão'), { detail: 0 });
+  expect(focou.mock.calls).toEqual([[{ preventScroll: false }]]);
+});
+
+// ---------- Segundo toque quando uma folha fecha ----------
+
+test('o segundo toque em qualquer botão que fecha a folha não faz nada no que estava atrás; em outro ponto, faz', () => {
+  const editor = () => { tocar(falta('Chocolate')); tocar(screen.getByRole('button', { name: 'Editar item' })); };
+  const mudado = () => { editor(); fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '7' } }); };
+  const jeitos: [string, () => void][] = [
+    ['Dar baixa de 4', () => { tocar(falta('Chocolate')); fireEvent.change(screen.getByRole('textbox', { name: /Quanto/ }), { target: { value: '4' } }); }], ['Fechar', () => tocar(falta('Chocolate'))], ['Salvar', mudado], ['Excluir item', editor],
+    ['Descartar', () => { mudado(); tocar(screen.getByRole('button', { name: 'Fechar' })); }],
+    ['Incluir item', () => { tocar(screen.getByRole('button', { name: 'Novo item' })); fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'Uva' } }); }],
+  ];
+  const itens = banco.itens;
+  for (const [nome, chegar] of jeitos) {
+    passar(); // o que a volta anterior gravou já chegou
+    banco.itens = itens;
+    abrir();
+    chegar();
+    banco.gravou = [];
+    tocar(screen.getByRole('button', { name: nome }), 1, 700);
+    const depois = gravou().length;
+    passar(300);
+    tocar(baixar('Flocos'), 1, 710);
+    expect(gravou(), nome).toHaveLength(depois);
+    tocar(baixar('Creme'), 1, 500);
+    expect(gravou(), nome).toHaveLength(depois + 1);
+    passar(200);
+    tocar(baixar('Flocos'), 1, 710);
+    expect(gravou(), nome).toHaveLength(depois + 2);
+    cleanup();
+  }
+});
+
+test('tocar fora fecha a folha, e o segundo toque não chega à lista; pelo teclado, vale na hora', () => {
+  abrir();
+  tocar(falta('Chocolate'));
+  const janela = screen.getByRole('dialog');
+  fireEvent.pointerDown(janela);
+  fireEvent.click(janela, { detail: 1, clientX: 340, clientY: 40 });
+  fireEvent.pointerUp(janela);
+  tocar(baixar('Flocos'), 1, 40);
+  expect(gravou()).toEqual([]);
+  tocar(baixar('Flocos'), 0);
+  expect(gravou()).toEqual(['baixa Flocos']);
+});
+
+test('toque duplo em "Excluir item" não cai no "Desfazer" do aviso; nem o do ✓', () => {
+  abrir();
+  tocar(falta('Chocolate'));
+  tocar(screen.getByRole('button', { name: 'Editar item' }));
+  tocar(screen.getByRole('button', { name: 'Excluir item' }), 1, 700);
+  passar(200);
+  tocar(desfazer(), 1, 700);
+  expect(gravou()).toEqual(['exclusao Chocolate']);
+  passar(500);
+  tocar(baixar('Flocos'), 1, 700);
+  passar(200);
+  tocar(desfazer(), 1, 700);
+  expect(gravou()).toEqual(['exclusao Chocolate', 'baixa Flocos']);
+  passar(300);
+  tocar(desfazer(), 1, 700);
+  expect(gravou()).toEqual(['exclusao Chocolate', 'baixa Flocos', 'estorno Flocos']);
+});
+
+// ---------- Voltas e botões desligados ----------
 
 test('dois toques em Recuperar não recuperam o item de baixo', () => {
   for (const nome of ['Coco', 'Morango']) mudarItem(nome, () => ({ excluidoEm: hora('2026-12-22T12:00:00Z') }));
@@ -459,7 +666,7 @@ test('Desfazer parte do item como está agora, não de como era no aviso', () =>
 test('desfazer a baixa pelo histórico tira o aviso dela', () => {
   abrir();
   tocar(baixar('Morango'));
-  passar();
+  assentar();
   banco.historico = { registros: [historico({ id: `r${registros}`, uid: 'A', quantidade: 2000 })] };
   fireEvent.click(grupo(/^Concluídos/));
   fireEvent.click(linha('Morango').getByRole('button', { name: /Ver histórico$/ }));
@@ -473,7 +680,7 @@ test('restaurar o item que [−] concluiu tira o aviso, que somaria de novo ao p
   abrir();
   for (let i = 0; i < 3; i++) tocar(menos('Limão'));
   passar(800);
-  passar();
+  assentar();
   fireEvent.click(grupo(/^Concluídos/));
   tocar(screen.getByRole('button', { name: 'Restaurar Limão' }), 0);
   passar();
@@ -532,6 +739,19 @@ test('item que some por um instante com toques por gravar: grava quando ele volt
   expect(numero('Morango')).toBe('3');
   passar(800);
   expect(banco.gravou).toEqual([['edicao', 'Morango', 1000]]);
+});
+
+test('item que some duas vezes: a espera da segunda conta do começo', () => {
+  abrir();
+  const guardados = banco.itens;
+  for (let vez = 1; vez <= 2; vez++) {
+    tocar(mais('Morango'));
+    act(() => { banco.itens = []; publicar(); });
+    for (let i = 0; i < 4; i++) passar(800);
+    act(() => { banco.itens = guardados; publicar(); });
+    passar(800);
+    expect(banco.gravou).toHaveLength(vez);
+  }
 });
 
 test('item que some de vez: o app desiste dos toques e não grava neles mais tarde', () => {
