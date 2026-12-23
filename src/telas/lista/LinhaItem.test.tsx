@@ -35,12 +35,14 @@ test('excedente aparece como "+2 a mais"', () => {
   abrir({ item: morango({ baixada: 8000 }) }, LinhaConcluida);
   expect(linha().textContent).toContain('8 de 6, caixa A');
   expect(linha().textContent).toContain('+2 a mais');
+  expect(botao(/^Morango: 8 de 6, caixa A\. \+2 a mais\. Editar$/)).toBeTruthy();
 });
 
 test('a foto é de quem mexeu por último, e o toque nela abre o histórico', () => {
   const acoes = abrir();
   const foto = botao(/^Bia Nogueira mexeu por último em Morango\. Ver histórico$/)!;
-  expect(foto.textContent).toBe('BN');
+  expect(foto.querySelector('[data-iniciais]')!.getAttribute('data-iniciais')).toBe('BN');
+  expect(foto.textContent).toBe(''); // texto à vista que o nome do botão não diz confunde quem usa por voz;
   fireEvent.click(foto);
   expect(acoes.abrirHistorico).toHaveBeenCalledWith(expect.objectContaining({ id: 'i1' }));
 });
@@ -65,7 +67,7 @@ test('leitor vê a quantidade e o histórico, e mais nenhum botão', () => {
 
 test('lista sem quantidade mostra só a caixa de marcar', () => {
   const acoes = abrir({ comQuantidade: false, item: morango({ pedida: 1000 }) });
-  expect(linha().textContent).toBe('BNMorango');
+  expect(linha().textContent!.trim()).toBe('Morango');
   expect(screen.queryByRole('group')).toBeNull();
   const caixa = screen.getByRole('checkbox', { name: 'Concluir Morango' });
   expect(caixa.getAttribute('aria-checked')).toBe('false');
@@ -73,7 +75,7 @@ test('lista sem quantidade mostra só a caixa de marcar', () => {
   expect(acoes.baixarTudo).toHaveBeenCalled();
   cleanup();
   abrir({ comQuantidade: false, item: morango({ pedida: 1000, baixada: 1000 }) }, LinhaConcluida);
-  expect(linha().textContent).toBe('BNMorangoRestaurar');
+  expect(linha().textContent!.replace(/ +/g, ' ')).toBe('Morango Restaurar');
 });
 
 test('[−] desliga quando o pedido é 1 ou menos; [+], no maior pedido possível', () => {
@@ -102,5 +104,5 @@ test('desligada: a baixa não responde até a tela mostrar a anterior', () => {
 test('o que mais o item tem aparece embaixo do nome e no nome do botão', () => {
   abrir({ detalhes: 'Entrega: 12/01' });
   expect(linha().textContent).toContain('Entrega: 12/01');
-  expect(botao(/^Morango: faltam 6, caixa A\. Entrega: 12\/01\. Dar baixa em parte$/)).toBeTruthy();
+  expect(botao(/^Morango, caixa A\. Entrega: 12\/01: faltam 6\. Dar baixa em parte$/)).toBeTruthy();
 });

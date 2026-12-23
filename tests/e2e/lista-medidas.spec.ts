@@ -6,7 +6,7 @@ import { defeitos, usarLetra } from './medidas';
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
 
-const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate: falta/ });
+const numero = (page: Page) => page.getByRole('button', { name: /^Chocolate(, [^:]+)?: falta/ });
 const folha = (page: Page) => page.getByRole('dialog', { name: 'Baixa de Chocolate' });
 
 test('a folha recebe o foco, fecha com Esc e devolve o foco', async ({ page }) => {
@@ -75,7 +75,7 @@ test('a baixa parcial mostra o resultado antes de confirmar e recusa texto invá
   await campo.fill('3');
   await folha(page).getByRole('button', { name: 'Dar baixa de 3' }).click();
   await expect(folha(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: /^Chocolate: falta 1 de 6, caixa A/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Chocolate(, [^:]+)?: falta 1 de 6, caixa A/ })).toBeFocused();
   await numero(page).click();
   await expect(folha(page)).toContainText('Falta 1 de 6, caixa A');
 });
@@ -174,7 +174,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
     await page.getByRole('button', { name: /^Baixa de tudo: Morango/ }).click();
     expect(await defeitos(page)).toEqual([]);
     for (const item of ['Colherinha', 'Guardanapo', 'Coco queimado com cobertura de chocolate branco e castanha']) {
-      await page.getByRole('button', { name: new RegExp(`^${item}: falta`) }).click();
+      await page.getByRole('button', { name: new RegExp(`^${item}(, [^:]+)?: falta`) }).click();
       for (const texto of ['3', '1.000.000.000', '999.999.999,999']) {
         await page.getByRole('textbox').fill(texto);
         expect(await defeitos(page)).toEqual([]);
@@ -196,7 +196,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const papel of ['edi
     await expect(page.getByRole('button', { name: 'Continuar editando' })).toBeVisible();
     expect(await defeitos(page)).toEqual([]);
     await page.getByRole('button', { name: 'Descartar' }).click();
-    await page.getByRole('button', { name: /^Colherinha: falta/ }).click();
+    await page.getByRole('button', { name: /^Colherinha(, [^:]+)?: falta/ }).click();
     await page.getByRole('button', { name: 'Editar item' }).click();
     await page.waitForTimeout(500); // o editor acabou de abrir, e "Excluir item" está debaixo do dedo
     await page.getByRole('button', { name: 'Excluir item' }).click();

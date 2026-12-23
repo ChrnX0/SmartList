@@ -156,7 +156,7 @@ export async function abrirPedido(page: Page, { papel = 'editor', numerosGrandes
     ...Object.fromEntries(itens),
   });
   await elo(page, 'Pedido Loja A').click();
-  await expect(page.getByRole('button', { name: /^Chocolate: falta/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Chocolate(, [^:]+)?: falta/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Concluídos/ })).toBeVisible(); // vem em outra busca, um pouco depois
   return { e, uid };
 }

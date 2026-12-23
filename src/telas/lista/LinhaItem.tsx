@@ -77,10 +77,11 @@ function ignorarToqueNoVao(e: TouchEvent<HTMLElement>) {
 /** O nome e o que vem embaixo dele. É botão quando tocar nele faz alguma coisa. */
 function Nome({ nome, rotulo, aoTocar, children }: { nome: string; rotulo: string; aoTocar?: () => void; children: ReactNode }) {
   const classe = `${estilos.nome} ${nome.length > 32 ? estilos.nomeLongo : ''}`;
-  if (!aoTocar) return <span className={classe}>{nome}{children}</span>;
-  return <button type="button" data-foco className={classe} aria-label={rotulo} onClick={aoTocar}>{nome}{children}</button>;
+  if (!aoTocar) return <span className={classe}>{nome} {children}</span>;
+  return <button type="button" data-foco className={classe} aria-label={rotulo} onClick={aoTocar}>{nome} {children}</button>;
 }
 
+const emFrases = (...partes: string[]) => partes.filter(Boolean).join('. ');
 const quantoSaiu = (i: Item) => comVirgula(`${mostrarQuantidade(i.baixada)} de ${mostrarQuantidade(i.pedida)}`, i.unidade);
 const PARADO: Acoes = { baixarTudo() {}, abrirBaixa() {}, pedir() {}, restaurar() {}, abrirHistorico() {}, editar() {} };
 
@@ -97,11 +98,15 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
   const [aoTocar, convite] = comQuantidade && baixa ? [acoes.abrirBaixa, 'Dar baixa em parte'] : edita ? [acoes.editar, 'Editar'] : [undefined, ''];
   // Antes da primeira baixa, só a unidade: o número já está ao lado.
   const apoio = !comQuantidade ? '' : (parada ? parada.comecada : i.baixada > 0) ? falta : i.unidade;
+  // O que se lê na tela vem junto e na mesma ordem: é o que diz quem usa o app por voz.
+  const lido = !falta ? emFrases(nome, detalhes)
+    : apoio === falta ? emFrases(`${nome}: ${falta}`, detalhes)
+      : `${emFrases(comVirgula(nome, apoio), detalhes)}: ${faltaDe(i)}`;
   return (
     <li className={`${estilos.item} ${parada ? estilos.parada : ''}`} data-item={i.id} aria-label={nome} inert={!!parada} style={{ height: parada?.altura }}>
       <Quem nome={nome} quem={quem} aoTocar={() => acoes.abrirHistorico(i)} />
-      <Nome nome={nome} aoTocar={aoTocar && (() => aoTocar(i))} rotulo={`${nome}${falta && `: ${falta}`}. ${detalhes && `${detalhes}. `}${convite}`}>
-        {apoio && <small>{apoio}</small>}
+      <Nome nome={nome} aoTocar={aoTocar && (() => aoTocar(i))} rotulo={emFrases(lido, convite)}>
+        {apoio && <small>{apoio}</small>}{' '}
         {detalhes && <small>{detalhes}</small>}
       </Nome>
       <div className={estilos.controles} onTouchEnd={ignorarToqueNoVao}>
@@ -142,13 +147,14 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
 export const LinhaConcluida = memo(function LinhaConcluida({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, acoes }: PropsLinha) {
   const { excedente } = situacao(i);
   const quanto = quantoSaiu(i);
+  const aMais = comQuantidade && excedente > 0 ? `+${mostrarQuantidade(excedente)} a mais` : '';
   return (
     <li className={estilos.item} data-outro={i.id} aria-label={nome}>
       <Quem nome={nome} quem={quem} aoTocar={() => acoes.abrirHistorico(i)} />
       <Nome nome={nome} aoTocar={podeEditar(papel) ? () => acoes.editar(i) : undefined}
-        rotulo={`${nome}${comQuantidade ? `: ${quanto}` : ''}. ${detalhes && `${detalhes}. `}Editar`}>
-        {comQuantidade && <small>{quanto}</small>}
-        {comQuantidade && excedente > 0 && <small><strong>+{mostrarQuantidade(excedente)} a mais</strong></small>}
+        rotulo={emFrases(comQuantidade ? `${nome}: ${quanto}` : nome, aMais, detalhes, 'Editar')}>
+        {comQuantidade && <small>{quanto}</small>}{' '}
+        {aMais && <small><strong>{aMais}</strong></small>}{' '}
         {detalhes && <small>{detalhes}</small>}
       </Nome>
       {podeEditar(papel) && (
