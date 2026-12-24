@@ -28,7 +28,7 @@ export function FolhaVer({ lista, itens, ver, aberta, mostrando, nomeNivel, aoMu
   const niveis = niveisParaVer(lista);
   const campos = lista.campos.filter((c) => !c.removido && c.tipo !== 'quantidade');
   const nome = campos.find((c) => c.tipo === 'texto' || c.tipo === 'referencia'); // sempre aparece
-  const outros = campos.filter((c) => c !== nome);
+  const outros = campos.filter((c) => c !== nome && !grupos.includes(`${c.id}/`)); // o que divide a lista já está no título do grupo
   const pilula = (ligada: boolean, cor: string, texto: string, aoTocar: () => void) => (
     <button type="button" key={texto} aria-pressed={ligada} className={`${opcoes.opcao} ${cor}`} onClick={aoTocar}>{ligada && <Icone nome="check" />}{texto}</button>
   );

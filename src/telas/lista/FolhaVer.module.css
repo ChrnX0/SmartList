@@ -22,6 +22,11 @@
   flex: 1;
 }
 
+/* Várias ligadas lado a lado: por fora, uma moldura encostaria na outra. */
+.folha button[aria-pressed='true']:not(:focus-visible) {
+  outline-offset: -2px;
+}
+
 .faixa {
   display: flex;
   flex-wrap: wrap;
