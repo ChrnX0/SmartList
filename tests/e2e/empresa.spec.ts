@@ -1096,11 +1096,11 @@ test('fechar o aviso "não faz mais parte" leva o foco ao título', async ({ pag
   await expect(page.locator('#titulo')).toBeFocused();
 });
 
-for (const folha of ['Alterar Olga', 'Cancelar convite', 'Convidar organizador'] as const) {
+for (const folha of ['Alterar Olga', 'Cancelar convite', 'Convidar organizador', 'Mudar nome da empresa'] as const) {
   test(`Ana deixa de ser organizadora com a folha aberta: o foco vai para Pessoas (${folha})`, async ({ page }) => {
     const { bia, e } = await anaConvidouBia(page);
     await semRegras((b) => setDoc(doc(b, `${e}/membros/olga`), { ...olga, fotoUrl: '', avisos: {} }));
-    if (folha === 'Alterar Olga') await botao(page, folha).click();
+    if (folha === 'Alterar Olga' || folha === 'Mudar nome da empresa') await botao(page, folha).click();
     else if (folha === 'Cancelar convite') await cancelar(page, bia.email).click();
     else {
       await campoEmail(page).fill('caio@teste.com');
@@ -1263,6 +1263,154 @@ test('a permissão some com o app aberto: a alteração recusada volta e é avis
   await expect(page.getByRole('button', { name: /^Alterar/ })).toHaveCount(0);
 });
 
+// ---------- Mudar o nome da empresa ----------
+
+const titulo = (page: Page, nome: string) => page.getByRole('heading', { name: nome, exact: true });
+const mudarNome = (page: Page) => botao(page, 'Mudar nome da empresa');
+/** Ana entra já como organizadora, com Bia, que não organiza. */
+async function anaOrganiza(page: Page, bia: Cadastro = { uid: 'bia', nome: 'Bia', email: 'bia@teste.com' }) {
+  await abrir(page, pessoa('Ana'));
+  const uid = await uidDe(page);
+  const e = await montarEmpresa('Teste', [{ uid, nome: 'Ana', email: 'ana@teste.com', organizador: true }, bia]);
+  await expect(titulo(page, 'Teste')).toBeVisible();
+  return { e, uid };
+}
+async function trocarNome(page: Page, nome: string) {
+  await mudarNome(page).click();
+  await campoNome(page).fill(nome);
+  await botao(page, 'Salvar').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+}
+
+test('Ana muda o nome da empresa: Bia, que não tem o botão, vê o novo no título e no seletor', async ({ page, browser }) => {
+  const daBia = await outroAparelho(browser, pessoa('Bia'));
+  const bia = { uid: await uidDe(daBia), nome: 'Bia', email: 'b@teste.com' };
+  const { e } = await anaOrganiza(page, bia);
+  const outra = await montarEmpresa('Loja da Olga', [olga, bia]);
+  const seletor = daBia.getByRole('combobox', { name: 'Empresa' });
+  await seletor.selectOption({ label: 'Teste' });
+  await expect(titulo(daBia, 'Teste')).toBeVisible();
+  await expect(linha(daBia, 'Ana')).toBeVisible();
+  await expect(mudarNome(daBia)).toHaveCount(0);
+
+  await trocarNome(page, '  Sorvetes da Ana ');
+  await expect(titulo(page, 'Sorvetes da Ana')).toBeVisible();
+  await expect(titulo(daBia, 'Sorvetes da Ana')).toBeVisible();
+  await expect(seletor.getByRole('option', { name: 'Sorvetes da Ana' })).toBeAttached();
+  // Com a outra empresa aberta, o seletor também acompanha.
+  await seletor.selectOption({ label: 'Loja da Olga' });
+  await expect(titulo(daBia, 'Loja da Olga')).toBeVisible();
+  await trocarNome(page, 'Sorvetes da Praça');
+  await expect(seletor.getByRole('option', { name: 'Sorvetes da Praça' })).toBeAttached();
+  await tudoEnviado(page);
+  expect((await lerNoServidor(e))!.nome).toBe('Sorvetes da Praça');
+  expect((await lerNoServidor(outra))!.nome).toBe('Loja da Olga');
+  await daBia.context().close();
+});
+
+test('nome vazio é recusado na hora, e salvar sem mudar não grava nada', async ({ page }) => {
+  await anaOrganiza(page);
+  await mudarNome(page).click();
+  await expect(campoNome(page)).toHaveValue('Teste');
+  await campoNome(page).fill('   ');
+  await botao(page, 'Salvar').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Digite o nome da empresa.' })).toBeVisible();
+  await expect(campoNome(page)).toBeFocused();
+  await semInternet(page, true); // se algo fosse gravado, ficaria à vista como pendente
+  await campoNome(page).fill('Teste ');
+  await botao(page, 'Salvar').click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByText('Sem conexão')).toBeVisible();
+  await expect(page.getByText(/pendente/)).toBeHidden();
+  await mudarNome(page).click();
+  await campoNome(page).fill('');
+  await campoNome(page).pressSequentially('a'.repeat(90));
+  await expect(campoNome(page)).toHaveValue('a'.repeat(80));
+});
+
+test('sem internet, dois nomes seguidos: contam como pendentes, resistem a fechar o app, e só o último fica', async ({ page, context }) => {
+  const { e } = await anaOrganiza(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect(titulo(page, 'Teste')).toBeVisible();
+  await semInternet(page, true);
+  await trocarNome(page, 'Sorvetes');
+  await trocarNome(page, 'Sorvetes da Ana');
+  await expect(titulo(page, 'Sorvetes da Ana')).toBeVisible();
+  await expect(page.getByText('Sem conexão · 2 alterações pendentes')).toBeVisible();
+  expect((await lerNoServidor(e))!.nome).toBe('Teste');
+  await page.close();
+  const outra = await context.newPage();
+  await outra.goto('/');
+  await expect(titulo(outra, 'Sorvetes da Ana')).toBeVisible({ timeout: 20_000 });
+  await expect(outra.getByText('Sem conexão · 2 alterações pendentes')).toBeVisible();
+  await semInternet(outra, false);
+  await tudoEnviado(outra);
+  expect((await lerNoServidor(e))!.nome).toBe('Sorvetes da Ana');
+  await expect(outra.getByText(/não foi aceita|não foram aceitas/)).toBeHidden();
+});
+
+test('Ana muda o nome sem internet e perde o cargo antes de ela voltar: o nome antigo volta, com aviso', async ({ page }) => {
+  const { e, uid } = await anaOrganiza(page);
+  await semInternet(page, true);
+  await trocarNome(page, 'Sorvetes da Ana');
+  await semRegras((b) => updateDoc(doc(b, `${e}/membros/${uid}`), { organizador: false }));
+  await semInternet(page, false);
+  await expect(page.getByText('1 alteração não foi aceita: Mudança do nome da empresa para Sorvetes da Ana')).toBeVisible({ timeout: 20_000 });
+  await expect(titulo(page, 'Teste')).toBeVisible();
+  await expect(mudarNome(page)).toHaveCount(0);
+  expect((await lerNoServidor(e))!.nome).toBe('Teste');
+});
+
+test('Otto muda o nome enquanto Ana digita: o que ela escreveu fica, e ela é avisada antes de salvar', async ({ page }) => {
+  const { e } = await anaOrganiza(page);
+  await mudarNome(page).click();
+  await campoNome(page).fill('Sorvetes da Ana');
+  await semRegras((b) => updateDoc(doc(b, e), { nome: 'Sorvetes do Otto' }));
+  await expect(page.getByRole('status').filter({ hasText: 'Outra pessoa mudou o nome para "Sorvetes do Otto".' })).toBeVisible();
+  await expect(campoNome(page)).toHaveValue('Sorvetes da Ana');
+  await botao(page, 'Fechar').click();
+  await expect(titulo(page, 'Sorvetes do Otto')).toBeVisible();
+  await mudarNome(page).click();
+  await expect(campoNome(page)).toHaveValue('Sorvetes do Otto');
+});
+
+test('mudar o nome só com o teclado: Esc desiste, Enter salva, e o foco volta ao botão', async ({ page }) => {
+  await anaOrganiza(page);
+  await mudarNome(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(campoNome(page)).toBeFocused();
+  await page.keyboard.type('X');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(mudarNome(page)).toBeFocused();
+  await page.waitForTimeout(550); // o app ignora um segundo toque logo depois do primeiro
+  await page.keyboard.press('Enter');
+  await expect(campoNome(page)).toHaveValue('Teste');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Sorvetes da Ana');
+  await page.keyboard.press('Enter');
+  await expect(titulo(page, 'Sorvetes da Ana')).toBeVisible();
+  await expect(mudarNome(page)).toBeFocused();
+});
+
+test('convite que já saiu continua com o nome antigo; um novo leva o atual, e quem entra vê o nome de verdade', async ({ page, browser }) => {
+  const { e } = await anaOrganiza(page);
+  const [caio, davi] = [pessoa('Caio'), pessoa('Davi')];
+  const convidar = async (email: string) => { await campoEmail(page).fill(email); await botao(page, 'Convidar').click(); };
+  await convidar(caio.email);
+  await trocarNome(page, 'Sorvetes da Ana');
+  await convidar(davi.email);
+  await tudoEnviado(page);
+  expect((await lerNoServidor(`${e}/convites/${davi.email}`))!.nomeEmpresa).toBe('Sorvetes da Ana');
+  const doCaio = await outroAparelho(browser, caio);
+  await expect(convitesNaTela(doCaio)).toHaveText('Quem convidou informou: Ana, de Teste');
+  await botao(doCaio, 'Aceitar convite').click();
+  await expect(titulo(doCaio, 'Sorvetes da Ana')).toBeVisible();
+  await expect(doCaio.getByText(/^Você entrou em Sorvetes da Ana\./)).toBeVisible();
+  await doCaio.context().close();
+});
+
 // ---------- Medidas ----------
 
 const COMPRIDO = 'Maria Aparecida do Nascimento Albuquerque-Vasconcelos';
@@ -1335,6 +1483,15 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await medir();
     await botao(page, 'Cancelar').click();
     await page.keyboard.press('Escape');
+
+    await botao(page, 'Mudar nome da empresa').click();
+    await campoNome(page).fill(EMPRESA.replaceAll(' ', ''));
+    await semRegras((b) => updateDoc(doc(b, e), { nome: `${EMPRESA} 3` }));
+    await expect(page.getByText(/^Outra pessoa mudou o nome/)).toBeVisible();
+    await medir('cortado: INPUT ""'); // o nome comprido rola dentro do campo
+    await botao(page, 'Salvar').click();
+    await expect(page.getByRole('heading', { name: EMPRESA.replaceAll(' ', '') })).toBeVisible();
+    await medir();
 
     await montarEmpresa(`${EMPRESA} 2`, [olga, { uid: await uidDe(page), nome: COMPRIDO, email: eu.email }]);
     await expect(page.getByRole('combobox', { name: 'Empresa' })).toBeVisible();

@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+// Dar e mudar o nome da empresa com um Firestore de mentira: o que é gravado e o que é recusado antes de sair do aparelho.
+// Com o banco de verdade, está em tests/e2e/empresa.spec.ts.
+import type { User } from 'firebase/auth';
+import { beforeEach, expect, test, vi } from 'vitest';
+
+type Escuta = { alvo: string; dados: (s: unknown) => void };
+const falso = vi.hoisted(() => ({ escutas: [] as unknown[], enviadas: [] as unknown[], gravadas: [] as unknown[], transacao: vi.fn(async () => {}) }));
+
+vi.mock('./firebase', () => ({ db: {}, auth: { currentUser: { uid: 'ana', email: 'ana@teste.com' } }, app: { options: { projectId: 'p' } }, enderecoFirestore: 'http://banco' }));
+vi.mock('./pendentes', async (original) => ({
+  ...(await original<typeof import('./pendentes')>()),
+  enviar: (op: unknown, gravar: () => Promise<void>) => { falso.enviadas.push(op); void gravar(); },
+}));
+vi.mock('firebase/firestore', async (original) => ({
+  ...(await original<typeof import('firebase/firestore')>()),
+  collection: (_: unknown, caminho: string) => caminho,
+  collectionGroup: (_: unknown, nome: string) => `grupo:${nome}`,
+  doc: (_: unknown, caminho?: string) => caminho ?? { id: 'nova' },
+  query: (alvo: string) => alvo,
+  where: () => null,
+  getCountFromServer: async () => ({ data: () => ({ count: 1 }) }),
+  runTransaction: falso.transacao,
+  updateDoc: async (caminho: string, dados: unknown) => { falso.gravadas.push({ caminho, dados }); },
+  onSnapshot: (alvo: string, _: unknown, dados: Escuta['dados']) => { falso.escutas.push({ alvo, dados }); return () => {}; },
+}));
+const { criarEmpresa, renomearEmpresa, vigiarEmpresa } = await import('./empresa');
+
+const chegam = (alvo: string, dados: unknown) => (falso.escutas as Escuta[]).findLast((e) => e.alvo === alvo)!.dados(dados);
+const cadastro = { id: 'ana', ref: { parent: { parent: { id: 'e1' } } }, data: () => ({ uid: 'ana', nome: 'Ana', email: 'ana@teste.com', organizador: true }) };
+const lista = { docs: [cadastro], size: 1, empty: false, metadata: { fromCache: false }, docChanges: () => [] };
+
+beforeEach(() => {
+  falso.enviadas.length = falso.gravadas.length = 0;
+  vigiarEmpresa({ uid: 'ana', email: null } as User);
+  chegam('grupo:membros', lista);
+  chegam('empresas/e1', { id: 'e1', exists: () => true, data: () => ({ nome: 'Teste' }), metadata: { fromCache: false } });
+  chegam('empresas/e1/membros', lista);
+});
+
+test('mudar o nome grava só o nome, sem espaços em volta, e deixa um registro que sabe dizer o que foi recusado', () => {
+  renomearEmpresa('  Sorvetes da Ana ');
+  expect(falso.gravadas).toEqual([{ caminho: 'empresas/e1', dados: { nome: 'Sorvetes da Ana' } }]);
+  expect(falso.enviadas).toEqual([{ caminho: 'empresas/e1', descricao: 'Mudança do nome da empresa para Sorvetes da Ana', esperado: { nome: 'Sorvetes da Ana' } }]);
+});
+
+test.each(['', '   ', 'a'.repeat(81)])('nome que não serve não sai do aparelho, ao mudar nem ao criar ("%s")', async (nome) => {
+  expect(() => renomearEmpresa(nome)).toThrow(RangeError);
+  await expect(criarEmpresa(nome)).rejects.toThrow(RangeError);
+  expect([falso.enviadas, falso.gravadas]).toEqual([[], []]);
+  expect(falso.transacao).not.toHaveBeenCalled();
+});

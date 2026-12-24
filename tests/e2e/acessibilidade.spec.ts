@@ -33,6 +33,13 @@ for (const tema of ['light', 'dark'] as const) {
       await botao(page, 'Criar espaço').click();
       await expect(folha(page)).toBeVisible();
       await conferir(page, 'início, folha do espaço');
+      await folha(page).getByRole('button', { name: 'Fechar' }).click();
+      await botao(page, 'Mudar nome da empresa').click();
+      await botao(page, 'Salvar').waitFor();
+      await page.getByRole('textbox', { name: 'Nome da empresa' }).fill('');
+      await botao(page, 'Salvar').click();
+      await expect(page.getByText('Digite o nome da empresa.')).toBeVisible();
+      await conferir(page, 'folha do nome da empresa, com erro');
     });
 
     test('lista, com a parte Avisos, os concluídos e cada folha', async ({ page }) => {
