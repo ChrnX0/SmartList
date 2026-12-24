@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { criarEmpresa } from '../../dados/empresa';
+import { erroNoNome, NOME_MAXIMO } from '../../dominio/nome';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
 import { Campo } from '../../ui/Campo';
@@ -14,7 +15,7 @@ const explicar = (falha: unknown) => semResposta(falha)
 /** Para quem ainda não está em nenhuma empresa. `principal` é falso quando há um convite, que é a ação esperada. */
 export function CriarEmpresa({ principal }: { principal: boolean }) {
   const [nome, setNome] = useState('');
-  const [semNome, setSemNome] = useState(false);
+  const [erroNome, setErroNome] = useState<string | null>(null);
   const { estado, erro, setErro, enviar } = useEnvio(explicar);
   const conectado = useConectado();
   const campo = useRef<HTMLInputElement>(null);
@@ -25,8 +26,9 @@ export function CriarEmpresa({ principal }: { principal: boolean }) {
   function criar(e: FormEvent) {
     e.preventDefault();
     if (!pode) return;
-    if (parado && !nome.trim()) {
-      setSemNome(true);
+    const problema = parado ? erroNoNome(nome, 'da empresa') : null;
+    if (problema) {
+      setErroNome(problema);
       campo.current?.focus();
       return;
     }
@@ -41,9 +43,9 @@ export function CriarEmpresa({ principal }: { principal: boolean }) {
             ? 'Para entrar numa empresa que já usa o SmartList, peça um convite para o e-mail desta conta. Ou crie a sua:'
             : 'Se não quiser aceitar, você pode criar a sua empresa:'}
         </p>
-        <Campo rotulo="Nome da empresa" ref={campo} value={nome} maxLength={80} readOnly={!parado}
-          erro={semNome ? 'Digite o nome da empresa.' : null}
-          onChange={(e) => { setNome(e.target.value); setSemNome(false); setErro(null); }} />
+        <Campo rotulo="Nome da empresa" ref={campo} value={nome} maxLength={NOME_MAXIMO} readOnly={!parado}
+          erro={erroNome}
+          onChange={(e) => { setNome(e.target.value); setErroNome(null); setErro(null); }} />
         {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
         <Botao type="submit" principal={principal} aria-disabled={!pode} aria-describedby={id}>
           {parado ? 'Criar empresa' : estado === 'travou' ? 'Recarregar o app' : 'Criando…'}
