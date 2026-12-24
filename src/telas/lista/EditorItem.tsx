@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { hoje } from '../../dados/itens';
 import { ativos, textoSemAcesso } from '../../dominio/estrutura';
 import { tituloItem } from '../../dominio/item';
+import { estaVazio } from '../../dominio/nome';
 import { lerNumero, lerQuantidade, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo as CampoLista, Item, Membro, Valor } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
@@ -27,8 +28,8 @@ const emTexto = (v: Valor | undefined): string =>
 
 /** Vazio vira null. Lança `RangeError`, com o texto que a pessoa lê, se não der para entender. */
 function lerValor(campo: CampoLista, texto: string): Valor {
+  if (estaVazio(texto)) return null;
   const limpo = texto.trim();
-  if (!limpo) return null;
   if (campo.tipo === 'marcacao') return limpo === 'sim';
   if (campo.tipo === 'data' && !/^\d{4}-\d{2}-\d{2}$/.test(limpo)) throw new RangeError(DATA_INVALIDA);
   if (campo.tipo !== 'numero') return limpo;

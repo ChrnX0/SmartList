@@ -106,6 +106,7 @@ describe('o nome do item é o mesmo do app', () => {
     ['duas versões do campo: vale a última', [TEXTO, { id: 'outro', nome: 'Outro', tipo: 'texto', ordem: 1 }, { ...TEXTO, removido: true }], [], [], 'Segundo'],
     ['sem ordem, vale o lugar', [{ id: 'outro', nome: 'Outro', tipo: 'texto' }, { id: 'produto', nome: 'Produto', tipo: 'texto' }], [], [], 'Segundo'],
     ['só espaços', [{ id: 'vazio', nome: 'Vazio', tipo: 'texto' }], [], [], 'Sem nome'],
+    ['só invisíveis', [{ id: 'invisivel', nome: 'Invisível', tipo: 'texto' }], [], [], 'Sem nome'],
     ['número no lugar do nome', [{ id: 'numero', nome: 'N', tipo: 'texto' }], [], [], 'Sem nome'],
     ['sem campo de nome', [QUANTIDADE], [], [], 'Sem nome'],
     ['puxado de outra lista', [ref('produtos')], ['produtos'], [{ id: 'n', nome: 'Nome', tipo: 'texto' }], 'Coco'],
@@ -116,7 +117,7 @@ describe('o nome do item é o mesmo do app', () => {
   ];
   test.each(casos)('%s', async (_, campos, referencias, camposProdutos, esperado) => {
     const e = await novaEmpresa(db);
-    const valores = { produto: campos[0]!.tipo === 'referencia' ? 'p1' : ' Morango ', outro: 'Segundo', vazio: '   ', numero: 3 };
+    const valores = { produto: campos[0]!.tipo === 'referencia' ? 'p1' : ' Morango ', outro: 'Segundo', vazio: '   ', invisivel: ' \u200B\u3164', numero: 3 };
     await e.gravar('listas/l1', lista({ campos, referencias }));
     await e.gravar('listas/l1/itens/i1', item({ valores }));
     await e.gravar('listas/produtos', lista({ campos: camposProdutos, referencias: ['sabores', 'l1'] }));

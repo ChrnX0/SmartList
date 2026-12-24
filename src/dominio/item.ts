@@ -1,3 +1,4 @@
+import { estaVazio } from './nome';
 import type { Historico, Item, Lista, Papel } from './tipos';
 
 export function situacao(item: Item): { restante: number; excedente: number; concluido: boolean } {
@@ -44,7 +45,7 @@ export function tituloItem(
   const campo = lista.campos.find((c) => !c.removido && (c.tipo === 'texto' || c.tipo === 'referencia'));
   const valor = campo && item.valores[campo.id];
   if (!campo || typeof valor !== 'string') return 'Sem nome';
-  if (campo.tipo === 'texto') return valor.trim() || 'Sem nome';
+  if (campo.tipo === 'texto') return estaVazio(valor) ? 'Sem nome' : valor.trim();
 
   const alvo = refs.get(campo.listaRef ?? '')?.get(valor);
   const listaAlvo = listasRef.get(campo.listaRef ?? '');

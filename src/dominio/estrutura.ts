@@ -1,5 +1,6 @@
 // Os campos, os grupos e as unidades de uma lista: o que pode mudar e como juntar o que duas pessoas mudaram.
 // Nada é apagado: campo que sai fica marcado com `removido`, e os valores dele continuam nos itens.
+import { estaVazio } from './nome';
 import type { Campo, Lista, NivelGrupo } from './tipos';
 
 export type Estrutura = Pick<Lista, 'campos' | 'agrupamento' | 'unidades' | 'temQuantidade'>;
@@ -37,7 +38,7 @@ export function conferirEstrutura(antes: Campo[], depois: Campo[]): void {
   conferirTamanho(antes.length, depois.length);
   const existentes = new Map(antes.map((c) => [c.id, c]));
   for (const campo of depois) {
-    if (!campo.nome.trim()) throw new RangeError('Todo campo precisa de um nome');
+    if (estaVazio(campo.nome)) throw new RangeError('Todo campo precisa de um nome');
     const era = existentes.get(campo.id);
     // O servidor apagou a ligação e nunca mais aceita outra neste mesmo campo.
     if (campo.tipo === 'referencia' && ((era && !era.listaRef && campo.listaRef) || (!campo.listaRef && !campo.removido))) throw new RangeError(NAO_VOLTA);

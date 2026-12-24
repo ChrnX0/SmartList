@@ -1,5 +1,6 @@
 import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { situacao, tituloItem } from '../../dominio/item';
+import { estaVazio } from '../../dominio/nome';
 import { mostrarFalta, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo, Historico, Item, Lista, TipoCampo, Valor } from '../../dominio/tipos';
 import type { ListasRef } from '../../dados/listas';
@@ -57,7 +58,7 @@ export const mostrarQuando = (d: Date, hoje = new Date()): string =>
 
 /** Vazio: null. Sem como dar nome, como o item de uma lista sem acesso: undefined. Um código nunca aparece. */
 export function mostrarValor(campo: Campo, valor: Valor | undefined, n: Nomes): string | null | undefined {
-  if (valor === null || valor === undefined || String(valor).trim() === '') return null;
+  if (valor === null || valor === undefined || estaVazio(String(valor))) return null;
   if (typeof valor === 'boolean') return valor ? 'Sim' : 'Não';
   if (typeof valor === 'number') return mostrarNumero(valor);
   if (campo.tipo === 'data') return mostrarData(valor);

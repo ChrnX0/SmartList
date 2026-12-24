@@ -28,7 +28,7 @@ test('recusa segundo campo de quantidade; removido não conta', () => {
 test('recusa trocar o tipo ou a lista de origem de um campo que já existe, e campo sem nome', () => {
   expect(() => conferirEstrutura([texto('a')], [{ ...texto('a'), tipo: 'numero' }])).toThrow('O tipo de um campo não pode mudar');
   expect(() => conferirEstrutura([ref('a', 'l1')], [ref('a', 'l2')])).toThrow('O tipo de um campo não pode mudar');
-  expect(() => conferirEstrutura([], [texto('a', { nome: '  ' })])).toThrow('Todo campo precisa de um nome');
+  for (const nome of ['  ', '\u200B', '\u3164 ']) expect(() => conferirEstrutura([], [texto('a', { nome })])).toThrow('Todo campo precisa de um nome');
   expect(() => conferirEstrutura([texto('a')], [texto('a', { nome: 'Outro' }), texto('b')])).not.toThrow();
 });
 

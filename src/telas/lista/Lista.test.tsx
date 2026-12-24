@@ -968,6 +968,10 @@ test('incluir item: exige o nome, recusa quantidade inválida e grava o que foi 
   fireEvent.click(botao('Novo item'));
   fireEvent.click(botao('Incluir item'));
   expect(screen.getByText('Preencha Produto: é o nome do item.')).toBeTruthy();
+  escrever('Produto', ' \u200B'); // nada que se veja
+  fireEvent.click(botao('Incluir item'));
+  expect(screen.getByText('Preencha Produto: é o nome do item.')).toBeTruthy();
+  expect(banco.gravou).toEqual([]);
   escrever('Produto', ' Uva ');
   escrever('Quantidade', 'abc');
   fireEvent.click(botao('Incluir item'));
