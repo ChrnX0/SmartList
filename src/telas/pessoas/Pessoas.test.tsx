@@ -120,7 +120,7 @@ test('o segundo toque em "Remover da empresa" não confirma, e em "Cancelar" nã
   expect(remover).toHaveBeenCalledExactlyOnceWith('bia');
 });
 
-test('o segundo toque em "Convidar" não confirma o convite de organizador; corrigir o e-mail e tocar de novo vale na hora', () => {
+test('o segundo toque em "Convidar" não confirma o convite de organizador; corrigir o e-mail e tocar de novo vale na hora', async () => {
   comBia();
   const email = () => fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio@teste.com' } });
   email();
@@ -134,7 +134,30 @@ test('o segundo toque em "Convidar" não confirma o convite de organizador; corr
   fireEvent.click(screen.getByRole('checkbox'), { detail: 1, clientX: 100, clientY: 1600 });
   fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio' } });
   tocar('Convidar', 1800);
+  await new Promise((r) => setTimeout(r)); // o clique termina antes de alguém conseguir digitar
   email();
   tocar('Convidar', 1800);
   expect(convidar).toHaveBeenCalledOnce();
+});
+
+test('toque duplo num convite comum: sai um só, e o recado e o link continuam na tela', () => {
+  comBia();
+  fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio@teste.com' } });
+  tocar('Convidar', 2000);
+  tocar('Convidar', 2000);
+  expect(convidar).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/Digite um e-mail completo/)).toBeNull();
+  expect(screen.getByText(/O SmartList não manda e-mail/)).toBeTruthy();
+});
+
+test('perder o cargo com a pergunta de convidar organizador aberta a fecha; recuperar não a reabre', () => {
+  const { rerender } = render(tela('Teste'));
+  fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio@teste.com' } });
+  fireEvent.click(screen.getByRole('checkbox'), { detail: 1, clientX: 100, clientY: 2200 });
+  tocar('Convidar', 2400);
+  expect(janela()).not.toBeNull();
+  rerender(tela('Teste', false));
+  rerender(tela('Teste'));
+  expect(janela()).toBeNull();
+  expect(convidar).not.toHaveBeenCalled();
 });

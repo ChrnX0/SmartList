@@ -100,6 +100,8 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
     setFeito((f) => (f && ops.some((op) => op.caminho.endsWith(`/convites/${f.email}`)) ? null : f));
   }), []);
   const campo = useRef<HTMLInputElement>(null);
+  // Num toque, o campo só se esvazia quando o convite sai: o segundo toque acharia o campo vazio e mostraria um erro.
+  const toque = useToqueDuplo(texto);
 
   function recusar(motivo: string) {
     setErro(motivo);
@@ -128,7 +130,7 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
     : conectado ? `Convidando ${feito.email}. Se não der certo, o app avisa.` : `O convite para ${feito.email} só vale quando a internet voltar.`);
   return (
     <Bloco>
-      <form className={`${estilos.pilha} ${estilos.formulario}`} onSubmit={(e: FormEvent) => { e.preventDefault(); enviar(false); }} noValidate>
+      <form className={`${estilos.pilha} ${estilos.formulario}`} onSubmit={(e: FormEvent) => { e.preventDefault(); enviar(false); }} noValidate {...toque}>
         <Campo rotulo="E-mail Google da pessoa" ref={campo} value={texto} erro={erro}
           inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           onChange={(e) => { setTexto(e.target.value); setErro(null); }} />
