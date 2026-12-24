@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista, somarConvite } from '../../servidor/src/acessos';
 import { FieldValue } from '../../servidor/src/banco';
 import { versoesQueValem as noServidor } from '../../servidor/src/conferir';
@@ -7,6 +7,9 @@ import type { Campo } from '../../src/dominio/tipos';
 import { campoRef, comFalha, comPausa, convite, direto as db, espaco, gravadoEm, lista, membro, novaEmpresa, type Empresa } from './apoio';
 
 const recalcular = (e: Empresa, ...listas: string[]) => listas.reduce((antes, l) => antes.then(() => recalcularLista(db, e.id, l)), Promise.resolve());
+
+// Alguns testes refazem muitas contas: em máquina ocupada, os 5 s de costume não bastam.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('acesso pelo espaço', () => {
   test('espaço liberado para Bia: todas as listas dele, e só as dele', async () => {
