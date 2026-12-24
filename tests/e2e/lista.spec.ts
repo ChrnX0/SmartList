@@ -39,6 +39,31 @@ async function baixar(page: Page, nome: string, quanto: string) {
   await expect(folha(page)).toBeHidden();
 }
 
+test('mudar meu nome, mesmo sem internet: o nome novo aparece em Pessoas e no histórico já aberto antes, sem recarregar', async ({ page }) => {
+  const { e, uid } = await comLista(page, { i1: produto('Morango', 6) });
+  const historico = async (frase: string) => {
+    await linha(page, 'Morango').getByRole('button', { name: /Ver histórico$/ }).click();
+    await expect(folha(page).getByText(frase)).toBeVisible();
+    await page.keyboard.press('Escape');
+  };
+  await baixar(page, 'Morango', '2');
+  await historico('Ana deu baixa de 2');
+  await botao(page, 'Voltar').click();
+  await semInternet(page, true);
+  await page.waitForTimeout(550); // o app ignora um segundo toque logo depois do primeiro
+  await botao(page, 'Mudar meu nome').click();
+  await expect(folha(page).getByText(/^Vale só nesta empresa/)).toBeVisible();
+  await page.getByRole('textbox', { name: 'Seu nome' }).fill('Ana da Loja');
+  await botao(page, 'Salvar').click();
+  await expect(folha(page)).toBeHidden();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Ana da Loja (você)' })).toBeVisible();
+  await elo(page, 'Pedido da semana').click();
+  await historico('Ana da Loja deu baixa de 2');
+  await semInternet(page, false);
+  await tudoEnviado(page);
+  expect(await ler(`${e}/membros/${uid}`)).toMatchObject({ nome: 'Ana da Loja', organizador: false });
+});
+
 test('baixa parcial, concluir, desfazer e restaurar: cada volta desfaz só o seu, e o histórico fica inteiro', async ({ page }) => {
   const { e, uid } = await comLista(page, { i1: produto('Morango', 6) });
   await baixar(page, 'Morango', '2');

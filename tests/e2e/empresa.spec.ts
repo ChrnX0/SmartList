@@ -1524,7 +1524,7 @@ for (const largura of [320, 1280]) {
     const { e } = await anaOrganiza(page);
     await convidarDireto(e, 'caio@teste.com');
     const janela = page.getByRole('dialog');
-    for (const nome of ['Mudar nome da empresa', 'Alterar Bia', 'Cancelar convite de caio@teste.com']) {
+    for (const nome of ['Mudar meu nome', 'Mudar nome da empresa', 'Alterar Bia', 'Cancelar convite de caio@teste.com']) {
       await botao(page, nome).dblclick();
       await expect(janela, nome).toBeVisible();
       await page.waitForTimeout(600); // passado o meio segundo, o toque no fundo volta a fechar
@@ -1671,6 +1671,14 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await botao(page, 'Salvar').click();
     await expect(page.getByRole('heading', { name: EMPRESA.replaceAll(' ', '') })).toBeVisible();
     await medir();
+
+    await respirar(page);
+    await botao(page, 'Mudar meu nome').click();
+    await page.getByRole('textbox', { name: 'Seu nome' }).fill('');
+    await botao(page, 'Salvar').click();
+    await expect(page.getByText('Digite o nome que a equipe vê.')).toBeVisible();
+    await medir();
+    await page.keyboard.press('Escape');
 
     await montarEmpresa(`${EMPRESA} 2`, [olga, { uid: await uidDe(page), nome: COMPRIDO, email: eu.email }]);
     await expect(page.getByRole('combobox', { name: 'Empresa' })).toBeVisible();

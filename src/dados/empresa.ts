@@ -175,8 +175,11 @@ function montarAtual(id: string): EmpresaAtual | null {
   // Sem novidade, devolve o mesmo objeto: a tela que depende dele não refaz trabalho à toa.
   const antes = situacao.atual;
   if (antes?.empresa === empresa && antes.eu === eu && membros.get(eu.uid) === eu && antes.membros === membros) return antes;
-  membros.set(eu.uid, eu); // na primeira vez sem internet, a cópia pode não ter a lista completa
-  return { empresa, eu, membros };
+  // Na primeira vez sem internet, a cópia pode não ter a lista completa. O mapa é sempre outro quando algo muda nele: as telas
+  // guardam o anterior, e só assim percebem que o nome da própria pessoa mudou.
+  const todos = membros.get(eu.uid) === eu ? membros : new Map(membros).set(eu.uid, eu);
+  d.membros.set(id, todos);
+  return { empresa, eu, membros: todos };
 }
 
 function estadoDaBusca(id: string | null, atual: EmpresaAtual | null): Situacao['estado'] {
@@ -679,6 +682,17 @@ export function renomearEmpresa(nome: string): void {
   const caminho = `empresas/${exigirEmpresa().empresa.id}`;
   const limpo = exigirNome(nome);
   enviar({ caminho, descricao: `Mudança do nome da empresa para ${limpo}`, esperado: { nome: limpo } }, () => updateDoc(doc(db, caminho), { nome: limpo }));
+}
+
+/**
+ * O próprio nome, só nesta empresa: nas outras fica o que está lá. O histórico e os avisos leem o cadastro na hora, então passam
+ * a mostrar o novo; os convites que já saíram ficam com o antigo. Nome que não serve lança `RangeError`.
+ */
+export function mudarMeuNome(nome: string): void {
+  const { empresa, eu } = exigirEmpresa();
+  const caminho = `empresas/${empresa.id}/membros/${eu.uid}`;
+  const limpo = exigirNome(nome);
+  enviar({ caminho, descricao: `Mudança do seu nome para ${limpo}`, esperado: { nome: limpo } }, () => updateDoc(doc(db, caminho), { nome: limpo }));
 }
 
 /** O cadastro de outra pessoa. As regras não deixam o organizador mexer no próprio: a empresa ficaria sem nenhum. */

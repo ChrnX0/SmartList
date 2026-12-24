@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { membro } from '../../dominio/exemplos';
 
-const { renomear, remover, convidar, organizar } = vi.hoisted(() => ({ renomear: vi.fn(), remover: vi.fn(), convidar: vi.fn(), organizar: vi.fn() }));
+const { renomear, meuNome, remover, convidar, organizar } = vi.hoisted(() => ({ renomear: vi.fn(), meuNome: vi.fn(), remover: vi.fn(), convidar: vi.fn(), organizar: vi.fn() }));
 vi.mock('../../dados/empresa', () => ({
-  renomearEmpresa: renomear, removerMembro: remover, convidar, mudarOrganizador: organizar, membroComEmail: () => undefined,
+  renomearEmpresa: renomear, mudarMeuNome: meuNome, removerMembro: remover, convidar, mudarOrganizador: organizar, membroComEmail: () => undefined,
 }));
 vi.mock('../../dados/cancelamentos', () => ({ useCancelamentos: () => [] }));
 vi.mock('../../dados/pendentes', () => ({ aoRecusar: () => () => {} }));
@@ -26,7 +26,7 @@ const janela = () => screen.queryByRole('dialog');
 const outra = () => screen.queryByText(/O nome mudou para/);
 
 beforeEach(() => {
-  for (const f of [renomear, remover, convidar, organizar]) f.mockReset();
+  for (const f of [renomear, meuNome, remover, convidar, organizar]) f.mockReset();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
@@ -94,6 +94,29 @@ test('quem não organiza não tem o botão; perder o cargo com a folha aberta a 
   rerender(tela('Teste'));
   expect(janela()).toBeNull(); // recuperar o cargo não reabre a folha sozinha
   expect(renomear).not.toHaveBeenCalled();
+});
+
+test('qualquer pessoa muda o próprio nome, e a folha diz que ele vale só nesta empresa', () => {
+  render(tela('Teste', false));
+  fireEvent.click(screen.getByRole('button', { name: 'Mudar meu nome' }));
+  const meu = screen.getByRole<HTMLInputElement>('textbox', { name: 'Seu nome' });
+  expect(meu.value).toBe('Ana');
+  expect(screen.getByText(/nesta empresa/)).toBeTruthy();
+  fireEvent.change(meu, { target: { value: ' ' } });
+  salvar();
+  expect(screen.getByText('Digite o nome que a equipe vê.')).toBeTruthy();
+  fireEvent.change(meu, { target: { value: 'Ana da Loja' } });
+  salvar();
+  expect(janela()).toBeNull();
+  expect(meuNome).toHaveBeenCalledExactlyOnceWith('Ana da Loja');
+  expect(renomear).not.toHaveBeenCalled();
+});
+
+test('perder o cargo com a folha do meu nome aberta não a fecha: ela não depende dele', () => {
+  const { rerender } = render(tela('Teste'));
+  fireEvent.click(screen.getByRole('button', { name: 'Mudar meu nome' }));
+  rerender(tela('Teste', false));
+  expect(janela()).toBeTruthy();
 });
 
 // ---------- Segundo toque: a pergunta troca de lugar com o botão tocado, sem mudar de folha ----------

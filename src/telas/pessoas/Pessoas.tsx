@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useCancelamentos } from '../../dados/cancelamentos';
-import { cancelarConvite, convidar, membroComEmail, mudarOrganizador, removerMembro, renomearEmpresa, type EmpresaAtual } from '../../dados/empresa';
+import { cancelarConvite, convidar, membroComEmail, mudarMeuNome, mudarOrganizador, removerMembro, renomearEmpresa, type EmpresaAtual } from '../../dados/empresa';
 import { aoRecusar } from '../../dados/pendentes';
 import { lerEmail } from '../../dominio/convite';
-import { erroNoNome, NOME_MAXIMO } from '../../dominio/nome';
 import type { Convite, Membro } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -14,8 +13,8 @@ import { Foto } from '../../ui/Foto';
 import { useConectado } from '../../ui/useConectado';
 import { segurarToque, useToqueDuplo } from '../../ui/toqueDuplo';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
-import { useRascunho } from '../../ui/useRascunho';
 import { Cancelamentos } from './Cancelamentos';
+import { MudarNome } from './MudarNome';
 import { nomeDe, porNome } from './Papeis';
 import estilos from './Pessoas.module.css';
 
@@ -153,40 +152,12 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
   );
 }
 
-function MudarNome({ atual, aoTerminar }: { atual: string; aoTerminar: () => void }) {
-  const { texto, atualMudou, escrever } = useRascunho(atual);
-  const [erro, setErro] = useState<string | null>(null);
-  const campo = useRef<HTMLInputElement>(null);
-
-  function salvar(e: FormEvent) {
-    e.preventDefault();
-    const problema = erroNoNome(texto, 'da empresa');
-    if (problema) {
-      setErro(problema);
-      campo.current?.focus();
-      return;
-    }
-    if (texto.trim() !== atual) renomearEmpresa(texto);
-    aoTerminar();
-  }
-
-  return (
-    <form className={estilos.pilha} onSubmit={salvar} noValidate>
-      <p>Todos da empresa veem este nome.</p>
-      <Campo rotulo="Nome da empresa" ref={campo} data-foco-inicial value={texto} maxLength={NOME_MAXIMO} erro={erro}
-        onChange={(e) => { escrever(e.target.value); setErro(null); }} />
-      <p role="status">{atualMudou && `O nome mudou para "${atual}". Se você salvar, vale o que está no campo.`}</p>
-      <Botao type="submit" principal>Salvar</Botao>
-    </form>
-  );
-}
-
 /** Quem faz parte da empresa. Só o organizador vê as ações, e as regras do banco garantem o mesmo no servidor. */
 export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual; convidados: Convite[]; incompleta: boolean }) {
   const { eu, membros } = atual;
   const [pessoaAberta, setPessoaAberta] = useState<{ uid: string; remover: boolean } | null>(null);
   const [conviteAberto, setConviteAberto] = useState<string | null>(null); // o e-mail
-  const [mudandoNome, setMudandoNome] = useState(false);
+  const [mudandoNome, setMudandoNome] = useState<'empresa' | 'meu' | null>(null);
   const [confirmando, setConfirmando] = useState<string | null>(null);
   const toque = useToqueDuplo(`${pessoaAberta?.uid} ${conviteAberto} ${mudandoNome} ${confirmando}`); // qual folha está aberta
   const titulo = useRef<HTMLHeadingElement>(null);
@@ -206,7 +177,7 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
     if (pessoaAberta && !aberto) { sumindo.current = tocado.current; setPessoaAberta(null); }
     if (conviteAberto && !convite) { sumindo.current = tocado.current; setConviteAberto(null); }
     if (confirmando && !eu.organizador) setConfirmando(null);
-    if (mudandoNome && !eu.organizador) { sumindo.current = tocado.current; setMudandoNome(false); }
+    if (mudandoNome === 'empresa' && !eu.organizador) { sumindo.current = tocado.current; setMudandoNome(null); }
   });
 
   return (
@@ -228,6 +199,7 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
               {eu.organizador && m.uid !== eu.uid && (
                 <Botao className={estilos.alterar} aria-label={`Alterar ${nomeDe(m)}`} onClick={(e) => { tocado.current = e.currentTarget; setPessoaAberta({ uid: m.uid, remover: false }); }}>Alterar</Botao>
               )}
+              {m.uid === eu.uid && <Botao className={estilos.alterar} onClick={(e) => { tocado.current = e.currentTarget; setMudandoNome('meu'); }}>Mudar meu nome</Botao>}
             </li>
           ))}
         </ul>
@@ -255,13 +227,18 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
           <Bloco>
             <div className={`${estilos.pessoa} ${estilos.semFoto}`}>
               <span className={estilos.nome}>{atual.empresa.nome}</span>
-              <Botao className={estilos.alterar} aria-label="Mudar nome da empresa" onClick={(e) => { tocado.current = e.currentTarget; setMudandoNome(true); }}>Mudar nome</Botao>
+              <Botao className={estilos.alterar} aria-label="Mudar nome da empresa" onClick={(e) => { tocado.current = e.currentTarget; setMudandoNome('empresa'); }}>Mudar nome</Botao>
             </div>
           </Bloco>
         </>
       )}
-      <Folha aberta={mudandoNome && eu.organizador} titulo="Mudar nome da empresa" aoFechar={() => setMudandoNome(false)}>
-        <MudarNome atual={atual.empresa.nome} aoTerminar={() => setMudandoNome(false)} />
+      <Folha aberta={mudandoNome === 'empresa' && eu.organizador} titulo="Mudar nome da empresa" aoFechar={() => setMudandoNome(null)}>
+        <MudarNome atual={atual.empresa.nome} rotulo="Nome da empresa" de="da empresa" explica="Todos da empresa veem este nome."
+          aoSalvar={renomearEmpresa} aoTerminar={() => setMudandoNome(null)} />
+      </Folha>
+      <Folha aberta={mudandoNome === 'meu'} titulo="Mudar meu nome" aoFechar={() => setMudandoNome(null)}>
+        <MudarNome atual={eu.nome} rotulo="Seu nome" de="que a equipe vê" explica="Vale só nesta empresa. Aparece para a equipe nas listas, no histórico e nos avisos."
+          aoSalvar={mudarMeuNome} aoTerminar={() => setMudandoNome(null)} />
       </Folha>
       <Folha aberta={aberto !== null} titulo={aberto ? nomeDe(aberto) : ''} aoFechar={() => setPessoaAberta(null)}>
         {aberto && (

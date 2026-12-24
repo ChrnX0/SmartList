@@ -209,6 +209,12 @@ describe('membro', () => {
     await assertFails(updateDoc(ana, { 'avisos.l1': 'talvez' }));
     await assertFails(updateDoc(ana, { extra: 1 }));
     await assertFails(updateDoc(doc(como('bia'), `${e}/membros/ana`), { nome: 'Outra' }));
+    // O nome sozinho, como o app faz; com o cargo junto, nem quem já organiza.
+    await assertSucceeds(updateDoc(ana, { nome: 'Ana da Loja' }));
+    await assertFails(updateDoc(ana, { nome: 'Ana', organizador: true }));
+    const olga = doc(como('olga'), `${e}/membros/olga`);
+    await assertSucceeds(updateDoc(olga, { nome: 'Olga da Loja' }));
+    await assertFails(updateDoc(olga, { nome: 'Olga', organizador: false }));
   });
 
   test('organizador remove os outros, menos a si mesmo', async () => {

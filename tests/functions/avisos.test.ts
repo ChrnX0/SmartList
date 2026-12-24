@@ -210,6 +210,13 @@ describe('o envio', () => {
     await mandar(e, c);
     expect(c.enviar).not.toHaveBeenCalled();
   });
+  test('quem mudou o próprio nome aparece com o nome de agora', async () => {
+    const e = await pedido();
+    await e.mudar('membros/ana', { nome: 'Ana da Loja' });
+    const c = correio();
+    await mandar(e, c);
+    expect(c.enviadas.map((m) => m.data!.corpo)).toEqual(['Ana da Loja deu baixa de 2 em Morango']);
+  });
   test('organizadora sem papel recebe só depois de pedir', async () => {
     const e = await pedido();
     const antes = correio();
