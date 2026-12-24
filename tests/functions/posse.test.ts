@@ -138,6 +138,22 @@ describe('quem assinou perdeu a origem', () => {
     expect(await leem(e)).toEqual(['ana']);
   });
 
+  for (const falha of [false, true]) {
+    test(`a Carla, já sem papel no pedido, sai da empresa: para${falha ? ', mesmo se outra lista falhar no caminho' : ''}`, async () => {
+      const e = await empresa();
+      await ottoMexe(e);
+      await e.mudar('membros/otto', { organizador: false });
+      await e.mudar('listas/pedido', { papeis: { ana: 'leitor' } });
+      await refazer(e, 'pedido');
+      expect(await leem(e)).toEqual(['ana']);
+      await db.doc(`${e.caminho}/membros/carla`).delete();
+      const saida = limparMembro(falha ? comFalha(db, 1) : db, e.id, 'carla');
+      if (falha) await expect(saida).rejects.toThrow('falha de propósito');
+      else await saida;
+      expect(await leem(e)).toEqual([]);
+    });
+  }
+
   test('Otto, com um convite a caminho, mexe no campo: o que valia pela Carla não fica esperando por ele', async () => {
     const e = await empresa();
     await refazer(e, 'pedido');

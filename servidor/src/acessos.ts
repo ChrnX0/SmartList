@@ -30,7 +30,8 @@ const MAXIMO_REFERENCIAS = 20;
 
 /**
  * Referência que o servidor conferiu. `por` é quem a assinou: ela vale enquanto essa pessoa ler o destino.
- * Se era organizadora (`organizador`), vale sempre, e outra organizadora assinar depois não muda isso.
+ * Se era organizadora (`organizador`), vale sempre, e outra organizadora assinar depois não muda isso. Mas, se depois mexe no
+ * campo alguém que já perdeu o cargo quando o servidor olha, passa a depender dessa pessoa e de quem criou a lista.
  * `criador`: quem criou a lista, e sustenta a referência quando `por` não lê. Na cópia, é o criador da original.
  * `estado` é só o de `por`; se a referência vale, quem diz é `referenciaVale`:
  *   vale       `por` lê o destino, ou saiu da empresa enquanto lia
@@ -588,11 +589,14 @@ export async function limparMembro(db: Firestore, empresaId: string, uid: string
   await Promise.all(aparelhos.docs.map((a) => a.ref.delete()));
   const { espacos, listas } = await ondeAparece(db, empresaId, uid);
   // Os cálculos já deixam de fora quem não é membro; basta refazê-los.
-  await todos(espacos.map((e) => () => conferirEspaco(db, empresaId, e)));
-  await todos(listas.map((l) => () => recalcularLista(db, empresaId, l)));
-  await todos(espacos.map((e) => () => recalcularEspaco(db, empresaId, e)));
-  // Referência dela que esperava um convite não tem mais o que esperar.
-  await conferirAssinadasPor(db, empresaId, uid);
+  await todos([
+    ...espacos.map((e) => () => conferirEspaco(db, empresaId, e)),
+    ...listas.map((l) => () => recalcularLista(db, empresaId, l)),
+    ...espacos.map((e) => () => recalcularEspaco(db, empresaId, e)),
+    // Só aqui para a referência que valia por ela ter criado a lista. Por isso roda mesmo que algo acima falhe.
+    // E a que esperava um convite dela não tem mais o que esperar.
+    () => conferirAssinadasPor(db, empresaId, uid),
+  ]);
 }
 
 const MUDAM_ACESSO = ['espacoId', 'papeis', 'campos', 'referencias', 'estruturaPor', 'duplicadaDe'];
