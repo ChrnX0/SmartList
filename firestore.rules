@@ -69,9 +69,16 @@ service cloud.firestore {
         return temExatamente(depois(), ['nome', 'criadoPor', 'criadoEm']) && depois().nome is string;
       }
 
+      // O dono do projeto fecha a criação à mão, no console: documento sistema/criacao, com `fechada` igual a true.
+      // Sem o documento ou sem o campo, está aberta. O exists() vem antes porque get() do que não existe é erro.
+      function criacaoFechada() {
+        let caminho = /databases/$(banco)/documents/sistema/criacao;
+        return exists(caminho) && get(caminho).data.get('fechada', false) == true;
+      }
+
       allow read: if ehMembro();
       // Quem cria a empresa entra nela como organizador na mesma gravação; senão ela nasceria sem dono.
-      allow create: if logado() && empresaValida()
+      allow create: if logado() && !criacaoFechada() && empresaValida()
         && depois().criadoPor == request.auth.uid && depois().criadoEm == request.time
         && getAfter(caminhoMembro(request.auth.uid)).data.organizador == true;
       allow update: if ehOrganizador() && mudouSo(['nome']) && empresaValida();

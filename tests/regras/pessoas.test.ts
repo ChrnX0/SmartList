@@ -1,6 +1,6 @@
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, collectionGroup, getDoc, getDocs, query, serverTimestamp, where, type Firestore } from 'firebase/firestore';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   baixar, como, convite, deleteDoc, doc, emailDe, espaco, membro, montarEmpresa, novoId, semConta, semRegras, setDoc, updateDoc, writeBatch,
 } from './apoio';
@@ -43,6 +43,73 @@ describe('empresa', () => {
     lote.set(doc(b, `${nova}/membros/zeca`), membro('zeca', { organizador: true }));
     lote.set(doc(b, `${nova}/membros/olga`), membro('olga', { organizador: true }));
     await assertFails(lote.commit());
+  });
+
+  // O documento vale para o banco inteiro, e só este arquivo cria empresas passando pelas regras: não atrapalha os outros.
+  describe('criação fechada pelo dono do projeto', () => {
+    const gravar = (dados: object) => semRegras((b) => setDoc(doc(b, 'sistema/criacao'), dados));
+    afterEach(() => semRegras((b) => deleteDoc(doc(b, 'sistema/criacao'))));
+
+    test('fechada: ninguém cria, nem quem já organiza outra; reaberta ou sem o documento, volta', async () => {
+      const [zeca, olga] = [como('zeca'), como('olga')];
+      await gravar({ fechada: true });
+      await assertFails(criar(zeca, 'zeca'));
+      await assertFails(criar(olga, 'olga'));
+      await gravar({ fechada: false });
+      await assertSucceeds(criar(zeca, 'zeca'));
+      await gravar({ fechada: true });
+      await assertFails(criar(zeca, 'zeca'));
+      await semRegras((b) => deleteDoc(doc(b, 'sistema/criacao')));
+      await assertSucceeds(criar(zeca, 'zeca'));
+    });
+
+    test('documento sem o campo, ou com outro valor, não fecha nem quebra a criação', async () => {
+      for (const dados of [{}, { outro: true }, { fechada: 'true' }, { fechada: 1 }, { fechada: null }, { fechada: { sim: true } }]) {
+        await gravar(dados);
+        await assertSucceeds(criar(como('zeca'), 'zeca'));
+      }
+    });
+
+    test('nenhum outro caminho cria empresa: nem o cadastro, nem o convite, nem um pedaço dela', async () => {
+      await gravar({ fechada: true });
+      const zeca = como('zeca');
+      const nova = `empresas/${novoId('n')}`;
+      const eu = membro('zeca', { organizador: true });
+      const dados = { nome: 'Nova', criadoPor: 'zeca', criadoEm: serverTimestamp() };
+      await assertFails(setDoc(doc(zeca, nova), dados));
+      await assertFails(setDoc(doc(zeca, nova), dados, { merge: true }));
+      await assertFails(setDoc(doc(zeca, `${nova}/membros/zeca`), eu));
+      await assertFails(setDoc(doc(zeca, `${nova}/convites/${emailDe('zeca')}`), convite(emailDe('zeca'), { criadoPor: 'zeca', organizador: true })));
+      await assertFails(setDoc(doc(zeca, `${nova}/espacos/s1`), espaco()));
+      const lote = writeBatch(zeca);
+      lote.set(doc(zeca, nova), dados);
+      lote.set(doc(zeca, `${nova}/membros/zeca`), eu);
+      lote.set(doc(zeca, `${nova}/convites/${emailDe('bia')}`), convite(emailDe('bia'), { criadoPor: 'zeca' }));
+      await assertFails(lote.commit());
+      await semRegras(async (b) => {
+        expect((await getDoc(doc(b, nova))).exists()).toBe(false);
+        expect((await getDoc(doc(b, `${nova}/membros/zeca`))).exists()).toBe(false);
+      });
+    });
+
+    test('fechada, quem já tem empresa segue igual: muda o nome, convida, e o convidado entra', async () => {
+      await gravar({ fechada: true });
+      await assertSucceeds(updateDoc(doc(como('olga'), e), { nome: 'Outro nome' }));
+      await assertSucceeds(setDoc(doc(como('olga'), `${e}/convites/${emailDe('zeca')}`), convite(emailDe('zeca'))));
+      await assertSucceeds(setDoc(doc(como('zeca'), `${e}/membros/zeca`), membro('zeca')));
+    });
+
+    test('pelo app ninguém lê, cria, muda nem apaga o documento', async () => {
+      for (const b of [como('zeca'), como('olga'), semConta()]) {
+        await assertFails(setDoc(doc(b, 'sistema/criacao'), { fechada: false }));
+        await gravar({ fechada: true });
+        await assertFails(getDoc(doc(b, 'sistema/criacao')));
+        await assertFails(getDocs(collection(b, 'sistema')));
+        await assertFails(updateDoc(doc(b, 'sistema/criacao'), { fechada: false }));
+        await assertFails(deleteDoc(doc(b, 'sistema/criacao')));
+        await semRegras((s) => deleteDoc(doc(s, 'sistema/criacao')));
+      }
+    });
   });
 
   test('organizador muda só o nome; ninguém apaga', async () => {
