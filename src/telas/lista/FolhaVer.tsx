@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { corDaOpcao, opcoesDe } from '../../dominio/opcoes';
 import type { Item, Lista, NivelGrupo } from '../../dominio/tipos';
 import { chaveNivel, mudado, niveisDe, niveisParaVer, resumo, servePraOrdenar, TUDO, type Ver } from '../../dominio/ver';
@@ -66,8 +67,14 @@ export function FolhaVer({ lista, itens, ver, aberta, mostrando, nomeNivel, aoMu
   );
 }
 
-/** O que está ligado agora, à vista acima dos itens. Tocar tira. */
-export function FaixaVer({ lista, itens, ver, aoMudar }: Pick<Props, 'lista' | 'itens' | 'ver' | 'aoMudar'>) {
+/** Um nome para a visão, tirado do filtro ligado. */
+export const nomeSugerido = (lista: Lista, itens: Item[], ver: Ver): string => {
+  const ligadas = filtraveis(lista, itens).flatMap(({ campo, opcoes: todas }) => todas.filter((o) => ver.so[campo.id]?.includes(resumo(o))));
+  return ligadas.length === 1 || ligadas.length === 2 ? `Só ${ligadas.join(' e ')}` : '';
+};
+
+/** O que está ligado agora, à vista acima dos itens. Tocar tira. `children`: o que fazer com o conjunto. */
+export function FaixaVer({ lista, itens, ver, aoMudar, children }: Pick<Props, 'lista' | 'itens' | 'ver' | 'aoMudar'> & { children: ReactNode }) {
   const ligadas = filtraveis(lista, itens).flatMap(({ campo, opcoes: todas }) => todas.filter((o) => ver.so[campo.id]?.includes(resumo(o))).map((o) => ({ campo, o })));
   return (
     <div className={estilos.faixa} role="group" aria-label="Filtros ligados">
@@ -75,7 +82,7 @@ export function FaixaVer({ lista, itens, ver, aoMudar }: Pick<Props, 'lista' | '
         <button type="button" key={campo.id + o} aria-label={`Tirar o filtro ${o}`} className={`${opcoes.opcao} ${cores[`cor${corDaOpcao(campo, o)}`]}`}
           onClick={() => aoMudar({ ...ver, so: { ...ver.so, [campo.id]: ver.so[campo.id]!.filter((x) => x !== resumo(o)) } })}>{o}<Icone nome="fechar" /></button>
       ))}
-      <button type="button" className={`${opcoes.opcao} ${opcoes.nova}`} onClick={() => aoMudar(TUDO)}>Ver tudo como antes</button>
+      {children}
     </div>
   );
 }

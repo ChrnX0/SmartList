@@ -1,6 +1,7 @@
 // Formato dos dados do app. Os nomes são os mesmos gravados no banco.
 // Só o tipo é importado: este módulo não carrega o Firebase.
 import type { Timestamp } from 'firebase/firestore';
+import type { Ver } from './ver';
 
 /**
  * Data do relógio do servidor. Nula quer dizer "não aconteceu".
@@ -88,6 +89,15 @@ export interface Lista {
   concluidaEm: DataServidor;
   criadoPor: string;
   criadoEm: DataServidor;
+}
+
+/** Um jeito de ver a lista, guardado com nome. `equipe`: aparece para todos que receberam a lista; senão, só para `dono`. */
+export interface Visao {
+  id: string;
+  nome: string;
+  dono: string; // uid
+  equipe: boolean;
+  ver: Ver;
 }
 
 export interface Item {

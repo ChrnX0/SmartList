@@ -5,16 +5,16 @@ import {
   baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, recuperarItem, restaurar, somarPedido, type Baixa, type Ref,
 } from '../../dados/itens';
 import { arquivarLista, salvarEstrutura, useEspacos } from '../../dados/listas';
-import { lembrarVer, lerVer } from '../../dados/ver';
+import { apagarVisao, criarVisao, mudarVisao, useVisoes } from '../../dados/visoes';
 import { useItens, type Itens } from '../../dados/useItens';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { corDaOpcao } from '../../dominio/opcoes';
 import { ativos, mudarCampos, nomeDoNivel, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
-import { papelNaLista, podeArquivar } from '../../dominio/permissao';
+import { papelNaLista, podeArquivar, podeMudarVisao, podeApagarVisao } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
-import type { Campo, Item, Lista, NivelGrupo, Valor } from '../../dominio/tipos';
-import { arrumarVer, comparador, mudado, niveisDe, passa, resumo, type Ver } from '../../dominio/ver';
+import type { Campo, Item, Lista, NivelGrupo, Valor, Visao } from '../../dominio/tipos';
+import { comparador, mudado, niveisDe, passa, resumo } from '../../dominio/ver';
 import { Aviso } from '../../ui/Aviso';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -27,6 +27,7 @@ import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { useHoje } from '../../ui/useHoje';
 import { useSaida } from '../../ui/useSaida';
 import linhas from '../../ui/Linhas.module.css';
+import opcoes from '../../ui/Opcoes.module.css';
 import simples from '../inicio/Inicio.module.css';
 import { AcoesDaLista, temAcoes } from './AcoesDaLista';
 import { BotaoAvisos, useTemAvisos } from './BotaoAvisos';
@@ -35,7 +36,7 @@ import { comecarCom, EditorItem, lerValor, mudou, proximo, type DadosItem, type 
 import { Excluidos } from './Excluidos';
 import { FolhaBaixa } from './FolhaBaixa';
 import { FolhaHistorico } from './FolhaHistorico';
-import { FaixaVer, filtraveis, FolhaVer } from './FolhaVer';
+import { FaixaVer, filtraveis, FolhaVer, nomeSugerido } from './FolhaVer';
 import { Grupo } from './Grupo';
 import { LinhaItem, podeBaixar, podeEditar, type Acoes, type EmColunas, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
@@ -45,6 +46,8 @@ import { detalhes, emPalavras, mostrarQuando, SEM_PESSOA, type Nomes } from './t
 import { useFocoNaLista } from './useFocoNaLista';
 import { useListaParada } from './useListaParada';
 import { usePedidos } from './usePedidos';
+import { useVer } from './useVer';
+import { FaixaVisoes, FolhaVisao } from './Visoes';
 
 const PERDE = 'O que você preencheu no item será perdido.';
 const CONCLUIDA = 'Tudo concluído.';
@@ -136,10 +139,10 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     () => (paradas.size === 0 ? dados.abertos : [...dados.abertos.filter((i) => !paradas.has(i.id)), ...[...paradas.values()].map((p) => p.item)]), [dados.abertos, paradas],
   );
   // ---- O jeito de ver, de cada pessoa ----
-  const [guardada, setGuardada] = useState(() => lerVer(lista.id));
+  const visoes = useVisoes(base);
+  const { ver, visao, mexida, solto, mudar: mudarVer, abrir: abrirVisao, guardada } = useVer(lista, visoes);
   const [organizando, setOrganizando] = useState(false);
-  const ver = useMemo(() => arrumarVer(guardada, lista), [guardada, lista]);
-  const mudarVer = (v: Ver) => { setGuardada(v); lembrarVer(lista.id, v); };
+  const [naVisao, setNaVisao] = useState<'nova' | 'opcoes' | null>(null);
   /** A lista com os grupos que esta pessoa escolheu. Só para mostrar: o que se grava é sempre a `lista`. */
   const vista = useMemo(() => ({ ...lista, agrupamento: niveisDe(ver, lista) }), [lista, ver]);
   const vistos = useMemo(() => abertos.filter((i) => passa(ver, i)), [abertos, ver]);
@@ -213,6 +216,19 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     if (volta.tipo === 'baixa') return desfazerBaixa(ref, i, volta.baixa);
     if (volta.tipo === 'exclusao') return recuperarItem(ref, i);
     try { somarPedido(ref, i, volta.soma); } catch { avisar('Não deu para desfazer: o pedido passaria do limite.'); }
+  }
+
+  // ---- Visões guardadas ----
+  const mudaVisao = !!visao && !arquivada && podeMudarVisao(visao, eu, edita);
+  function guardarVisao({ nome, equipe }: Pick<Visao, 'nome' | 'equipe'>) {
+    if (naVisao === 'nova') {
+      guardada(criarVisao(base, { nome, equipe, ver }), true);
+      avisar(`Visão ${nome.trim()} guardada${equipe ? ' para todos que veem a lista' : ''}.`);
+    } else if (visao) {
+      const mudou = { ...(nome.trim() !== visao.nome && { nome }), ...(equipe !== visao.equipe && { equipe }) };
+      if (Object.keys(mudou).length > 0) mudarVisao(base, visao, mudou);
+    }
+    setNaVisao(null);
   }
 
   // ---- Editor ----
@@ -368,7 +384,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     return () => clearTimeout(marcado);
   }, [semFolha]);
   // Um toque abriu, trocou ou fechou uma folha: o segundo, de um toque duplo, cairia no que apareceu ali, como "Excluir item".
-  const folha = rascunho ? `editor ${rascunho.id} ${perguntando} ${rascunho.incluidos?.length}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : menu ? 'menu' : organizando ? 'ver' : celula ? `celula ${celula.item.id} ${celula.campo.id}` : '';
+  const folha = rascunho ? `editor ${rascunho.id} ${perguntando} ${rascunho.incluidos?.length}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : menu ? 'menu' : organizando ? 'ver' : naVisao ? 'visao' : celula ? `celula ${celula.item.id} ${celula.campo.id}` : '';
   useLayoutEffect(() => {
     // A folha também muda sem toque: pelo Esc, pelo Voltar do aparelho ou por outra pessoa. Aí não há segundo toque, e o de antes já não importa.
     if (!dedo.current || !tocando.current) return;
@@ -411,7 +427,20 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       )}
       {!negada && !dados.esperandoNomes && (
         <>
-          {temItens && mudado(ver) && <FaixaVer lista={lista} itens={[...porId.values()]} ver={ver} aoMudar={mudarVer} />}
+          {temItens && visoes.visoes.length > 0 && (
+            <FaixaVisoes visoes={visoes.visoes} aberta={visao} mexida={mexida} tudo={!visao && !mudado(ver)} aoAbrir={abrirVisao}
+              aoConfigurar={visao && !arquivada && (mudaVisao || podeApagarVisao(visao, eu)) ? () => setNaVisao('opcoes') : undefined} />
+          )}
+          {temItens && solto && (
+            <FaixaVer lista={lista} itens={[...porId.values()]} ver={ver} aoMudar={mudarVer}>
+              {mexida && mudaVisao && (
+                <button type="button" className={`${opcoes.opcao} ${opcoes.nova}`} onClick={() => { mudarVisao(base, visao, { ver }); guardada(visao.id, false); avisar(`Visão ${visao.nome} atualizada${visao.equipe ? ' para todos' : ''}.`); }}>Salvar em {visao.nome}</button>
+              )}
+              {mexida && <button type="button" className={`${opcoes.opcao} ${opcoes.nova}`} onClick={() => abrirVisao(visao)}>Desfazer</button>}
+              {!arquivada && <button type="button" className={`${opcoes.opcao} ${opcoes.nova}`} onClick={() => setNaVisao('nova')}>{mexida ? 'Guardar como nova' : 'Guardar visão'}</button>}
+              {!mexida && <button type="button" className={`${opcoes.opcao} ${opcoes.nova}`} onClick={() => abrirVisao(null)}>Ver tudo como antes</button>}
+            </FaixaVer>
+          )}
           {abertos.length > 0 && vistos.length === 0 && <Bloco className={simples.pilha}><p role="status">Nenhum item aberto com este filtro.</p></Bloco>}
           {tabela && temItens && <Cabecalho lista={lista} ver={ver} colunas={tabela.colunas} organiza={eu.organizador && !arquivada} aoMudar={mudarVer} aoFiltrar={() => setOrganizando(true)} />}
           {vistos.length > 0 && grupos.map((g) => desenhar(g, 1))}
@@ -432,6 +461,11 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       </AcoesDaLista>
 
       <FolhaVer lista={lista} itens={[...porId.values()]} ver={ver} aberta={organizando} mostrando={vistos.length} nomeNivel={(n) => nomeDoNivel(n, lista, listasRef)} aoMudar={mudarVer} aoFechar={() => setOrganizando(false)} />
+      <Folha aberta={naVisao === 'nova' || (naVisao === 'opcoes' && !!visao)} titulo={naVisao === 'nova' ? 'Guardar visão' : 'Opções da visão'} aoFechar={() => setNaVisao(null)}>
+        <FolhaVisao visao={naVisao === 'nova' ? null : visao} visoes={visoes.visoes} sugestao={nomeSugerido(lista, [...porId.values()], ver)} eu={eu} edita={edita}
+          nomeDoDono={membros.get(visao?.dono ?? '')?.nome || 'quem já saiu da empresa'} aoGuardar={guardarVisao}
+          aoApagar={() => { if (visao) { apagarVisao(base, visao); avisar(`Visão ${visao.nome} apagada.`); } abrirVisao(null); setNaVisao(null); }} />
+      </Folha>
       {celula && !semCelula && (
         <MudarCelula key={`${celula.item.id}/${celula.campo.id}`} {...celula} lista={vista} itens={[...porId.values()]} membros={[...membros.values()]} aoSalvar={salvarCelula}
           aoFechar={(erro) => { setCelula(null); if (erro) avisar(`Não foi salvo. ${erro}`); }} />

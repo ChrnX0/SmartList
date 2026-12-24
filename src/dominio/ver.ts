@@ -11,6 +11,15 @@ export interface Ver {
 }
 export const TUDO: Ver = { so: {}, ordem: null, esconde: [], grupos: null };
 
+/** O que veio do aparelho ou do banco. Estragado ou de outro formato: mostra tudo. */
+export function verDe(x: unknown): Ver {
+  const v = x as Partial<Ver> | null;
+  const textos = (t: unknown) => Array.isArray(t) && t.every((y) => typeof y === 'string');
+  if (!v || typeof v.so !== 'object' || !v.so || !Object.values(v.so).every(textos) || !textos(v.esconde) || (v.grupos && !textos(v.grupos))) return TUDO;
+  const ordem = typeof v.ordem?.campoId === 'string' ? { campoId: v.ordem.campoId, desc: v.ordem.desc === true } : null;
+  return { so: v.so, ordem, esconde: v.esconde!, grupos: v.grupos ?? null };
+}
+
 /** Um número curto no lugar do texto. */
 export function resumo(texto: string): string {
   let n = 5381;
