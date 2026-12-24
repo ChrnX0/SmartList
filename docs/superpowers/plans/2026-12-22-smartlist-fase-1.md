@@ -139,7 +139,7 @@ export type TipoHistorico = 'criacao'|'baixa'|'estorno'|'restauracao'|'edicao'|'
 
 **De quem depende um campo que puxa de outra lista (referência):**
 - De quem assinou (`estruturaPor`) e, na falta dessa pessoa, de quem criou a lista (`criadoPor`). Vale enquanto **uma das duas** lê a origem, por papel direto, pelo espaço ou por organizar. Leitura que vem só de outra referência não conta.
-- O que o servidor viu alguém pôr enquanto organizava vale sempre. Exceção: se depois mexe no campo alguém que já perdeu o cargo quando o servidor olha, o campo passa a depender dessa pessoa e de quem criou a lista.
+- O que o servidor viu alguém pôr enquanto organizava vale sempre. Exceção: se depois mexe no campo, pela primeira vez, alguém que já perdeu o cargo quando o servidor olha, o campo passa a depender dessa pessoa e de quem criou a lista. Na cópia que segue a original, isso não muda.
 - Cópia feita por quem organiza depende das mesmas pessoas que a original. Cópia feita por outra pessoa depende só dela.
 
 ## Arquivos
@@ -653,7 +653,7 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 - Se quem criou a lista também sai da empresa, a referência que valia por ele para. Outra pessoa que organiza precisa criar o campo de novo.
 - Quem assinou e saiu da empresa enquanto ainda lia a origem não derruba o que valia, como antes. Nesse caso a referência não depende de quem criou a lista.
 - Já existia antes: com o campo removido, ou apontando para outra lista, o servidor não acompanha quem perde a origem. Se a pessoa perde o acesso, sai da empresa e só depois alguém que organiza recupera o campo, ele volta a valer.
-- Já existia antes, raro: um organizador aponta o campo para uma lista que quem criou o pedido não lê, volta para a certa e perde o cargo, e o aviso da primeira troca chega por último. O campo é apagado, mesmo que o certo pudesse valer.
+- Já existia antes, raro: um organizador aponta o campo para uma lista que nem ele, sem o cargo, nem quem criou o pedido leem, volta para a certa e perde o cargo, e o aviso da primeira troca chega por último. O campo é apagado, mesmo que o certo pudesse valer.
 - Cópia feita antes desta correção pode levar duas noites para voltar a dar leitura, se a rotina passar por ela antes da original. Até lá falta leitura, nunca sobra.
 - Se quem criou a lista organiza, vale por essa pessoa qualquer origem que outro organizador pôs pouco antes de perder o cargo, mesmo que ela não a tenha escolhido.
 
