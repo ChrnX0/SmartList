@@ -16,11 +16,17 @@ const RECADOS: Record<Exclude<EstadoAvisos, 'desconfigurado' | 'vendo' | 'ligado
   falhou: 'Não foi possível ligar os avisos. Tente de novo. Se não der certo, feche o app, abra outra vez e tente.',
 };
 
+/** Se há o que ligar ou desligar aqui. */
+export const useTemAvisos = (lista: Lista): boolean => {
+  const estado = useEstadoAvisos();
+  return estado !== 'desconfigurado' && estado !== 'vendo' && !lista.arquivada;
+};
+
 /** Liga e desliga os avisos desta lista. Some quando o projeto não tem as chaves dos avisos. */
 export function BotaoAvisos({ lista, eu }: { lista: Lista; eu: Membro }) {
   const estado = useEstadoAvisos();
   const conectado = useConectado();
-  if (estado === 'desconfigurado' || estado === 'vendo' || lista.arquivada) return null;
+  if (estado === 'desconfigurado' || estado === 'vendo' || lista.arquivada) return null; // o mesmo de `useTemAvisos`
 
   const recebe = recebeAvisos(lista, eu);
   const ligado = estado === 'ligado';

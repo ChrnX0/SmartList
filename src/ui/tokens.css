@@ -27,6 +27,24 @@
   --cor-pessoa-3: #e6ebdb;
   --cor-pessoa-3-letra: #4b5a2a;
 
+  /* As opções dos campos: Picolé, Skimos… A cor só ajuda a achar; quem diz qual é são as letras. */
+  --cor-sabor-0: #ffd9e2;
+  --cor-sabor-0-letra: #8a1c3f;
+  --cor-sabor-1: #d9edc4;
+  --cor-sabor-1-letra: #365413;
+  --cor-sabor-2: #ffe9a8;
+  --cor-sabor-2-letra: #664700;
+  --cor-sabor-3: #e4d9fb;
+  --cor-sabor-3-letra: #4d2d96;
+  --cor-sabor-4: #c4ede1;
+  --cor-sabor-4-letra: #0a5543;
+  --cor-sabor-5: #cfe4fc;
+  --cor-sabor-5-letra: #104c86;
+  --cor-sabor-6: #ffdcc2;
+  --cor-sabor-6-letra: #833904;
+  --cor-sabor-7: #ead9cf;
+  --cor-sabor-7-letra: #603722;
+
   /* Roboto já vem no Android. Nos outros aparelhos, vale a letra do sistema. */
   --fonte: Roboto, system-ui, sans-serif;
   /* Em rem, para crescer junto com o tamanho de letra escolhido no aparelho. */
@@ -74,6 +92,23 @@
     --cor-pessoa-2-letra: #efc1d3;
     --cor-pessoa-3: #363e29;
     --cor-pessoa-3-letra: #d0deaf;
+
+    --cor-sabor-0: #5a2236;
+    --cor-sabor-0-letra: #ffc9d8;
+    --cor-sabor-1: #324619;
+    --cor-sabor-1-letra: #d3efb4;
+    --cor-sabor-2: #4d3c0c;
+    --cor-sabor-2-letra: #ffe08a;
+    --cor-sabor-3: #40306b;
+    --cor-sabor-3-letra: #ddcfff;
+    --cor-sabor-4: #124a3c;
+    --cor-sabor-4-letra: #b2f0df;
+    --cor-sabor-5: #1b4066;
+    --cor-sabor-5-letra: #c2defe;
+    --cor-sabor-6: #5b3014;
+    --cor-sabor-6-letra: #ffd0ae;
+    --cor-sabor-7: #4b3529;
+    --cor-sabor-7-letra: #ecd3c5;
   }
 }
 

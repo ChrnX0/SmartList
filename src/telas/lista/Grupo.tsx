@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
+import cores from '../../ui/Cores.module.css';
 import { Icone } from '../../ui/Icone';
 import estilos from './Lista.module.css';
 import { contar } from './textos';
@@ -8,13 +9,15 @@ interface Props {
   /** Ao lado do nome: quantos há dentro. Pode vir como texto, ou nada quando ainda não se sabe. */
   total?: number | string;
   nivel: number; // 1 é o de fora
+  /** Uma das cores das opções, para o nome virar etiqueta. */
+  cor?: number;
   abertoNoInicio?: boolean;
   aoMudar?: (aberto: boolean) => void;
   children: ReactNode;
 }
 
 /** Título que abre e fecha o que está embaixo, e fica preso no alto enquanto o grupo rola. */
-export function Grupo({ nome, total, nivel, abertoNoInicio = true, aoMudar, children }: Props) {
+export function Grupo({ nome, total, nivel, cor, abertoNoInicio = true, aoMudar, children }: Props) {
   const [aberto, setAberto] = useState(abertoNoInicio);
   const id = useId();
   const Titulo = `h${Math.min(nivel + 1, 6)}` as 'h2' | 'h3';
@@ -26,7 +29,7 @@ export function Grupo({ nome, total, nivel, abertoNoInicio = true, aoMudar, chil
       <Titulo className={estilo}>
         <button type="button" aria-expanded={aberto} aria-controls={id} onClick={() => { setAberto(!aberto); aoMudar?.(!aberto); }}>
           <span>
-            {nome} {texto && (nivel === 1 || !aberto) && <small>{texto}</small>}
+            {cor === undefined ? nome : <span className={`${estilos.etiqueta} ${cores[`cor${cor}`]}`}>{nome}</span>} {texto && (nivel === 1 || !aberto) && <small>{texto}</small>}
           </span>
           {/* Só aparece com o grupo recolhido, para dizer que há algo ali. */}
           <Icone nome="seta" className={estilos.seta} />

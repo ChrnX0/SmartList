@@ -8,6 +8,62 @@
   --letras: 1;
 }
 
+/* No pé da tela, onde o polegar alcança. No código, fica no alto: é o primeiro destino do teclado. */
+.tela .novo {
+  position: fixed;
+  z-index: 2;
+  inset-inline-end: max(var(--espaco-medio), (100vw - 36rem) / 2);
+  bottom: calc(var(--espaco) + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espaco-minimo);
+  width: auto;
+  max-width: calc(100vw - 2 * var(--espaco-medio));
+  min-height: 56px;
+  height: auto;
+  padding: var(--espaco-minimo) var(--espaco) var(--espaco-minimo) var(--espaco-medio);
+  font: inherit;
+  font-weight: var(--peso-forte);
+  color: var(--cor-sobre-destaque);
+  background: var(--cor-destaque);
+  border-radius: var(--raio);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
+}
+
+/* Os avisos param acima do botão, tenham quantas linhas tiverem: cobriam "Novo item" de quem acabou de entrar por um convite. */
+:global(body):has(.tela .novo) :global(#avisos) {
+  bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
+
+/* O último item também rola até sair de baixo do botão. */
+.tela:has(.novo) {
+  padding-bottom: 5.5rem;
+}
+
+.incluir > span {
+  flex-basis: 0;
+}
+
+.item + .incluir,
+.tela ul + .incluir {
+  padding-inline-start: 13px;
+  border-radius: 0 0 var(--raio) var(--raio);
+  background: linear-gradient(var(--cor-linha), var(--cor-linha)) no-repeat 50px 0 / calc(100% - 64px) 1px;
+}
+
+.etiqueta {
+  display: inline-block;
+  max-width: 100%;
+  padding: 3px 14px;
+  border-radius: 1.5rem;
+}
+
+.menu {
+  padding: 0;
+  margin-inline: calc(-1 * var(--espaco));
+}
+
 /* ---- Grupos ---- */
 
 .tipo,

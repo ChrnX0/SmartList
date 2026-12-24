@@ -230,3 +230,20 @@ export async function abrirPedido(page: Page, { papel = 'editor', numerosGrandes
   await expect(page.getByRole('button', { name: /^Concluídos/ })).toBeVisible(); // vem em outra busca, um pouco depois
   return { e, uid };
 }
+
+/** O ⋯ da lista: compartilhar, campos, nome, arquivar e avisos. Já aberto, não toca de novo. */
+export async function abrirMenu(page: Page) {
+  const menu = page.getByRole('dialog', { name: 'Opções da lista' });
+  if (!(await menu.isVisible())) await botao(page, 'Opções da lista').click();
+  await expect(menu).toBeVisible();
+}
+export async function fecharFolha(page: Page) {
+  await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+}
+/** Inclui o item que está na folha e a fecha: ela fica aberta para o próximo. */
+export async function incluirEFechar(page: Page) {
+  await botao(page, 'Incluir item').click();
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('na lista');
+  await fecharFolha(page);
+}

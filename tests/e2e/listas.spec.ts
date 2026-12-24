@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { deleteDoc, doc, setDoc, updateDoc, type DocumentData } from 'firebase/firestore';
 import type { Campo } from '../../src/dominio/tipos';
 import {
-  abrir, botao, camposDe, elo, entrarComo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, TEXTO, titulo, tudoEnviado,
+  abrir, abrirMenu, botao, camposDe, elo, entrarComo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, TEXTO, titulo, tudoEnviado,
 } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
@@ -40,7 +40,8 @@ test('empresa nova mostra os 4 modelos; "Pedido de loja" abre a lista pronta, e 
   await botao(page, 'Criar lista').click();
 
   await expect(titulo(page, 'Pedido de loja')).toBeFocused();
-  await expect(page.getByText(/^Esta lista ainda não tem itens\. Toque em \+/)).toBeVisible();
+  await expect(page.getByText(/^Esta lista ainda não tem itens\. Toque em Novo item/)).toBeVisible();
+  await abrirMenu(page);
   await elo(page, 'Editar campos').click();
   for (const c of ['Produto', 'Tipo', 'Subtipo', 'Quantidade']) await expect(campos(page).getByRole('listitem').filter({ hasText: c }).first()).toBeVisible();
   expect(await nomesDosGrupos(page)).toEqual(['Tipo', 'Subtipo']);
@@ -121,6 +122,7 @@ test('quem não tem acesso não vê a lista nem o espaço sem listas; com acesso
   await elo(page, 'Pedido da semana').click();
   await expect(morango(page)).toBeVisible();
   await expect(botao(page, 'Novo item')).toBeHidden();
+  await abrirMenu(page);
   await expect(elo(page, 'Editar campos')).toBeHidden();
   await page.goto('/lista/l1/campos');
   await expect(page.getByText('Só quem organiza a empresa muda os campos.')).toBeVisible();
@@ -326,6 +328,7 @@ const grupos = (page: Page) => page.getByRole('list', { name: 'Grupos' });
 const nomesDosGrupos = (page: Page) => grupos(page).getByRole('listitem').evaluateAll((ls) => ls.map((l) => l.querySelector('span')!.textContent));
 /** Do pedido para o editor de campos, para conferir o que foi salvo. */
 async function verCampos(page: Page) {
+  await abrirMenu(page);
   await elo(page, 'Editar campos').click();
   await expect(titulo(page, 'Campos de Pedido da semana')).toBeVisible();
 }
@@ -336,6 +339,7 @@ async function abrirEditor(page: Page, docs: Record<string, DocumentData> = {}, 
   const uid = await abrir(page, pessoa('Ana'));
   const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Fábrica'), 'listas/l1': lista([uid], mais), ...docs });
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await elo(page, 'Editar campos').click();
   await expect(titulo(page, 'Campos de Pedido da semana')).toBeFocused();
   return { e, uid };
@@ -641,6 +645,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await elo(page, COMPRIDO).click();
     await expect(page.getByRole('listitem', { name: COMPRIDO })).toBeVisible();
     await medir();
+    await abrirMenu(page);
     await elo(page, 'Editar campos').click();
     await expect(campos(page)).toBeVisible();
     await medir();

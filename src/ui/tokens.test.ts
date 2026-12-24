@@ -34,6 +34,7 @@ const PARES: [frente: string, fundo: string, minimo: number][] = [
   ['pessoa-1-letra', 'pessoa-1', 4.5],
   ['pessoa-2-letra', 'pessoa-2', 4.5],
   ['pessoa-3-letra', 'pessoa-3', 4.5],
+  ...Array.from({ length: 8 }, (_, i): [string, string, number] => [`sabor-${i}-letra`, `sabor-${i}`, 4.5]),
   ['destaque', 'superficie', 3],
   ['destaque', 'fundo', 3],
   ['destaque', 'trilho', 3],

@@ -2,7 +2,7 @@
 // O service worker, o aviso na tela do aparelho, a entrega do push (pelo depurador do Chromium) e o banco são de verdade.
 import { expect, test, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
-import { abrir, botao, elo, entrarComo, espaco, itemDe, ler, lista, membro, montar, pessoa, semInternet, semRegras, titulo, uidDe } from './apoio';
+import { abrir, abrirMenu, botao, elo, entrarComo, espaco, fecharFolha, itemDe, ler, lista, membro, montar, pessoa, semInternet, semRegras, titulo, uidDe } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
 // O Chromium inteiro, e não a versão enxuta que o Playwright usa sem tela: ela nega os avisos sempre.
@@ -118,9 +118,11 @@ async function comPedido(page: Page, organizador = false) {
 }
 const recado = (page: Page) => page.getByRole('main').getByRole('status').filter({ hasText: /avis|notifica/i });
 async function ligar(page: Page) {
+  await abrirMenu(page);
   await botao(page, 'Receber avisos').click();
   await expect(recado(page)).toContainText('Avisos ligados');
   await page.waitForTimeout(600); // o app ignora um segundo toque logo em seguida no mesmo lugar
+  await fecharFolha(page);
 }
 
 test('abrir o app não pergunta nem baixa o módulo; o toque pergunta e liga em todas as empresas', async ({ page, context }) => {
@@ -129,10 +131,12 @@ test('abrir o app não pergunta nem baixa o módulo; o toque pergunta e liga em 
   page.on('request', (r) => { if (/mensagens-/.test(r.url())) baixados.push(r.url()); });
   const { uid, e } = await comPedido(page);
   const outra = await montar([membro(uid, 'Ana')], {}, 'Outra Empresa');
+  await abrirMenu(page);
   await expect(botao(page, 'Receber avisos')).toBeVisible();
   await page.goto('/');
   await expect(page.getByLabel('Empresa')).toBeVisible(); // as duas chegaram
   await page.goto('/lista/l1');
+  await abrirMenu(page);
   await expect(recado(page)).toContainText('toque em Permitir');
   expect(await doTeste(page, 'perguntas')).toBeNull();
   expect(baixados).toEqual([]);
@@ -146,10 +150,12 @@ test('abrir o app não pergunta nem baixa o módulo; o toque pergunta e liga em 
   expect(await aparelhos(outra, uid)).toEqual([fid]);
 
   // Desligar só esta lista: o aparelho continua ligado, e a outra lista também.
+  await abrirMenu(page);
   await botao(page, 'Parar avisos desta lista').click();
   await expect(recado(page)).toHaveText('Os avisos desta lista estão desligados.');
   await expect.poll(async () => (await ler(`${e}/membros/${uid}`))!.avisos).toEqual({ l1: false });
   await page.goto('/lista/l2');
+  await abrirMenu(page);
   await expect(recado(page)).toContainText('Avisos ligados');
 
   // Entrou em mais uma empresa: na próxima abertura, o aparelho é ligado lá também, sem perguntar.
@@ -258,6 +264,7 @@ for (const modo of ['Sair', 'Sair sem internet', 'sessão que acabou sozinha'] a
     const uidBia = await uidDe(page);
     await montar([membro(uidBia, 'Bia')], { 'espacos/s1': espaco('Loja B'), 'listas/l1': lista([uidBia], { nome: 'Pedido de Bia' }) });
     await elo(page, 'Pedido de Bia').click();
+    await abrirMenu(page);
     await expect(botao(page, 'Receber avisos')).toBeVisible(); // o que Ana ligou não vale para ela
     await ligar(page);
     await esconder(page);
@@ -429,6 +436,7 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
   const google = await preparar(context);
   const { uid, e } = await comPedido(page);
   google.falhar = true;
+  await abrirMenu(page);
   await botao(page, 'Receber avisos').click();
   await expect(recado(page)).toContainText('Não foi possível ligar os avisos. Tente de novo.', { timeout: 20_000 });
   expect(await aparelhos(e, uid)).toEqual([]);
@@ -437,12 +445,14 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
 
   await semInternet(page, true);
   await expect(recado(page)).toContainText('Sem internet, não dá para ligar os avisos.');
+  await abrirMenu(page);
   await expect(botao(page, 'Receber avisos')).toHaveAttribute('aria-disabled', 'true');
   await semInternet(page, false);
   await ligar(page);
 
   // Bloqueou nas configurações do celular: ao voltar ao app, ele percebe e desfaz o cadastro.
   await page.evaluate(() => { localStorage.setItem('teste:permissao', 'denied'); document.dispatchEvent(new Event('visibilitychange')); });
+  await abrirMenu(page);
   await expect(recado(page)).toContainText('bloqueadas neste aparelho');
   await expect.poll(() => aparelhos(e, uid)).toEqual([]);
   await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
@@ -451,6 +461,7 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
 test('quem nega vê como liberar, e o foco fica no botão', async ({ page, context }) => {
   await preparar(context, 'denied');
   const { uid, e } = await comPedido(page);
+  await abrirMenu(page);
   await botao(page, 'Receber avisos').focus();
   await page.keyboard.press('Enter');
   await expect(recado(page)).toContainText('Informações do app');
@@ -465,9 +476,12 @@ for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
     await preparar(context);
     await comPedido(page);
     await usarLetra(page, 'larga');
+    await abrirMenu(page);
     await expect(botao(page, 'Receber avisos')).toBeVisible();
     expect(await defeitos(page)).toEqual([]);
     await ligar(page);
+    expect(await defeitos(page)).toEqual([]);
+    await abrirMenu(page);
     expect(await defeitos(page)).toEqual([]);
     await page.evaluate(() => { localStorage.setItem('teste:permissao', 'denied'); document.dispatchEvent(new Event('visibilitychange')); });
     await expect(botao(page, 'Já liberei')).toBeVisible();
