@@ -2,7 +2,7 @@
 import { collection, limit, orderBy, query, Timestamp, where, type Query, type QueryConstraint } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { referenciasDe, referenciaSuspensa } from '../dominio/estrutura';
-import { situacao } from '../dominio/item';
+import { horaDaConclusao, situacao } from '../dominio/item';
 import type { Historico, Item, Lista } from '../dominio/tipos';
 import { empresaAberta, useEmpresa, type EmpresaAtual } from './empresa';
 import { db } from './firebase';
@@ -120,7 +120,7 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
     const todos = [...juntos.values()];
     return {
       abertos: todos.filter((i) => !situacao(i).concluido),
-      concluidos: todos.filter((i) => situacao(i).concluido).sort((a, b) => noFim(a.concluidoEm ?? a.ultimo.em, b.concluidoEm ?? b.ultimo.em)),
+      concluidos: todos.filter((i) => situacao(i).concluido).sort((a, b) => noFim(horaDaConclusao(a), horaDaConclusao(b))),
       haMais: !!sobra,
     };
   }, [abertosLidos.docs, concluidosLidos.docs, quantos]);

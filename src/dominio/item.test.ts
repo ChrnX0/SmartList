@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hora, historico, item, lista } from './exemplos';
-import { horaExibida, podeDesfazer, situacao, tituloItem } from './item';
+import { concluidoPeloServidor, horaDaConclusao, horaExibida, podeDesfazer, situacao, tituloItem } from './item';
 import type { Campo } from './tipos';
 
 describe('situacao', () => {
@@ -8,6 +8,20 @@ describe('situacao', () => {
     expect(situacao(item({ pedida: 6000, baixada: 2000 }))).toEqual({ restante: 4000, excedente: 0, concluido: false });
     expect(situacao(item({ pedida: 6000, baixada: 8000 }))).toEqual({ restante: 0, excedente: 2000, concluido: true });
     expect(situacao(item({ pedida: 1000, baixada: 1000 }))).toEqual({ restante: 0, excedente: 0, concluido: true });
+  });
+});
+
+describe('horaDaConclusao', () => {
+  const [antiga, restaurou, baixa] = ['2026-12-20T10:00:00Z', '2026-12-21T10:00:00Z', '2026-12-22T10:00:00Z'].map(hora) as [ReturnType<typeof hora>, ReturnType<typeof hora>, ReturnType<typeof hora>];
+  const i = item({ ultimo: { ...item().ultimo, em: baixa } });
+  it('vale a data do servidor; sem ela, a da última mudança', () => {
+    expect(horaDaConclusao({ ...i, concluidoEm: antiga })).toBe(antiga);
+    expect(horaDaConclusao(i)).toBe(baixa);
+  });
+  it('restaurado e concluído de novo: a data antiga não vale mais, mesmo antes de o servidor trocá-la', () => {
+    const deNovo = { ...i, concluidoEm: antiga, restauradoEm: restaurou };
+    expect(horaDaConclusao(deNovo)).toBe(baixa);
+    expect([deNovo, i, { ...deNovo, concluidoEm: baixa }].map(concluidoPeloServidor)).toEqual([false, false, true]);
   });
 });
 

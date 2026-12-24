@@ -5,6 +5,16 @@ export function situacao(item: Item): { restante: number; excedente: number; con
   return { restante: Math.max(falta, 0), excedente: Math.max(-falta, 0), concluido: falta <= 0 };
 }
 
+/**
+ * O servidor já datou esta conclusão? Ele grava um instante depois da baixa, e só com internet. Uma data de antes da última
+ * restauração é da conclusão anterior.
+ */
+export const concluidoPeloServidor = ({ concluidoEm, restauradoEm }: Item): boolean =>
+  !!concluidoEm && concluidoEm.toMillis() > (restauradoEm?.toMillis() ?? -Infinity);
+
+/** Quando o item foi concluído. Sem a data do servidor, a da última mudança. */
+export const horaDaConclusao = (i: Item): Item['ultimo']['em'] => (concluidoPeloServidor(i) ? i.concluidoEm! : i.ultimo.em);
+
 export function horaExibida(h: Pick<Historico, 'em' | 'registradoEm'>): Date {
   const aparelho = h.em.toDate();
   const servidor = h.registradoEm?.toDate();

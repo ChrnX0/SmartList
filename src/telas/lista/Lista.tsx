@@ -8,7 +8,7 @@ import { arquivarLista, useEspacos } from '../../dados/listas';
 import { useItens, type Itens } from '../../dados/useItens';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
-import { situacao, tituloItem } from '../../dominio/item';
+import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
 import { papelNaLista, podeArquivar, podeDuplicar } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
 import type { Item, Lista } from '../../dominio/tipos';
@@ -23,6 +23,7 @@ import { ignorarSegundoToque, pontoDe, segurarToque, type Ponto } from '../../ui
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
+import { useHoje } from '../../ui/useHoje';
 import { useSaida } from '../../ui/useSaida';
 import simples from '../inicio/Inicio.module.css';
 import { BotaoAvisos } from './BotaoAvisos';
@@ -35,12 +36,13 @@ import { Grupo } from './Grupo';
 import { LinhaItem, podeBaixar, podeEditar, type Acoes, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
-import { detalhes, SEM_PESSOA, type Nomes } from './textos';
+import { detalhes, mostrarQuando, SEM_PESSOA, type Nomes } from './textos';
 import { useFocoNaLista } from './useFocoNaLista';
 import { useListaParada } from './useListaParada';
 import { usePedidos } from './usePedidos';
 
 const PERDE = 'O que você preencheu no item será perdido.';
+const CONCLUIDA = 'Tudo concluído.';
 const focar = (b: HTMLElement | null) => b?.focus();
 const DESCONHECIDA = { nome: SEM_PESSOA, fotoUrl: '' };
 const ordem = new Intl.Collator('pt-BR', { numeric: true });
@@ -62,7 +64,7 @@ function recadoDaBusca({ abertos, concluidos, situacao: s, esperandoNomes }: Ite
     if (s === 'carregando') return null;
   }
   if (vazia) return `Esta lista ainda não tem itens.${edita ? ' Toque em + no alto da tela para incluir o primeiro.' : ''}`;
-  return abertos.length === 0 ? 'Tudo concluído.' : null;
+  return abertos.length === 0 ? CONCLUIDA : null;
 }
 
 /** Por que alguns nomes não aparecem: uma frase por campo que puxa de uma lista que não dá para ler agora. */
@@ -291,6 +293,9 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     return ignorarSegundoToque(dedo.current);
   }, [folha]);
   const texto = recadoDaBusca({ ...dados, abertos, concluidos }, conectado, edita);
+  // Só com todos os itens da tela já datados pelo servidor: antes disso, a data da lista pode ser a de uma conclusão anterior.
+  const concluiu = texto === CONCLUIDA && concluidos.every(concluidoPeloServidor) ? lista.concluidaEm?.toDate() : undefined;
+  const hoje = useHoje();
   const faltas = porQueFaltam(dados, lista);
   const negada = dados.situacao === 'negada';
   const sumiu = rascunho?.id && !editando;
@@ -314,6 +319,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       {(texto || faltas.length > 0) && (
         <Bloco className={simples.pilha}>
           <p role="status">{texto}</p>
+          {concluiu && <p className={simples.apoio}>Lista concluída {mostrarQuando(concluiu, hoje)}.</p>}
           {faltas.map((f) => <p key={f} className={simples.apoio}>{f}</p>)}
         </Bloco>
       )}

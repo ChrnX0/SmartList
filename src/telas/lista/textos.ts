@@ -51,6 +51,10 @@ export function mostrarHora(d: Date, hoje = new Date()): string {
   return `${mostrarData([d.getFullYear(), doisDigitos(d.getMonth() + 1), doisDigitos(d.getDate())].join('-'), hoje)}, ${horas}`;
 }
 
+/** O mesmo dentro de uma frase: "concluído hoje, 14:32" e "concluído em 10/01, 14:32". */
+export const mostrarQuando = (d: Date, hoje = new Date()): string =>
+  `${d.toDateString() === hoje.toDateString() ? 'hoje,' : 'em'} ${mostrarHora(d, hoje)}`;
+
 /** Vazio: null. Sem como dar nome, como o item de uma lista sem acesso: undefined. Um código nunca aparece. */
 export function mostrarValor(campo: Campo, valor: Valor | undefined, n: Nomes): string | null | undefined {
   if (valor === null || valor === undefined || String(valor).trim() === '') return null;

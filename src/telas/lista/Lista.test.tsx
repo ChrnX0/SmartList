@@ -1193,6 +1193,28 @@ test('"Tudo concluído." espera o servidor; sem internet, vale o que está no ap
   expect(screen.getByText('Tudo concluído.')).toBeTruthy();
 });
 
+test('tudo concluído: a tela diz quando a lista concluiu, só se o servidor já contou todos', () => {
+  const data = hora('2026-12-20T15:00:00Z');
+  const concluida = { ...PEDIDO, concluidaEm: data };
+  const uva = { ...linhaDe('Picolé', 'Uva', 1, 1), concluidoEm: data };
+  const diz = () => screen.queryByText(/^Lista concluída em 20\/12/);
+  banco.itens = [uva];
+  abrir({ l: concluida });
+  expect(diz()).toBeTruthy();
+  cleanup();
+  abrir(); // o servidor ainda não gravou
+  expect(screen.getByText('Tudo concluído.')).toBeTruthy();
+  expect(screen.queryByText(/^Lista concluída/)).toBeNull();
+  cleanup();
+  // A data é de antes: há um item aberto, ou um concluído que o servidor ainda não contou.
+  for (const novo of [linhaDe('Picolé', 'Coco', 1), linhaDe('Picolé', 'Coco', 1, 1), { ...uva, id: 'Coco', restauradoEm: hora('2026-12-21T15:00:00Z') }]) {
+    banco.itens = [uva, novo];
+    abrir({ l: concluida });
+    expect(screen.queryByText(/^Lista concluída/)).toBeNull();
+    cleanup();
+  }
+});
+
 test('grupo fechado que fica vazio e volta continua fechado', () => {
   abrir();
   fireEvent.click(grupo(/^Sorvete/));

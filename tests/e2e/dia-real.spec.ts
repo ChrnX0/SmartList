@@ -148,6 +148,7 @@ test('um dia real: do cadastro ao pedido seguinte', async ({ page: ana, browser 
   await assentar(fabrica.page);
   await tudoEnviado(fabrica.page);
   await expect.poll(async () => (await ler(pedido))!.concluidaEm).not.toBeNull();
+  for (const { page } of [loja, fabrica]) await expect(page.getByText(/^Lista concluída (hoje|em)/)).toBeVisible();
   const itens = await semRegras(async (b) => (await getDocs(collection(b, `${pedido}/itens`))).docs.map((d) => d.data()));
   expect(itens.map((i) => [i.pedida, i.baixada, i.concluidoEm !== null]).sort((a, b) => a[0] - b[0])).toEqual([[4000, 5000, true], [6000, 6000, true], [10000, 10000, true]]);
 
