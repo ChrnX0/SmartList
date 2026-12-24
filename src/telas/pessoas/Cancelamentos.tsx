@@ -4,6 +4,7 @@ import { abrirEmpresa, membroComEmail, useSituacao, type EmpresaAtual, type Situ
 import { nomeOuEmail } from '../../dominio/convite';
 import type { Membro } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
+import { segurarToque } from '../../ui/toqueDuplo';
 import { useConectado } from '../../ui/useConectado';
 import estilos from './Pessoas.module.css';
 
@@ -76,7 +77,7 @@ export function Cancelamentos({ atual, aoRemover, aoDispensar }: Props) {
         {c.resultado === 'entrou' && !daqui && empresas.some((e) => e.id === c.empresaId) && (
           <Botao principal onClick={() => abrirEmpresa(c.empresaId)}>Abrir {c.nomeEmpresa}</Botao>
         )}
-        {c.resultado && <Botao onClick={() => { esquecerCancelamento(c); aoDispensar(); }}>Entendi</Botao>}
+        {c.resultado && <Botao onClick={(e) => { segurarToque(e); esquecerCancelamento(c); aoDispensar(); }}>Entendi</Botao>}
       </div>
     );
   };

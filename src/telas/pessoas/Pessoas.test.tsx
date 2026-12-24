@@ -120,7 +120,7 @@ test('o segundo toque em "Remover da empresa" não confirma, e em "Cancelar" nã
   expect(remover).toHaveBeenCalledExactlyOnceWith('bia');
 });
 
-test('o segundo toque em "Convidar" não confirma o convite de organizador; o convite comum sai com um toque', () => {
+test('o segundo toque em "Convidar" não confirma o convite de organizador; corrigir o e-mail e tocar de novo vale na hora', () => {
   comBia();
   const email = () => fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio@teste.com' } });
   email();
@@ -128,10 +128,13 @@ test('o segundo toque em "Convidar" não confirma o convite de organizador; o co
   tocar('Convidar', 1200);
   tocar('Convidar como organizador', 1200);
   expect(convidar).not.toHaveBeenCalled();
-  tocar('Voltar', 1000);
+  tocar('Fechar', 1000);
   tocar('Convidar', 1000);
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox'), { detail: 1, clientX: 100, clientY: 1600 });
+  fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio' } });
+  tocar('Convidar', 1800);
+  email();
   tocar('Convidar', 1800);
   expect(convidar).toHaveBeenCalledOnce();
 });

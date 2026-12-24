@@ -12,6 +12,8 @@ function pessoa(nome: string): Pessoa {
 }
 
 const botao = (page: Page, nome: string | RegExp) => page.getByRole('button', { name: nome, exact: true });
+/** O app ignora um segundo toque por meio segundo depois que algo aparece debaixo do dedo. */
+const respirar = (page: Page) => page.waitForTimeout(550);
 const campoNome = (page: Page) => page.getByRole('textbox', { name: 'Nome da empresa' });
 const campoEmail = (page: Page) => page.getByRole('textbox', { name: 'E-mail Google da pessoa' });
 const pessoas = (page: Page) => page.getByRole('list', { name: 'Pessoas' });
@@ -149,7 +151,9 @@ test('Ana não pode remover a si mesma; remove Bia, que tinha outro convite, e B
   await botao(page, 'Cancelar').click();
   await expect(botao(page, 'Remover da empresa')).toBeFocused();
   expect(await lerNoServidor(`${e}/membros/${uidBia}`)).toBeDefined(); // cancelar não remove
+  await respirar(page);
   await botao(page, 'Remover da empresa').click();
+  await respirar(page);
   await botao(page, 'Remover').click();
   await expect(folha).toBeHidden();
   await expect(linha(page, 'Bia')).toBeHidden();
@@ -202,6 +206,7 @@ test('convidar de novo não apaga os papéis do convite; dá para torná-lo de o
   await campoEmail(page).fill(zeca);
   await page.getByRole('checkbox', { name: /Organizador/ }).check();
   await botao(page, 'Convidar').click();
+  await respirar(page);
   await botao(page, 'Convidar como organizador').click();
   await expect.poll(() => lerNoServidor(`${e}/convites/${zeca}`)).toMatchObject({ organizador: true, papeisLista: { l1: 'editor' }, papeisEspaco: { s1: 'baixa' } });
   await expect(convidados(page)).toContainText('Organizador');
@@ -260,7 +265,9 @@ test('convite e remoção feitos sem internet chegam quando ela volta', async ({
   await expect(page.getByText(/vale quando a internet voltar/)).toBeVisible();
   await expect(convidados(page)).toContainText(zeca);
   await botao(page, 'Alterar Bia').click();
+  await respirar(page);
   await botao(page, 'Remover da empresa').click();
+  await respirar(page);
   await botao(page, 'Remover').click();
   await expect(linha(page, 'Bia')).toBeHidden();
   await expect(page.getByText('Sem conexão · 2 alterações pendentes', { exact: true })).toBeVisible();
@@ -439,6 +446,7 @@ test('Bia aceita antes de o cancelamento chegar: Ana fica sabendo que ela entrou
   await botao(page, 'Remover Bia').click();
   await expect(page.getByRole('dialog', { name: 'Bia' })).toContainText('Remover Bia?');
   await expect(botao(page, 'Cancelar')).toBeFocused();
+  await respirar(page);
   await botao(page, 'Remover').click();
   await expect(jaEntrou(page, bia.email)).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Pessoas' })).toBeFocused();
@@ -513,6 +521,7 @@ async function cancelarSemInternet(page: Page, email: string) {
   await cancelar(page, email).click();
   await botao(page, 'Cancelar convite').click();
   await expect(page.getByText(/só deixa de valer quando a internet voltar/)).toBeVisible();
+  await respirar(page);
 }
 /** A sessão da Ana cai e Caio usa o aparelho: a cópia do Firestore é apagada com tudo o que não foi enviado. */
 async function perderFila(page: Page, ana: Pessoa) {
@@ -538,7 +547,9 @@ test('sair com o aviso "já entrou" na tela: pergunta antes, e quem confirma sai
   await expect(perguntaSair(page)).toContainText(`${bia.email} já entrou em Sorvetes Teste.`);
   await botao(page, 'Continuar aqui').click();
   await expect(jaEntrou(page, bia.email)).toBeVisible();
+  await respirar(page);
   await botao(page, 'Sair').click();
+  await respirar(page);
   await perguntaSair(page).getByRole('button', { name: 'Sair', exact: true }).click();
   await expect(botao(page, 'Entrar com Google')).toBeVisible({ timeout: 20_000 });
 });
@@ -644,7 +655,9 @@ test('convidar organizador pede confirmação; desistir não grava e guarda o qu
   expect(await pendencias(page)).toBe(0);
   expect(await lerNoServidor(`${e}/convites/${bia}`)).toBeUndefined();
 
+  await respirar(page);
   await botao(page, 'Convidar').click();
+  await respirar(page);
   await botao(page, 'Convidar como organizador').click();
   await expect(folha).toBeHidden();
   await expect.poll(() => lerNoServidor(`${e}/convites/${bia}`)).toMatchObject({ organizador: true });
@@ -1253,6 +1266,7 @@ test('Ana, sem internet, convida como organizadora quem já entrou: é avisada u
   await campoEmail(page).fill(bia.email);
   await page.getByRole('checkbox', { name: /Organizador/ }).check();
   await botao(page, 'Convidar').click();
+  await respirar(page);
   await botao(page, 'Convidar como organizador').click();
   await entrarDireto(e, bia);
   await semInternet(page, false);
@@ -1288,6 +1302,7 @@ test('convite com lista para quem já entrou fica como está: o servidor ainda p
   await campoEmail(page).fill(bia.email);
   await page.getByRole('checkbox', { name: /Organizador/ }).check();
   await botao(page, 'Convidar').click();
+  await respirar(page);
   await botao(page, 'Convidar como organizador').click();
   await semInternet(page, false);
   await expect(linha(page, 'Bia')).toBeVisible({ timeout: 40_000 });
@@ -1608,15 +1623,19 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await botao(page, 'Convidar').click();
     await expect(botao(page, 'Convidar como organizador')).toBeVisible();
     await medir('cortado: INPUT ""'); // o e-mail digitado, atrás da folha, rola dentro do campo como em qualquer outro
+    await respirar(page);
     await botao(page, 'Convidar como organizador').click();
     await expect(convidados(page).getByRole('listitem')).toHaveCount(2);
+    await respirar(page);
     await cancelar(page, `outra.${eu.email}`).click();
     await expect(botao(page, 'Manter convite')).toBeVisible();
     await medir();
     // Entrou um instante antes: o aviso traz o botão com o nome comprido.
     await semRegras((b) => setDoc(doc(b, `${e}/membros/outra`), { uid: 'outra', nome: `X${COMPRIDO.replaceAll(' ', '')}`, email: `outra.${eu.email}`, fotoUrl: '', organizador: false, avisos: {} }));
     await expect(folhaCancelar(page)).toBeHidden(); // já é da casa: não há mais o que cancelar
+    await respirar(page);
     await cancelar(page, `mais.${eu.email}`).click();
+    await respirar(page);
     await botao(page, 'Cancelar convite').click();
     await expect(page.getByText(/foi cancelado/)).toBeVisible();
     await medir();
@@ -1627,14 +1646,19 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await botao(page, 'Sair').click();
     await expect(perguntaSair(page)).toContainText(`mais.${eu.email} já entrou`);
     await medir();
+    await respirar(page);
     await botao(page, 'Continuar aqui').click();
+    await respirar(page);
     await botao(page, 'Entendi').click();
+    await respirar(page);
     await page.getByRole('button', { name: /^Alterar Maria/ }).click();
     await expect(botao(page, 'Remover da empresa')).toBeVisible();
     await medir();
+    await respirar(page);
     await botao(page, 'Remover da empresa').click();
     await expect(botao(page, 'Cancelar')).toBeVisible();
     await medir();
+    await respirar(page);
     await botao(page, 'Cancelar').click();
     await page.keyboard.press('Escape');
 
@@ -1663,7 +1687,9 @@ test('o convite some do grupo de todas as empresas quando a pessoa é removida',
   await expect(linha(page, 'Bia')).toBeVisible();
   await expect(convidados(page)).toBeHidden();
   await botao(page, 'Alterar Bia').click();
+  await respirar(page);
   await botao(page, 'Remover da empresa').click();
+  await respirar(page);
   await botao(page, 'Remover').click();
   await expect.poll(() => lerNoServidor(`${e}/membros/bia`)).toBeUndefined();
   expect(await semRegras(async (b) => (await getDocs(query(collectionGroup(b, 'convites'), where('email', '==', bia)))).size)).toBe(0);
