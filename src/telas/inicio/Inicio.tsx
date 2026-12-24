@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { criarEspaco, NOME_MAXIMO, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
+import { erroNoNome } from '../../dominio/nome';
 import type { Espaco, Lista } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -72,8 +73,9 @@ function CriarEspaco() {
 
   function criar(e: FormEvent) {
     e.preventDefault();
-    if (!nome.trim()) {
-      setErro('Digite o nome do espaço.');
+    const problema = erroNoNome(nome, 'do espaço');
+    if (problema) {
+      setErro(problema);
       campo.current?.focus();
       return;
     }

@@ -1,2 +1,7 @@
+# Um pedido que casa com as duas regras recebe os cabeçalhos das duas.
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+
 /sw.js
   Cache-Control: no-cache

@@ -28,6 +28,20 @@ test('tem manifesto e ícones para instalar', async ({ page, request }) => {
   }
 });
 
+test('os cabeçalhos do Cloudflare chegam à pasta publicada: proteção em tudo e sw.js sempre conferido', async () => {
+  const regras = new Map<string, string[]>();
+  let caminho = '';
+  for (const linha of (await readFile('dist-emulador/_headers', 'utf8')).split(/\r?\n/)) {
+    if (!linha.trim() || linha.startsWith('#')) continue;
+    if (/^\s/.test(linha)) regras.get(caminho)!.push(linha.trim());
+    else regras.set(caminho = linha.trim(), []);
+  }
+  expect(Object.fromEntries(regras)).toEqual({
+    '/*': ['X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff'],
+    '/sw.js': ['Cache-Control: no-cache'],
+  });
+});
+
 test('avisa que há versão nova e atualiza ao tocar em Atualizar', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready);

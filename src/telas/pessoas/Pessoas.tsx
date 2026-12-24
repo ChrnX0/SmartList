@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useCancelamentos } from '../../dados/cancelamentos';
-import { cancelarConvite, convidar, membroComEmail, mudarOrganizador, removerMembro, type EmpresaAtual } from '../../dados/empresa';
+import { cancelarConvite, convidar, membroComEmail, mudarOrganizador, removerMembro, renomearEmpresa, type EmpresaAtual } from '../../dados/empresa';
 import { aoRecusar } from '../../dados/pendentes';
 import { lerEmail } from '../../dominio/convite';
+import { erroNoNome, NOME_MAXIMO } from '../../dominio/nome';
 import type { Convite, Membro } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -11,7 +12,9 @@ import { compartilhar } from '../../ui/compartilhar';
 import { Folha } from '../../ui/Folha';
 import { Foto } from '../../ui/Foto';
 import { useConectado } from '../../ui/useConectado';
+import { segurarToque, useToqueDuplo } from '../../ui/toqueDuplo';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
+import { useRascunho } from '../../ui/useRascunho';
 import { Cancelamentos } from './Cancelamentos';
 import { nomeDe, porNome } from './Papeis';
 import estilos from './Pessoas.module.css';
@@ -21,11 +24,12 @@ function Acoes({ membro, remover, aoTerminar }: { membro: Membro; remover: boole
   const [passo, setPasso] = useState<'escolher' | 'confirmar' | 'voltou'>(remover ? 'confirmar' : 'escolher');
   const nome = nomeDe(membro);
   // A troca de passo tira da tela o botão tocado; `autoFocus` leva o foco para o que entra no lugar.
+  // E o que entra fica debaixo do dedo: sem `segurarToque`, um toque duplo já confirmaria.
   if (passo === 'confirmar') {
     return (
       <div className={estilos.pilha}>
         <p role="alert">Remover {nome}? Quem sai perde o acesso a todas as listas e só volta com um convite novo.</p>
-        <Botao autoFocus data-foco-inicial onClick={() => setPasso('voltou')}>Cancelar</Botao>
+        <Botao autoFocus data-foco-inicial onClick={(e) => { segurarToque(e); setPasso('voltou'); }}>Cancelar</Botao>
         <Botao principal onClick={() => { removerMembro(membro.uid); aoTerminar(true); }}>Remover</Botao>
       </div>
     );
@@ -37,7 +41,7 @@ function Acoes({ membro, remover, aoTerminar }: { membro: Membro; remover: boole
       <Botao onClick={() => { mudarOrganizador(membro.uid, !membro.organizador); aoTerminar(false); }}>
         {membro.organizador ? 'Deixar de ser organizador' : 'Tornar organizador'}
       </Botao>
-      <Botao autoFocus={passo === 'voltou'} onClick={() => setPasso('confirmar')}>Remover da empresa</Botao>
+      <Botao autoFocus={passo === 'voltou'} onClick={(e) => { segurarToque(e); setPasso('confirmar'); }}>Remover da empresa</Botao>
     </div>
   );
 }
@@ -75,12 +79,14 @@ function CompartilharLink({ email, nomeEmpresa }: { email: string; nomeEmpresa: 
   );
 }
 
-function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Convite[] }) {
+/** `confirmando`: o e-mail de quem vai ser organizador. Fica em `Pessoas`, que precisa saber qual folha está aberta. */
+function Convidar({ atual, convidados, confirmando, setConfirmando }: {
+  atual: EmpresaAtual; convidados: Convite[]; confirmando: string | null; setConfirmando: (email: string | null) => void;
+}) {
   const [texto, setTexto] = useState('');
   const [organizador, setOrganizador] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ email: string; jaTinha: boolean } | null>(null);
-  const [confirmando, setConfirmando] = useState<string | null>(null); // o e-mail de quem vai ser organizador
   const conectado = useConectado();
   const cancelamentos = useCancelamentos();
   // Cancelado, não há mais convite para mandar o link.
@@ -94,6 +100,9 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
     setFeito((f) => (f && ops.some((op) => op.caminho.endsWith(`/convites/${f.email}`)) ? null : f));
   }), []);
   const campo = useRef<HTMLInputElement>(null);
+  // O convite saiu e o campo se esvaziou: o segundo toque acharia o campo vazio e mostraria um erro. Digitar encerra.
+  const [saiu, setSaiu] = useState(false);
+  const toque = useToqueDuplo(String(saiu));
 
   function recusar(motivo: string) {
     setErro(motivo);
@@ -114,6 +123,7 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
     if (!jaTinha) convidar({ email, organizador, papeisEspaco: {}, papeisLista: {} });
     setFeito({ email, jaTinha });
     setTexto('');
+    setSaiu(true);
     setOrganizador(false);
   }
 
@@ -122,10 +132,10 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
     : conectado ? `Convidando ${feito.email}. Se não der certo, o app avisa.` : `O convite para ${feito.email} só vale quando a internet voltar.`);
   return (
     <Bloco>
-      <form className={`${estilos.pilha} ${estilos.formulario}`} onSubmit={(e: FormEvent) => { e.preventDefault(); enviar(false); }} noValidate>
+      <form className={`${estilos.pilha} ${estilos.formulario}`} onSubmit={(e: FormEvent) => { e.preventDefault(); enviar(false); }} noValidate {...toque}>
         <Campo rotulo="E-mail Google da pessoa" ref={campo} value={texto} erro={erro}
           inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-          onChange={(e) => { setTexto(e.target.value); setErro(null); }} />
+          onChange={(e) => { setTexto(e.target.value); setErro(null); setSaiu(false); }} />
         <label className={estilos.marcar}>
           <input type="checkbox" checked={organizador} onChange={(e) => setOrganizador(e.target.checked)} />
           <span>Organizador: vê todas as listas, convida e remove pessoas</span>
@@ -143,11 +153,42 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
   );
 }
 
+function MudarNome({ atual, aoTerminar }: { atual: string; aoTerminar: () => void }) {
+  const { texto, atualMudou, escrever } = useRascunho(atual);
+  const [erro, setErro] = useState<string | null>(null);
+  const campo = useRef<HTMLInputElement>(null);
+
+  function salvar(e: FormEvent) {
+    e.preventDefault();
+    const problema = erroNoNome(texto, 'da empresa');
+    if (problema) {
+      setErro(problema);
+      campo.current?.focus();
+      return;
+    }
+    if (texto.trim() !== atual) renomearEmpresa(texto);
+    aoTerminar();
+  }
+
+  return (
+    <form className={estilos.pilha} onSubmit={salvar} noValidate>
+      <p>Todos da empresa veem este nome.</p>
+      <Campo rotulo="Nome da empresa" ref={campo} data-foco-inicial value={texto} maxLength={NOME_MAXIMO} erro={erro}
+        onChange={(e) => { escrever(e.target.value); setErro(null); }} />
+      <p role="status">{atualMudou && `O nome mudou para "${atual}". Se você salvar, vale o que está no campo.`}</p>
+      <Botao type="submit" principal>Salvar</Botao>
+    </form>
+  );
+}
+
 /** Quem faz parte da empresa. Só o organizador vê as ações, e as regras do banco garantem o mesmo no servidor. */
 export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual; convidados: Convite[]; incompleta: boolean }) {
   const { eu, membros } = atual;
   const [pessoaAberta, setPessoaAberta] = useState<{ uid: string; remover: boolean } | null>(null);
   const [conviteAberto, setConviteAberto] = useState<string | null>(null); // o e-mail
+  const [mudandoNome, setMudandoNome] = useState(false);
+  const [confirmando, setConfirmando] = useState<string | null>(null);
+  const toque = useToqueDuplo(`${pessoaAberta?.uid} ${conviteAberto} ${mudandoNome} ${confirmando}`); // qual folha está aberta
   const titulo = useRef<HTMLHeadingElement>(null);
   const sumindo = useFocoDeVolta(() => titulo.current);
   const tocado = useRef<Element | null>(null); // o botão que abriu a folha; ao fechar, o foco volta para ele
@@ -164,10 +205,12 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
     organizava.current = eu.organizador;
     if (pessoaAberta && !aberto) { sumindo.current = tocado.current; setPessoaAberta(null); }
     if (conviteAberto && !convite) { sumindo.current = tocado.current; setConviteAberto(null); }
+    if (confirmando && !eu.organizador) setConfirmando(null);
+    if (mudandoNome && !eu.organizador) { sumindo.current = tocado.current; setMudandoNome(false); }
   });
 
   return (
-    <section>
+    <section {...toque}>
       <h3 id={id} ref={titulo} tabIndex={-1} className={estilos.titulo}>Pessoas</h3>
       <p role="status" className={estilos.nota}>{incompleta && 'Sem internet, a lista pode estar incompleta.'}</p>
       <Cancelamentos atual={atual} aoDispensar={() => titulo.current?.focus()}
@@ -192,7 +235,7 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
       {eu.organizador && (
         <>
           <h3 className={estilos.titulo}>Convidar</h3>
-          <Convidar atual={atual} convidados={convidados} />
+          <Convidar atual={atual} convidados={convidados} confirmando={confirmando} setConfirmando={setConfirmando} />
           {convidados.length > 0 && (
             <>
               <h3 id={`${id}-convidados`} className={estilos.titulo}>Convidados que ainda não entraram</h3>
@@ -208,8 +251,18 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
               </Bloco>
             </>
           )}
+          <h3 className={estilos.titulo}>Nome da empresa</h3>
+          <Bloco>
+            <div className={`${estilos.pessoa} ${estilos.semFoto}`}>
+              <span className={estilos.nome}>{atual.empresa.nome}</span>
+              <Botao className={estilos.alterar} aria-label="Mudar nome da empresa" onClick={(e) => { tocado.current = e.currentTarget; setMudandoNome(true); }}>Mudar nome</Botao>
+            </div>
+          </Bloco>
         </>
       )}
+      <Folha aberta={mudandoNome && eu.organizador} titulo="Mudar nome da empresa" aoFechar={() => setMudandoNome(false)}>
+        <MudarNome atual={atual.empresa.nome} aoTerminar={() => setMudandoNome(false)} />
+      </Folha>
       <Folha aberta={aberto !== null} titulo={aberto ? nomeDe(aberto) : ''} aoFechar={() => setPessoaAberta(null)}>
         {aberto && (
           <Acoes membro={aberto} remover={!!pessoaAberta?.remover} aoTerminar={(foi) => { sumindo.current = foi ? tocado.current : null; setPessoaAberta(null); }} />

@@ -9,6 +9,7 @@ import { arrumarCampos, arrumarLista, conferirEstrutura, conferirTamanho, igual,
 import { nomeOuEmail } from '../dominio/convite';
 import { tituloItem } from '../dominio/item';
 import { MODELOS } from '../dominio/modelos';
+import { exigirNome, NOME_MAXIMO } from '../dominio/nome';
 import type { Espaco, Item, Lista, Papel } from '../dominio/tipos';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
 import { acompanhar, type Fonte } from './escuta';
@@ -16,7 +17,7 @@ import { db } from './firebase';
 import { ler, prepararCopia, type Ref } from './itens';
 import { enviar, type Json } from './pendentes';
 
-export const NOME_MAXIMO = 80;
+export { NOME_MAXIMO };
 
 export interface SituacaoListas {
   /** O servidor já respondeu. Antes disso, "não há listas" pode ser só a cópia do aparelho, incompleta. */
@@ -177,12 +178,6 @@ function exigirEmpresa() {
   const atual = empresaAberta();
   if (!atual) throw new Error('Nenhuma empresa aberta');
   return { e: `empresas/${atual.empresa.id}`, uid: atual.eu.uid, atual };
-}
-
-function exigirNome(nome: string): string {
-  const limpo = nome.trim();
-  if (!limpo || limpo.length > NOME_MAXIMO) throw new RangeError('Nome vazio ou comprido demais');
-  return limpo;
 }
 
 /** Só organizador pode. */

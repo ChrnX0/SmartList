@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { criarEspaco, criarLista, NOME_MAXIMO, useEspacos, useSituacaoListas } from '../../dados/listas';
 import { MODELOS } from '../../dominio/modelos';
+import { erroNoNome } from '../../dominio/nome';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
 import { Campo, Escolha } from '../../ui/Campo';
@@ -61,7 +62,7 @@ export function NovaLista({ eu, busca }: { eu: EmpresaAtual['eu']; busca: string
 
   function criar(e: FormEvent) {
     e.preventDefault();
-    const falta = !nome.trim() ? 'nome' : !espaco && !nomeEspaco.trim() ? 'espaco' : null;
+    const falta = erroNoNome(nome, '') ? 'nome' : !espaco && erroNoNome(nomeEspaco, '') ? 'espaco' : null;
     setErro(falta);
     if (falta) return (falta === 'nome' ? campo : campoEspaco).current?.focus();
     const id = criarLista(espaco?.id ?? criarEspaco(nomeEspaco), nome, base!);

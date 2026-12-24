@@ -34,21 +34,14 @@ Você vai precisar de uma conta Google, da sua conta no GitHub, de um cartão e 
 
 Abra um bloco de notas para guardar os valores públicos. **Não anote o arquivo JSON nele.**
 
-## 1. Juntar o código na `main`
+## 1. Conferir o código na `main`
 
-Página oficial: [Merging a pull request](https://docs.github.com/en/github/collaborating-with-issues-and-pull-requests/merging-a-pull-request)
+**Por quê:** o Cloudflare publica o que está na `main`, a versão oficial do código. Ele já está lá; aqui você só confere.
 
-**Por quê:** o Cloudflare publica o que está na `main`, a versão oficial do código. Hoje ela está vazia; sem este passo não há app para publicar.
+1. Abra o repositório SmartList no GitHub. → A lista de pastas e arquivos, com `main` escrito no alto.
+2. Confira que `src` e `docs` aparecem na lista. → As duas pastas. Se faltar alguma, pare e pergunte.
 
-1. Abra o repositório SmartList no GitHub e clique em **Pull requests**. → Uma lista com a proposta de mudança.
-2. Abra a proposta. → Uma página com a descrição e, perto do fim, o resultado dos testes.
-3. Confira se os testes passaram. → Marcas verdes. Se houver vermelho, pare e pergunte.
-4. Se a proposta estiver como rascunho, clique em **Ready for review** (o nome pode variar). → O botão de juntar fica disponível.
-5. Clique em **Merge pull request**. → Um pedido de confirmação.
-6. Clique em **Confirm merge**. → A proposta aparece como **Merged**.
-7. Clique em **Code**. → Na `main` aparecem pastas como `src` e `docs`.
-
-O robô de testes (aba **Actions**) roda de novo e avisa "Nada foi publicado no Firebase". É o esperado: a chave só chega no passo 12.
+Na aba **Actions**, o robô de testes pode mostrar o aviso "Nada foi publicado no Firebase". É o esperado: a chave só chega no passo 12.
 
 ## 2. Criar o projeto no Firebase
 

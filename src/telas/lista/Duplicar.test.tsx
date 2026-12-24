@@ -87,6 +87,14 @@ test('erro ao criar a cópia: a tela diz, e dá para tentar de novo', async () =
   expect(banco.foiPara).toEqual(['/lista/nova']);
 });
 
+test('nome que não dá para ver é recusado na tela, sem buscar nem copiar', () => {
+  abrir(PEDIDO, PRODUTOS);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nome da lista nova' }), { target: { value: ' \u200B' } });
+  duplicar();
+  expect(screen.getByText('Digite o nome da lista.')).toBeTruthy();
+  expect(screen.queryByText('Buscando os itens…')).toBeNull();
+});
+
 test('sair da tela durante a busca dos itens cancela a cópia', async () => {
   const { unmount } = abrir(PEDIDO, PRODUTOS);
   duplicar();

@@ -38,4 +38,6 @@ export function useEnvio(explicar: (falha: unknown) => string) {
 /** A gravação não saiu por causa da internet, e não porque o servidor recusou? */
 export const faltouInternet = (falha: unknown) =>
   !navigator.onLine || (falha as Falha)?.code === 'unavailable';
+/** O servidor respondeu que não: o app não sabe o motivo. */
+export const recusado = (falha: unknown) => (falha as Falha)?.code === 'permission-denied';
 export const semResposta = (falha: unknown) => (falha as Falha)?.code === 'deadline-exceeded';

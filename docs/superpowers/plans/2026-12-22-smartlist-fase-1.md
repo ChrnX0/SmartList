@@ -659,6 +659,14 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 
 **Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
 
+**Adiados na última revisão, conferidos no código e no CI:**
+- **O app pode ir ao ar antes das regras.** O Cloudflare publica a `main` sem esperar o GitHub, que só publica as regras depois dos testes. Numa versão futura que dependa de regra nova, o app novo tem gravações recusadas até as regras chegarem; se os testes falharem, elas não chegam.
+- **Nome e foto ficam como eram na entrada.** O app só os copia da conta Google ao criar a empresa ou aceitar o convite. Quem muda o nome ou a foto depois continua aparecendo com os antigos.
+- **O convite exige o endereço exato da conta.** Só maiúsculas e minúsculas não importam. Com um apelido ou com pontos a mais no Gmail, o convite é criado, mas a pessoa nunca o vê.
+- **Rodar de novo um CI antigo da `main` publica as regras e as funções daquela versão.** As atuais são trocadas pelas antigas, sem aviso, até a próxima publicação.
+- **Login com `authDomain` próprio.** Se um dia os arquivos de login do Firebase forem copiados para o site, rever `X-Frame-Options: DENY` em `public/_headers`: o login enquadra uma dessas páginas e deixaria de funcionar.
+- **As regras não limitam o tamanho do nome da empresa nem recusam nome vazio.** Quem confere é o app. Só um organizador, por fora do app, conseguiria gravar um nome assim, e só na própria empresa.
+
 **Avaliadas na Tarefa 13, com prova, sem mudar o código naquela tarefa:**
 
 | Onde | O defeito existe? | Consequência | Recomendação |

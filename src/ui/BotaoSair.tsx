@@ -4,6 +4,7 @@ import { filaEnviada, sair, sairMesmoAssim } from '../dados/sessao';
 import { TextoRecusas } from './AvisoRecusa';
 import { Botao } from './Botao';
 import estilos from './BotaoSair.module.css';
+import { ignorarSegundoToque, pontoDe, type Ponto } from './toqueDuplo';
 
 function textoPendentes(pendentes: number, incerto: boolean, conferindo: boolean): string {
   if (pendentes === 1) return '1 alteração ainda não foi enviada. Se sair agora, ela será perdida.';
@@ -35,7 +36,8 @@ export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
     setAberto(false);
   }
 
-  async function tentar(acao: () => Promise<unknown>) {
+  /** `ponto`: onde foi o toque. "Sair e perder" pode aparecer debaixo do dedo, e um toque duplo perderia tudo. */
+  async function tentar(acao: () => Promise<unknown>, ponto: Ponto | null) {
     if (saindo) return;
     setErro(false);
     setSaindo(true);
@@ -47,6 +49,7 @@ export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
       filaEnviada().then(() => setIncerto(false), () => {});
       setAberto(true);
       dialogo.current?.showModal();
+      if (ponto) ignorarSegundoToque(ponto); // conta daqui, porque a pergunta pode demorar a aparecer
     } catch (falha) {
       console.error(falha);
       setErro(true);
@@ -59,7 +62,7 @@ export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
   return (
     <>
       {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
-      <Botao aria-disabled={saindo} onClick={() => tentar(() => sair(avisos.length > 0))}>{saindo ? 'Saindo…' : 'Sair'}</Botao>
+      <Botao aria-disabled={saindo} onClick={(e) => tentar(() => sair(avisos.length > 0), pontoDe(e))}>{saindo ? 'Saindo…' : 'Sair'}</Botao>
       {erro && <p role="alert">Não foi possível sair. Tente de novo.</p>}
       <dialog ref={dialogo} className={estilos.dialogo} aria-labelledby="sair-aviso" onClose={() => setAberto(false)}>
         {aberto && (
@@ -73,9 +76,9 @@ export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
             <div className={estilos.acoes}>
               <Botao principal onClick={fechar}>Continuar aqui</Botao>
               <Botao
-                onClick={() => {
+                onClick={(e) => {
                   fechar();
-                  void tentar(sairMesmoAssim);
+                  void tentar(sairMesmoAssim, pontoDe(e));
                 }}
               >
                 {perde ? 'Sair e perder' : 'Sair'}

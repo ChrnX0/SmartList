@@ -1,6 +1,6 @@
 # Ensaio geral: antes de a equipe usar
 
-Este guia testa o SmartList de verdade, com três celulares e uma empresa de mentira. Reserve uma hora e meia. Faça na ordem.
+Este guia testa o SmartList de verdade, com três celulares e pedidos de mentira. A empresa é a de verdade: a equipe vai trabalhar nela depois. Reserve uma hora e meia. Faça na ordem.
 
 **Como ler:** cada linha é uma ação. Depois da seta (→) está o que deve aparecer. Se aparecer outra coisa, veja **Se falhar** no fim de cada parte e anote o que viu.
 
@@ -11,9 +11,10 @@ Conferido no código e na documentação oficial em 23/12/2026. Nenhum destes pa
 1. Contas, app no ar e funções publicadas: [criar-contas.md](criar-contas.md).
 2. Partes 1 a 6 deste guia, no endereço `nome.pages.dev`.
 3. Endereço definitivo: [dominio.md](dominio.md).
-4. Repetir a parte 2 no endereço novo.
-5. Só então convidar a equipe e mandar [primeiros-passos.md](primeiros-passos.md).
-6. Depois de um dia de uso, a parte 7.
+4. Repetir a parte 2 no endereço novo, **sem criar a empresa outra vez**: ela já existe. A parte 2 diz o que pular.
+5. Limpar o que foi de teste: **Depois do ensaio**, no fim deste guia.
+6. Só então convidar a equipe e mandar [primeiros-passos.md](primeiros-passos.md).
+7. Depois de um dia de uso, a parte 7.
 
 > **As funções precisam estar no ar antes de alguém usar o app.** São elas que levam o acesso de uma lista a cada pessoa. Sem elas, quem aceita um convite pode não ver nada, e as listas não ganham data de conclusão.
 
@@ -28,7 +29,9 @@ Conferido no código e na documentação oficial em 23/12/2026. Nenhum destes pa
 
 ## 2. Preparar os três celulares
 
-Você precisa de três contas Google. Uma delas pode ser a sua.
+Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas são de teste e saem da empresa no fim.
+
+**Repetindo no endereço novo?** Faça só os dois primeiros itens, logo abaixo da tabela: instalar o app e entrar. A empresa já existe e as três contas já estão nela: depois de entrar, cada celular mostra as listas de antes.
 
 | Celular | Quem faz de conta que é | Conta |
 |---|---|---|
@@ -38,7 +41,22 @@ Você precisa de três contas Google. Uma delas pode ser a sua.
 
 1. Nos três, instale o app: passo 13 do guia das contas. → O ícone do SmartList em cada um.
 2. Nos três, abra **pelo ícone** e toque em **Entrar com Google**. → O nome da pessoa aparece.
-3. No celular 1, digite `Teste` em **Nome da empresa** e toque em **Criar empresa**. → A tela da empresa.
+3. No celular 1, digite o nome da sua empresa em **Nome da empresa** e toque em **Criar empresa**. → A tela da empresa. Errou o nome? No fim da tela, toque em **Mudar nome**.
+
+### Fechar a criação de empresas
+
+**Por quê:** sem isto, qualquer pessoa com conta Google pode criar uma empresa no seu projeto, e quem paga é você. Faça uma vez só; vale também no endereço novo. Página oficial: [Add data in the console](https://firebase.google.com/docs/firestore/using-console).
+
+1. No computador, abra o Firestore na aba **Data** e clique em **Add collection**, na primeira coluna (pode aparecer como **Start collection**). → Um campo para o nome da coleção.
+2. Digite `sistema` e clique em **Next**. → Os campos do primeiro documento.
+3. Em **Document ID**, digite `criacao`, sem acento. Em **Field**, `fechada`. Em **Type**, escolha **boolean**. Em **Value**, **true** (os nomes dos campos podem variar). → Os quatro preenchidos. Com `string` no lugar de `boolean`, não fecha.
+4. Clique em **Save**. → `sistema` > `criacao` > `fechada: true`.
+5. Para conferir, no celular 2, que ainda não tem empresa: digite um nome em **Nome da empresa** e toque em **Criar empresa**. → "A criação de empresas pode estar fechada." Se a empresa nascer, confira os nomes e o tipo do item 3 e conte no chat.
+
+**Para desfazer:** troque `fechada` para **false** ou apague o documento `criacao`, no menu dele > **Delete document**. → Qualquer conta volta a poder criar. Quem já está na empresa não sente diferença, com a criação aberta ou fechada.
+
+### Convidar as duas contas de teste
+
 4. Em **Pessoas**, digite o e-mail da Loja A e toque em **Convidar**. Repita com o da Fábrica. → Os dois em "Convidados que ainda não entraram".
 5. Nos celulares 2 e 3, toque em **Aceitar convite**. → "Nenhuma lista foi liberada para você ainda."
 
@@ -79,7 +97,8 @@ Você precisa de três contas Google. Uma delas pode ser a sua.
 3. Toque no aviso. → O app abre na lista certa.
 4. Feche o app de novo. No celular 1, inclua três itens seguidos. → Um aviso só, "3 novidades em…".
 5. No celular 2, abra o app e toque em **Sair**. No celular 3, dê baixa num item. → Nada chega ao celular 2.
-6. Anote se apareceu algum aviso genérico, do tipo "este site foi atualizado em segundo plano".
+6. No celular 2, toque em **Entrar com Google** e escolha a mesma conta. → As listas de antes. A parte 6 precisa dele.
+7. Anote se apareceu algum aviso genérico, do tipo "este site foi atualizado em segundo plano".
 
 **Se falhar:** não há botão **Receber avisos**? Falta uma chave: passo 9 do guia das contas. O aviso não chega? Veja se o Android não está economizando bateria do Chrome e se as notificações do SmartList estão ligadas. Depois anote e mande no chat.
 
@@ -133,5 +152,11 @@ Os testes automáticos usam um Firebase de mentira e um Chrome de computador. S�
 
 ## Depois do ensaio
 
-1. Arquive as listas de teste, em **Arquivar lista**. → Elas saem do início. Nada é apagado.
-2. Conte no chat o que falhou, com o número da parte e do item.
+Faça depois de repetir a parte 2 no endereço novo e antes de convidar a equipe. Os itens 1 a 4 são no celular 1.
+
+1. Abra cada lista do ensaio (`Pedido · Loja A`, `Teste de 20` e `Produtos`) e toque em **Arquivar lista**. → Elas saem do início e ficam em **Arquivadas**. Nada é apagado.
+2. No espaço `Fábrica`, toque em **Compartilhar** > **Arquivar espaço** e volte. Repita com o espaço `Loja A`. → Os dois saem do início. Por quê: a equipe vai criar os dela, e haveria dois com o mesmo nome.
+3. No início, em **Pessoas**, ache a conta que fez a Loja A e toque em **Alterar** > **Remover da empresa** > **Remover**. → Ela sai da lista de pessoas.
+4. Repita com a conta que fez a Fábrica. → Em **Pessoas**, só você.
+5. Olhe os celulares 2 e 3, com internet. → "Você não faz mais parte de", com o nome da empresa, e nenhuma lista.
+6. Conte no chat o que falhou, com o número da parte e do item.

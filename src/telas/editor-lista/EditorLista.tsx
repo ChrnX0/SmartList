@@ -14,6 +14,7 @@ import { Icone } from '../../ui/Icone';
 import linhas from '../../ui/Linhas.module.css';
 import { voltar } from '../../ui/rota';
 import { Topo } from '../../ui/Topo';
+import { useRascunho } from '../../ui/useRascunho';
 import estilos from '../inicio/Inicio.module.css';
 import { EsperarLista, SairSemSalvar, useLista } from '../lista/SemLista';
 import { descreverCampo, emPalavras, NOMES_TIPOS } from '../lista/textos';
@@ -42,19 +43,6 @@ function SubirDescer({ nome, primeiro, ultimo, aoMover }: { nome: string; primei
 
 function Opcoes({ valor, aoMudar }: { valor: string; aoMudar: (v: string) => void }) {
   return <CampoLongo rotulo="Opções, uma em cada linha" value={valor} onChange={(e) => aoMudar(e.target.value)} />;
-}
-
-/**
- * O que a pessoa digita por cima de um valor que outra pode mudar com a folha aberta. Sem tocar, acompanha o valor atual;
- * `mudou` compara com o que ela viu ao começar a digitar.
- */
-function useRascunho(atual: string) {
-  const [digitado, setDigitado] = useState<{ visto: string; texto: string } | null>(null);
-  return {
-    texto: digitado?.texto ?? atual,
-    mudou: !!digitado && digitado.texto !== digitado.visto,
-    escrever: (texto: string) => setDigitado((d) => ({ visto: d?.visto ?? atual, texto })),
-  };
 }
 
 type MudancaCampo = Partial<Pick<CampoLista, 'nome' | 'opcoes'>>;

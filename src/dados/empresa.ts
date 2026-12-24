@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import { lerEmail, nomeOuEmail } from '../dominio/convite';
+import { exigirNome } from '../dominio/nome';
 import type { Convite, Empresa, Membro } from '../dominio/tipos';
 import { esquecerCancelamento, registrarCancelamento, registrarSemEfeito } from './cancelamentos';
 import { chaveEscondidos, criacaoDosConvites, gravarEscondidos, lerEscondidos, type Escondidos } from './escondidos';
@@ -629,14 +630,14 @@ async function gravarOuConferir(cadastro: DocumentReference, gravar: (t: Transac
 export function criarEmpresa(nome: string): Promise<string> {
   const usuario = exigirUsuario();
   return umaSoVez(`${usuario.uid}/criar`, async () => {
-    if (!nome.trim()) throw new RangeError('Empresa sem nome');
+    const limpo = exigirNome(nome);
     const estado = d;
     // O mesmo endereço em toda tentativa: se a primeira valeu sem o app saber, a segunda não cria outra empresa.
     const id = (estado.idNova ??= doc(collection(db, 'empresas')).id);
     const empresa = doc(db, `empresas/${id}`);
     const cadastro = doc(empresa, 'membros', usuario.uid);
     await entrarNaEmpresa(cadastro, async (t) => {
-      t.set(empresa, { nome: nome.trim(), criadoPor: usuario.uid, criadoEm: serverTimestamp() });
+      t.set(empresa, { nome: limpo, criadoPor: usuario.uid, criadoEm: serverTimestamp() });
       t.set(cadastro, meuCadastro(usuario, true));
     });
     estado.idNova = null;
@@ -668,6 +669,16 @@ export function aceitarConvite(c: ConviteRecebido): Promise<void> {
 function exigirEmpresa(): EmpresaAtual {
   if (!situacao.atual) throw new Error('Nenhuma empresa aberta');
   return situacao.atual;
+}
+
+/**
+ * Só organizador pode. Se dois mudam, vale o último que chegar ao servidor. Nome que não serve lança `RangeError`.
+ * Os convites que já saíram continuam com o nome antigo: ele diz o que quem convidou informou naquele dia.
+ */
+export function renomearEmpresa(nome: string): void {
+  const caminho = `empresas/${exigirEmpresa().empresa.id}`;
+  const limpo = exigirNome(nome);
+  enviar({ caminho, descricao: `Mudança do nome da empresa para ${limpo}`, esperado: { nome: limpo } }, () => updateDoc(doc(db, caminho), { nome: limpo }));
 }
 
 /** O cadastro de outra pessoa. As regras não deixam o organizador mexer no próprio: a empresa ficaria sem nenhum. */

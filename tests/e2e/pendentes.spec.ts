@@ -101,6 +101,7 @@ test('sair mesmo assim descarta o que não foi enviado, sem aviso na volta', asy
   await semInternet(context, page, true);
   await baixar(page, ref, 2000);
   await botaoSair(page).click();
+  await page.waitForTimeout(550); // o app ignora um segundo toque logo que a pergunta abre
   await page.getByRole('button', { name: 'Sair e perder' }).click();
   await expect(botaoEntrar(page)).toBeVisible();
   expect(await guardadoNoAparelho(page)).not.toContain(uid);
@@ -231,8 +232,10 @@ test('recusa com o aviso de sair aberto aparece nele, e não some sem a pessoa v
   await dialogo.getByRole('button', { name: 'Continuar aqui' }).click();
   await expect(page.getByText(recusa)).toBeVisible();
   // Sair com a recusa ainda na tela mostra de novo antes de apagar.
+  await page.waitForTimeout(550);
   await botaoSair(page).click();
   await expect(dialogo).toContainText(recusa);
+  await page.waitForTimeout(550);
   await dialogo.getByRole('button', { name: 'Sair', exact: true }).click();
   await expect(botaoEntrar(page)).toBeVisible();
 });

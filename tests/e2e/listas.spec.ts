@@ -79,13 +79,17 @@ test('organizadora cria espaço e lista dentro dele; nome vazio é recusado e o 
   await botao(page, 'Criar').click();
   await expect(page.getByText('Digite o nome do espaço.')).toBeVisible();
   await expect(nome).toBeFocused();
+  await nome.fill('\u200B'); // um caractere que ninguém vê também não é nome
+  await expect(page.getByText('Digite o nome do espaço.')).toBeHidden();
+  await botao(page, 'Criar').click();
+  await expect(page.getByText('Digite o nome do espaço.')).toBeVisible();
   await nome.fill('Loja A');
   await nome.press('Enter');
   await expect(titulo(page, 'Loja A')).toBeVisible();
 
   await elo(page, 'Criar lista em Loja A').click();
   await page.getByRole('list', { name: 'Escolha um modelo' }).getByRole('button', { name: 'Lista vazia' }).click();
-  await nomeLista(page).fill('   ');
+  await nomeLista(page).fill(' \u200B ');
   await botao(page, 'Criar lista').click();
   await expect(page.getByText('Digite o nome da lista.')).toBeVisible();
   await expect(nomeLista(page)).toBeFocused();
