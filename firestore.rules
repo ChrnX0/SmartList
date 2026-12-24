@@ -406,6 +406,44 @@ service cloud.firestore {
           allow create: if logado() && registroValido() && enderecoValido() && itemAponta();
           // Alterar e apagar não existem: o histórico é a prova da conta.
         }
+
+        // ---------- Visões ----------
+        // Um jeito de ver a lista guardado com nome: filtros, ordem, grupos e colunas. Não muda a lista nem os itens.
+
+        match /visoes/{visaoId} {
+          function visaoValida() {
+            let ver = depois().ver;
+            return temExatamente(depois(), ['nome', 'dono', 'equipe', 'ver'])
+              && textoPreenchido(depois().nome) && depois().nome.size() <= 80 // o mesmo limite está em src/dominio/nome.ts
+              && depois().dono is string && depois().equipe is bool
+              && ver is map && temExatamente(ver, ['so', 'ordem', 'esconde', 'grupos'])
+              && ver.so is map && ver.so.size() <= 100
+              && (ver.ordem == null || ver.ordem is map)
+              && ver.esconde is list && ver.esconde.size() <= 100
+              && (ver.grupos == null || (ver.grupos is list && ver.grupos.size() <= 100));
+          }
+
+          function minha() { return antes().dono == request.auth.uid; }
+
+          // Guardar só para si é de qualquer um que recebeu a lista. O que aparece para a equipe pede papel de editor.
+          function podeGuardar() { return depois().equipe ? temPapel(['editor']) : leHistorico(); }
+
+          // Um organizador acerta a visão da equipe que outra pessoa fez, mas não a tira da equipe: ela ficaria presa a quem
+          // a criou. Editor não mexe na dos outros: um toque sem querer mudaria a tela de todos.
+          function podeMudar() {
+            return depois().dono == antes().dono && podeGuardar()
+              && (minha() || (antes().equipe == true && depois().equipe == true && eu().organizador == true));
+          }
+
+          // A da equipe é de quem recebeu a lista; a outra, só de quem guardou, nem organizador lê. Uma busca precisa pedir
+          // por `equipe` ou por `dono`. Sem o documento, a resposta é "não existe": é como o app confere que apagou.
+          allow read: if logado() && leHistorico()
+            && (resource == null || antes().equipe == true || minha());
+          allow create: if logado() && visaoValida() && depois().dono == request.auth.uid && podeGuardar();
+          allow update: if logado() && visaoValida() && podeMudar();
+          allow delete: if logado() && leHistorico()
+            && (minha() || (antes().equipe == true && eu().organizador == true));
+        }
       }
     }
   }
