@@ -2,7 +2,7 @@
 // O service worker, o aviso na tela do aparelho, a entrega do push (pelo depurador do Chromium) e o banco são de verdade.
 import { expect, test, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
 import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
-import { abrir, abrirMenu, botao, elo, entrarComo, espaco, fecharFolha, itemDe, ler, lista, membro, montar, pessoa, semInternet, semRegras, titulo, uidDe } from './apoio';
+import { abrir, abrirMenu, botao, entrarComo, espaco, irParaConta, itemDe, itemNaTela, ler, lista, membro, montar, naLateral, pessoa, sair, semInternet, semRegras, titulo, uidDe } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
 // O Chromium inteiro, e não a versão enxuta que o Playwright usa sem tela: ela nega os avisos sempre.
@@ -112,17 +112,17 @@ async function comPedido(page: Page, organizador = false) {
   const uid = await abrir(page, pessoa('Ana'));
   const docs = { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid]), 'listas/l2': lista([uid], { nome: 'Compras' }), 'listas/l1/itens/i1': itemDe(uid, { produto: 'Morango' }, 6) };
   const e = await montar([membro(uid, 'Ana', organizador)], docs);
-  await elo(page, 'Pedido da semana').click();
-  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
+  await naLateral(page, 'Pedido da semana').click();
+  await expect(itemNaTela(page, 'Morango')).toBeVisible();
   return { uid, e, empresaId: e.split('/')[1]! };
 }
-const recado = (page: Page) => page.getByRole('main').getByRole('status').filter({ hasText: /avis|notifica/i });
+const recado = (page: Page) => page.getByRole('dialog', { name: 'Esta lista' }).locator('.avisar').getByRole('status');
+const quero = (page: Page) => page.getByRole('checkbox', { name: 'Me avisar quando alguém mexer' });
 async function ligar(page: Page) {
   await abrirMenu(page);
-  await botao(page, 'Receber avisos').click();
-  await expect(recado(page)).toContainText('Avisos ligados');
-  await page.waitForTimeout(600); // o app ignora um segundo toque logo em seguida no mesmo lugar
-  await fecharFolha(page);
+  await quero(page).click();
+  await expect(quero(page)).toBeChecked();
+  await page.keyboard.press('Escape');
 }
 
 test('abrir o app não pergunta nem baixa o módulo; o toque pergunta e liga em todas as empresas', async ({ page, context }) => {
@@ -132,12 +132,12 @@ test('abrir o app não pergunta nem baixa o módulo; o toque pergunta e liga em 
   const { uid, e } = await comPedido(page);
   const outra = await montar([membro(uid, 'Ana')], {}, 'Outra Empresa');
   await abrirMenu(page);
-  await expect(botao(page, 'Receber avisos')).toBeVisible();
-  await page.goto('/');
+  await expect(quero(page)).not.toBeChecked();
+  await page.goto('/equipe');
   await expect(page.getByLabel('Empresa')).toBeVisible(); // as duas chegaram
   await page.goto('/lista/l1');
   await abrirMenu(page);
-  await expect(recado(page)).toContainText('toque em Permitir');
+  await expect(quero(page)).not.toBeChecked();
   expect(await doTeste(page, 'perguntas')).toBeNull();
   expect(baixados).toEqual([]);
   expect(google.pedidos).toEqual([]);
@@ -151,12 +151,12 @@ test('abrir o app não pergunta nem baixa o módulo; o toque pergunta e liga em 
 
   // Desligar só esta lista: o aparelho continua ligado, e a outra lista também.
   await abrirMenu(page);
-  await botao(page, 'Parar avisos desta lista').click();
-  await expect(recado(page)).toHaveText('Os avisos desta lista estão desligados.');
+  await quero(page).click();
+  await expect(quero(page)).not.toBeChecked();
   await expect.poll(async () => (await ler(`${e}/membros/${uid}`))!.avisos).toEqual({ l1: false });
   await page.goto('/lista/l2');
   await abrirMenu(page);
-  await expect(recado(page)).toContainText('Avisos ligados');
+  await expect(quero(page)).toBeChecked();
 
   // Entrou em mais uma empresa: na próxima abertura, o aparelho é ligado lá também, sem perguntar.
   const nova = await montar([membro(uid, 'Ana')], {}, 'Terceira');
@@ -220,7 +220,6 @@ test('toque com o app aberto: troca de lista e de empresa sem recarregar, e espe
   await expect(page.getByText(ADIADO)).toBeAttached();
   await expect(page.getByLabel('Produto')).toHaveValue('Coco');
   await botao(page, 'Fechar').first().click();
-  await botao(page, 'Descartar').click();
   await botao(page, 'Abrir').click();
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
   await expect(page.getByText(ADIADO)).toHaveCount(0);
@@ -239,8 +238,8 @@ for (const modo of ['Sair', 'Sair sem internet', 'sessão que acabou sozinha'] a
     if (modo === 'Sair sem internet') await semInternet(page, true);
     if (modo === 'sessão que acabou sozinha') await page.evaluate(() => window.bancada!.derrubarSessao());
     else {
-      await botao(page, 'Voltar').click();
-      await botao(page, 'Sair').click();
+      await page.goBack();
+      await sair(page);
     }
     await expect(botao(page, /Entrar com/)).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => naBarra(context)).toEqual([]);
@@ -263,9 +262,9 @@ for (const modo of ['Sair', 'Sair sem internet', 'sessão que acabou sozinha'] a
     await expect(botao(page, 'Sair')).toBeVisible({ timeout: 15_000 });
     const uidBia = await uidDe(page);
     await montar([membro(uidBia, 'Bia')], { 'espacos/s1': espaco('Loja B'), 'listas/l1': lista([uidBia], { nome: 'Pedido de Bia' }) });
-    await elo(page, 'Pedido de Bia').click();
+    await naLateral(page, 'Pedido de Bia').click();
     await abrirMenu(page);
-    await expect(botao(page, 'Receber avisos')).toBeVisible(); // o que Ana ligou não vale para ela
+    await expect(quero(page)).not.toBeChecked(); // o que Ana ligou não vale para ela
     await ligar(page);
     await esconder(page);
     await entregar({ para: ana, empresaId, listaId: 'l1' });
@@ -333,14 +332,16 @@ const toqueNaPagina = (page: Page, empresaId: string, listaId: string) => page.e
 const ADIADO = 'Você tocou em um aviso. Termine aqui e depois toque em Abrir para ver a lista dele.';
 const NAO_PARTICIPA = 'Você não faz mais parte da empresa desse aviso.';
 
-test('toque no aviso da própria lista, no meio de algo em outra tela dela: o texto serve, e o digitado fica', async ({ page, context }) => {
+test('toque no aviso da própria lista, no meio de algo: já está nela, nada salta e o digitado fica', async ({ page, context }) => {
   await preparar(context);
   const { empresaId } = await comPedido(page, true);
-  await page.goto('/lista/l1/duplicar');
-  await page.getByRole('textbox').first().fill('Pedido novo');
+  await abrirMenu(page);
+  await botao(page, 'Duplicar').click();
+  await page.getByLabel('Nome da lista nova').fill('Pedido novo');
   await toqueNaPagina(page, empresaId, 'l1');
-  await expect(page.getByText(ADIADO)).toBeAttached();
-  await expect(page.getByRole('textbox').first()).toHaveValue('Pedido novo');
+  await page.waitForTimeout(500);
+  await expect(page.getByText(ADIADO)).toHaveCount(0);
+  await expect(page.getByLabel('Nome da lista nova')).toHaveValue('Pedido novo');
 });
 
 test('toque no aviso de uma empresa de que a pessoa saiu: explica, e nada salta quando ela volta', async ({ page, context }) => {
@@ -348,12 +349,13 @@ test('toque no aviso de uma empresa de que a pessoa saiu: explica, e nada salta 
   const { uid } = await comPedido(page);
   const outra = await montar([membro(uid, 'Ana')], { 'espacos/s1': espaco('Loja B'), 'listas/l9': lista([uid], { nome: 'Pedido B' }) }, 'Outra Empresa');
   const outraId = outra.split('/')[1]!;
-  await page.goto('/');
+  await page.goto('/equipe');
   await expect(page.getByLabel('Empresa')).toBeVisible();
   await semRegras((b) => deleteDoc(doc(b, `${outra}/membros/${uid}`)));
   await expect(page.getByLabel('Empresa')).toHaveCount(0);
+  await page.goto('/');
 
-  await elo(page, 'Pedido da semana').click();
+  await naLateral(page, 'Pedido da semana').click();
   await toqueNaPagina(page, outraId, 'l9');
   await expect(page.getByText(NAO_PARTICIPA)).toBeAttached();
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
@@ -378,10 +380,10 @@ test('a empresa do aviso só chega depois: com a pessoa no meio de algo, ela ofe
   const { uid } = await comPedido(page);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
-  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
+  await expect(itemNaTela(page, 'Morango')).toBeVisible();
   await semInternet(page, true);
   await page.reload(); // só com a cópia do aparelho: ainda não se sabe de quais empresas ela participa
-  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
+  await expect(itemNaTela(page, 'Morango')).toBeVisible();
   const outra = await montar([membro(uid, 'Ana')], { 'espacos/s1': espaco('Loja B'), 'listas/l9': lista([uid], { nome: 'Pedido B' }) }, 'Outra Empresa');
   await toqueNaPagina(page, outra.split('/')[1]!, 'l9');
   await expect(page.getByText(NAO_PARTICIPA)).toHaveCount(0);
@@ -392,7 +394,6 @@ test('a empresa do aviso só chega depois: com a pessoa no meio de algo, ela ofe
   await expect(page.getByLabel('Produto')).toHaveValue('Coco');
   await page.waitForTimeout(600); // ver "ligar"
   await botao(page, 'Fechar').first().click();
-  await botao(page, 'Descartar').click();
   await botao(page, 'Abrir').click();
   await expect(titulo(page, 'Pedido B')).toBeVisible();
 });
@@ -402,8 +403,8 @@ for (const avisos of ['desligados', 'ligados'] as const) {
     await preparar(context);
     const { uid: ana, e } = await comPedido(page);
     if (avisos === 'ligados') await ligar(page);
-    await botao(page, 'Voltar').click();
-    await expect(botao(page, 'Sair')).toBeVisible();
+    await page.goBack();
+    await irParaConta(page);
     // Conectado, mas nada volta. É diferente de estar sem internet, que falha na hora.
     await context.route(/^http:\/\/127\.0\.0\.1:8080\/|googleapis\.com/, () => {});
     const inicio = Date.now();
@@ -438,7 +439,7 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
   const { uid, e } = await comPedido(page);
   google.falhar = true;
   await abrirMenu(page);
-  await botao(page, 'Receber avisos').click();
+  await quero(page).click();
   await expect(recado(page)).toContainText('Não foi possível ligar os avisos. Tente de novo.', { timeout: 20_000 });
   expect(await aparelhos(e, uid)).toEqual([]);
   google.falhar = false;
@@ -447,7 +448,7 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
   await semInternet(page, true);
   await expect(recado(page)).toContainText('Sem internet, não dá para ligar os avisos.');
   await abrirMenu(page);
-  await expect(botao(page, 'Receber avisos')).toHaveAttribute('aria-disabled', 'true');
+  await expect(quero(page)).toBeDisabled();
   await semInternet(page, false);
   await ligar(page);
 
@@ -456,17 +457,17 @@ test('negado, falha do Google e sem internet: cada um diz o que fazer, e o resto
   await abrirMenu(page);
   await expect(recado(page)).toContainText('bloqueadas neste aparelho');
   await expect.poll(() => aparelhos(e, uid)).toEqual([]);
-  await expect(page.getByRole('button', { name: /^Morango(, [^:]+)?: falta/ })).toBeVisible();
+  await expect(itemNaTela(page, 'Morango')).toBeVisible();
 });
 
 test('quem nega vê como liberar, e o foco fica no botão', async ({ page, context }) => {
   await preparar(context, 'denied');
   const { uid, e } = await comPedido(page);
   await abrirMenu(page);
-  await botao(page, 'Receber avisos').focus();
-  await page.keyboard.press('Enter');
+  await quero(page).focus();
+  await page.keyboard.press('Space');
   await expect(recado(page)).toContainText('Informações do app');
-  await expect(botao(page, 'Já liberei')).toBeFocused();
+  await expect(quero(page)).toBeFocused();
   expect(await aparelhos(e, uid)).toEqual([]);
 });
 
@@ -478,14 +479,14 @@ for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
     await comPedido(page);
     await usarLetra(page, 'larga');
     await abrirMenu(page);
-    await expect(botao(page, 'Receber avisos')).toBeVisible();
+    await expect(quero(page)).not.toBeChecked();
     expect(await defeitos(page)).toEqual([]);
     await ligar(page);
     expect(await defeitos(page)).toEqual([]);
     await abrirMenu(page);
     expect(await defeitos(page)).toEqual([]);
     await page.evaluate(() => { localStorage.setItem('teste:permissao', 'denied'); document.dispatchEvent(new Event('visibilitychange')); });
-    await expect(botao(page, 'Já liberei')).toBeVisible();
+    await expect(recado(page)).toContainText('Informações do app');
     expect(await defeitos(page)).toEqual([]);
   });
 }

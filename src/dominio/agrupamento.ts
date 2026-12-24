@@ -48,7 +48,7 @@ function posicaoNoNivel(
     campoFinal = campoRef;
   }
   const bruto = origem.valores[campoFinal.id];
-  const valor = textoDe(bruto);
+  const valor = bruto === false ? '' : textoDe(bruto); // desmarcado e nunca marcado são o mesmo
   if (!valor || (campoFinal.tipo === 'referencia' && !existe(campoFinal, valor))) return sem;
 
   let titulo = valor;
@@ -58,7 +58,7 @@ function posicaoNoNivel(
   } else if (campoFinal.tipo === 'pessoa') {
     titulo = nomes?.get(valor) ?? 'Pessoa removida'; // o uid nunca aparece na tela
   } else if (typeof bruto === 'boolean') {
-    titulo = bruto ? 'Sim' : 'Não';
+    titulo = nome;
   } else if (campoFinal.tipo === 'data') {
     titulo = valor.split('-').reverse().join('/');
     ordem = valor; // ano-mês-dia já fica em ordem de calendário

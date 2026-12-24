@@ -6,7 +6,6 @@ import { chromium, expect, type BrowserContext, type Page } from '@playwright/te
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, serverTimestamp, Timestamp, updateDoc, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore';
 import { arrumarCampos } from '../../src/dominio/estrutura';
-import { MODELOS } from '../../src/dominio/modelos';
 import type { Campo } from '../../src/dominio/tipos';
 
 export interface Pessoa {
@@ -141,7 +140,28 @@ export function pessoa(nome: string): Pessoa {
 }
 export const botao = (page: Page, nome: string | RegExp) => page.getByRole('button', { name: nome, exact: true });
 export const elo = (page: Page, nome: string | RegExp) => page.getByRole('link', { name: nome, exact: true });
+/** Abre a lista pelo menu. O botão traz junto uma amostra dos itens, por isso o nome é só o começo. */
+export const naLateral = (page: Page, nome: string) => page.locator('#lateral').getByRole('button', { name: new RegExp(`^${nome}`) });
+export const itemNaTela = (page: Page, nome: string) => page.locator('[data-item]').filter({ hasText: nome });
 export const titulo = (page: Page, nome: string) => page.getByRole('heading', { name: nome, exact: true });
+
+/**
+ * Quem tem empresa encontra o botão Sair em "Equipe e conta"; quem não tem, na primeira tela. Enquanto o app procura a empresa,
+ * a primeira tela também tem um Sair, que some quando ela chega: esse não serve.
+ */
+export async function irParaConta(page: Page) {
+  await page.bringToFront(); // com outra aba na frente, o navegador para de desenhar esta e o toque nunca acontece
+  await expect(async () => {
+    const conta = page.locator('#lateral .equipe, .ao-indice[href="/equipe"]').first();
+    if (await conta.isVisible()) await conta.click({ timeout: 1000 });
+    await expect(botao(page, 'Sair')).toBeVisible({ timeout: 500 });
+    expect(await page.getByText(/^(Procurando sua empresa|Sem internet, não dá para saber se)/).count()).toBe(0);
+  }).toPass({ timeout: 15_000 });
+}
+export async function sair(page: Page) {
+  await irParaConta(page);
+  await botao(page, 'Sair').click();
+}
 
 export async function semInternet(page: Page, sem: boolean) {
   await page.context().setOffline(sem);
@@ -190,60 +210,9 @@ export const itemDe = (uid: string, valores: DocumentData, pedida = 1, baixada =
   excluidoEm: null, criadoPor: uid, criadoEm: serverTimestamp(), ultimo: { id: 'h0', tipo: 'criacao', uid, em: Timestamp.now() }, ...mais,
 });
 
-// Uma linha por item: quem mexeu por último, produto, pedido, baixado e unidade.
-type Linha = [quem: string, produto: string, pedida: number, baixada: number, unidade: string];
-const PRODUTOS: [tipo: string, subtipo: string, linhas: Linha[]][] = [
-  ['Picolé', 'Tradicionais', [
-    ['B', 'Chocolate', 6, 2, 'caixa A'], ['C', 'Morango', 2, 0, 'caixa B'], ['D', 'Coco queimado com castanha', 1250, 0, 'unidade'], ['B', 'Limão', 8, 5, 'caixa A'],
-    ['C', 'Uva', 3, 0, 'caixa B'], ['C', 'Maracujá', 10, 12, 'caixa A'], ['B', 'Abacaxi', 4, 4, 'caixa B'],
-  ]],
-  ['Picolé', 'Skimos', [['D', 'Brigadeiro', 4, 0, 'caixa A'], ['B', 'Leite em pó', 10, 6, 'caixa A'], ['C', 'Paçoca', 2, 0, 'caixa B']]],
-  ['Sorvete de massa', 'Pote de 2 litros', [['C', 'Flocos', 24, 0, 'unidade'], ['B', 'Napolitano', 36, 12, 'unidade']]],
-  ['Sorvete de massa', 'Balde de 10 litros', [['D', 'Creme', 2.5, 0, 'balde']]],
-  ['Casquinhas', 'Pacotes', [['B', 'Casquinha crocante', 12500, 2000, 'unidade']]],
-];
-// O nome mais comprido e os maiores números que o app aceita.
-const GRANDES: typeof PRODUTOS = [['Casquinhas', 'Pacotes', [
-  ['C', 'Colherinha', 1e9, 0, 'unidade'], ['D', 'Guardanapo', 999_999_999.999, 0.001, 'unidade'],
-  ['D', 'Coco queimado com cobertura de chocolate branco e castanha', 1250, 0, 'unidade'], ['B', 'Canudo', 999_999_999.999, 1e9, 'unidade'],
-]]];
-const OPCOES: Record<string, string[]> = {
-  tipo: ['Picolé', 'Sorvete de massa', 'Casquinhas'], subtipo: ['Tradicionais', 'Skimos', 'Pote de 2 litros', 'Balde de 10 litros', 'Pacotes'],
-};
-
-/** Ana entra e abre a lista "Pedido Loja A", com os produtos acima. `numerosGrandes`: também os de medida extrema. */
-export async function abrirPedido(page: Page, { papel = 'editor', numerosGrandes = false }: { papel?: string; numerosGrandes?: boolean } = {}) {
-  const uid = await abrir(page, pessoa('Ana'));
-  const { campos, agrupamento, unidades } = MODELOS.pedidoLoja;
-  const itens = (numerosGrandes ? [...PRODUTOS, ...GRANDES] : PRODUTOS).flatMap(([tipo, subtipo, linhas]) => linhas.map(([quem, produto, pedida, baixada, unidade], i) =>
-    [`listas/l1/itens/${subtipo.length}-${i}-${produto.length}`, itemDe(quem, { produto, tipo, subtipo }, pedida, baixada, { unidade })] as const));
-  const e = await montar([membro(uid, 'Ana'), membro('B', 'Bia Nogueira'), membro('C', 'Caio Prado'), membro('D', 'Duda Reis')], {
-    'espacos/s1': espaco('Loja A'),
-    'listas/l1': lista([uid], {
-      nome: 'Pedido Loja A', papeis: { [uid]: papel }, agrupamento, unidades,
-      campos: campos.map((c, ordem) => ({ ...c, ordem, ...(OPCOES[c.id] && { opcoes: OPCOES[c.id] }) })),
-    }),
-    ...Object.fromEntries(itens),
-  });
-  await elo(page, 'Pedido Loja A').click();
-  await expect(page.getByRole('button', { name: /^Chocolate(, [^:]+)?: falta/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Concluídos/ })).toBeVisible(); // vem em outra busca, um pouco depois
-  return { e, uid };
-}
-
-/** O ⋯ da lista: compartilhar, campos, nome, arquivar e avisos. Já aberto, não toca de novo. */
+/** O menu que abre pelo nome da lista. Já aberto, não toca de novo. */
 export async function abrirMenu(page: Page) {
-  const menu = page.getByRole('dialog', { name: 'Opções da lista' });
-  if (!(await menu.isVisible())) await botao(page, 'Opções da lista').click();
+  const menu = page.getByRole('dialog', { name: 'Esta lista' });
+  if (!(await menu.isVisible())) await page.locator('#titulo button.titulo').click();
   await expect(menu).toBeVisible();
-}
-export async function fecharFolha(page: Page) {
-  await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-}
-/** Inclui o item que está na folha e a fecha: ela fica aberta para o próximo. */
-export async function incluirEFechar(page: Page) {
-  await botao(page, 'Incluir item').click();
-  await expect(page.getByRole('dialog').getByRole('status')).toContainText('na lista');
-  await fecharFolha(page);
 }

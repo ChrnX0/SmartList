@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { historico, item, lista } from '../../dominio/exemplos';
 import type { Campo, Valor } from '../../dominio/tipos';
-import { contarHistorico, detalhes, mostrarData, mostrarHora, mostrarQuando, type Nomes } from './textos';
+import { contarHistorico, mostrarData, mostrarHora, mostrarQuando, mostrarValor, type Nomes } from './textos';
 
 const HOJE = new Date(2026, 11, 23, 15, 0);
 const ANO = new Date().getFullYear();
@@ -66,8 +66,9 @@ test('dentro de uma frase, o dia vem sempre dito', () => {
   expect(mostrarQuando(new Date(2025, 0, 10, 14, 32), HOJE)).toBe('em 10/01/2025, 14:32');
 });
 
-test('embaixo do nome, o que o item tem além do nome, dos grupos e da quantidade', () => {
-  const i = item({ valores: { produto: 'p1', tipo: 'Massa', entrega: `${ANO}-01-12`, urgente: true, resp: 'u2', velho: 'A' } });
-  expect(detalhes(i, nomes())).toBe('Entrega: 12/01, Responsável: Bia, Urgente');
-  expect(detalhes(item({ valores: { urgente: false } }), nomes())).toBe('');
+test('dinheiro aparece como dinheiro, e o lugar do item tem frase própria', () => {
+  const preco: Campo = { id: 'v', nome: 'Valor', tipo: 'numero', formato: 'dinheiro' };
+  expect(mostrarValor(preco, 1490, nomes())).toBe('R$ 1.490,00');
+  expect(mostrarValor({ ...preco, formato: undefined }, 1490, nomes())).toBe('1490');
+  expect(mudanca('#lugar', null, 3)).toEqual(['Ana mudou o item de lugar']);
 });

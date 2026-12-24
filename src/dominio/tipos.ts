@@ -25,6 +25,16 @@ export interface Campo {
   listaRef?: string;
   listaRefNome?: string; // o nome da outra lista quando foi escolhida, para explicar a quem não pode mais lê-la
   removido?: boolean;
+  /** Na tabela, em pixels. Sem escolha, sai do tipo: ver `larguraDe`. */
+  largura?: number;
+  /** Os valores que pintam a linha do item. Numa data, `@atrasado` e `@hoje`. */
+  pinta?: string[];
+  /** Como o número aparece: `dinheiro` é "R$ 1.490,00". */
+  formato?: 'dinheiro';
+  /** Explicação para quem preenche. */
+  ajuda?: string;
+  /** Não aparece nas linhas, para ninguém. Na janela do item continua. */
+  escondido?: boolean;
   /** O lugar na tela; pode ter vírgula. A posição no banco não diz nada; só serve se faltar `ordem`: ver `arrumarCampos`. */
   ordem?: number;
 }
@@ -70,6 +80,24 @@ export interface Espaco {
   arquivado: boolean;
 }
 
+/** A mesma lista, vista de quatro jeitos. */
+export type Modo = 'tabela' | 'quadro' | 'galeria' | 'calendario';
+export interface Ordem { campoId: string; desc: boolean }
+
+/** A cara da lista e como ela abre para todos. Tudo é opcional: lista antiga não tem nada disto. */
+export interface Jeito {
+  cor?: number; // de 0 a 7
+  icone?: string;
+  modo?: Modo;
+  raia?: string; // o campo que separa o quadro
+  dia?: string; // o campo de data do calendário
+  ordem?: Ordem;
+  /** Uma lista de consulta, como Produtos: ninguém dá baixa nos itens. */
+  semBaixa?: boolean;
+  /** O lugar entre as outras listas; pode ter vírgula. */
+  lugar?: number;
+}
+
 export interface Lista {
   id: string;
   nome: string;
@@ -89,6 +117,7 @@ export interface Lista {
   concluidaEm: DataServidor;
   criadoPor: string;
   criadoEm: DataServidor;
+  jeito?: Jeito;
 }
 
 /** Um jeito de ver a lista, guardado com nome. `equipe`: aparece para todos que receberam a lista; senão, só para `dono`. */

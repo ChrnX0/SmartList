@@ -1,31 +1,8 @@
-import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
-import { situacao, tituloItem } from '../../dominio/item';
+import { tituloItem } from '../../dominio/item';
 import { estaVazio } from '../../dominio/nome';
-import { mostrarFalta, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
-import type { Campo, Historico, Item, Lista, TipoCampo, Valor } from '../../dominio/tipos';
-import type { ListasRef } from '../../dados/listas';
-
-export const NOMES_TIPOS: Record<TipoCampo, string> = {
-  texto: 'Texto', numero: 'Número', escolha: 'Escolha entre opções', data: 'Data', pessoa: 'Pessoa', marcacao: 'Sim ou não',
-  quantidade: 'Quantidade', referencia: 'Itens de outra lista',
-};
-
-/** O tipo do campo em palavras. No que puxa de outra lista, de qual, ou por que não dá para ler. */
-export function descreverCampo(campo: Campo, lista: Pick<Lista, 'referencias'>, refs: ListasRef): string {
-  if (campo.tipo !== 'referencia' || !campo.listaRef) return NOMES_TIPOS[campo.tipo];
-  const nome = refs.listas.get(campo.listaRef)?.nome ?? campo.listaRefNome;
-  if (referenciaSuspensa(campo, lista) || refs.negadas.has(campo.listaRef)) return textoSemAcesso(campo, nome);
-  return nome ? `Itens da lista ${nome}` : NOMES_TIPOS.referencia;
-}
-
-export const emPalavras = (nomes: string[]): string => new Intl.ListFormat('pt-BR').format(nomes);
-export const contar = (n: number): string => (n === 1 ? '1 item' : `${n} itens`);
-export const maiuscula = (texto: string): string => texto.charAt(0).toLocaleUpperCase('pt-BR') + texto.slice(1);
-/** Junta com vírgula o que não está vazio. */
-export const comVirgula = (...partes: string[]): string => partes.filter(Boolean).join(', ');
-
-/** "faltam 4 de 6". Antes da primeira baixa, só "faltam 6". */
-export const faltaDe = (i: Item): string => mostrarFalta(situacao(i).restante) + (i.baixada > 0 ? ` de ${mostrarQuantidade(i.pedida)}` : '');
+import { mostrarDinheiro, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
+import type { Campo, Historico, Item, Lista, Valor } from '../../dominio/tipos';
+import { LUGAR } from '../../dominio/ver';
 
 export const SEM_PESSOA = 'Pessoa removida';
 
@@ -60,7 +37,7 @@ export const mostrarQuando = (d: Date, hoje = new Date()): string =>
 export function mostrarValor(campo: Campo, valor: Valor | undefined, n: Nomes): string | null | undefined {
   if (valor === null || valor === undefined || estaVazio(String(valor))) return null;
   if (typeof valor === 'boolean') return valor ? 'Sim' : 'Não';
-  if (typeof valor === 'number') return mostrarNumero(valor);
+  if (typeof valor === 'number') return campo.formato === 'dinheiro' ? mostrarDinheiro(valor) : mostrarNumero(valor);
   if (campo.tipo === 'data') return mostrarData(valor);
   if (campo.tipo === 'pessoa') return n.pessoas.get(valor) ?? SEM_PESSOA;
   if (campo.tipo !== 'referencia') return valor.trim();
@@ -71,18 +48,6 @@ export function mostrarValor(campo: Campo, valor: Valor | undefined, n: Nomes): 
 /** Um valor como a pessoa escreveria para preencher o campo. */
 export const emTexto = (v: Valor | undefined): string =>
   (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'sim' : 'nao') : typeof v === 'number' ? mostrarNumero(v) : v);
-
-/** O que o item tem além do nome, da quantidade e dos grupos em que já está: "Fornecedor: Casa do Milho, Entrega: 12/01". */
-export function detalhes(i: Item, n: Nomes, esconde: string[] = []): string {
-  const comNome = ativos(n.lista.campos).find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
-  const grupos = n.lista.agrupamento.filter((g) => !g.campoRefId).map((g) => g.campoId);
-  return ativos(n.lista.campos).flatMap((c) => {
-    if (c === comNome || c.tipo === 'quantidade' || grupos.includes(c.id) || esconde.includes(c.id)) return [];
-    if (c.tipo === 'marcacao') return i.valores[c.id] === true ? [c.nome] : [];
-    const valor = mostrarValor(c, i.valores[c.id], n);
-    return valor ? [`${c.nome}: ${valor}`] : [];
-  }).join(', ');
-}
 
 /** O que cada registro do histórico conta, uma frase por mudança: "Ana deu baixa de 2". */
 export function contarHistorico(h: Historico, n: Nomes): string[] {
@@ -101,6 +66,7 @@ export function contarHistorico(h: Historico, n: Nomes): string[] {
 
 function contarMudanca(id: string, { de, para }: { de: Valor; para: Valor }, n: Nomes): string {
   const { campos } = n.lista;
+  if (id === LUGAR) return 'mudou o item de lugar';
   if (id === 'pedida') return `mudou ${campos.find((c) => c.tipo === 'quantidade')?.nome ?? 'Quantidade'} de ${mostrarQuantidade(Number(de))} para ${mostrarQuantidade(Number(para))}`;
   const campo = id === 'unidade' ? { id, nome: 'Unidade', tipo: 'texto' as const }
     : id === 'dataPedido' ? { id, nome: 'Data do pedido', tipo: 'data' as const } : campos.find((c) => c.id === id);

@@ -174,9 +174,12 @@ service cloud.firestore {
       match /listas/{listaId} {
 
         function listaValida() {
-          return temExatamente(depois(), ['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades',
+          let exigidos = ['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades',
               'papeis', 'papeisEspaco', 'leitores', 'leitoresRef', 'referencias', 'estruturaPor', 'duplicadaDe',
-              'arquivada', 'concluidaEm', 'criadoPor', 'criadoEm'])
+              'arquivada', 'concluidaEm', 'criadoPor', 'criadoEm'];
+          return depois().keys().hasAll(exigidos) && depois().keys().hasOnly(exigidos.concat(['jeito']))
+            // Cor, ícone, lugar e como a lista abre. Opcional: as listas de antes não têm.
+            && depois().get('jeito', {}) is map && depois().get('jeito', {}).size() <= 20
             && depois().nome is string && depois().espacoId is string && depois().campos is list
             && depois().agrupamento is list && depois().temQuantidade is bool && depois().unidades is list
             && papeisValidos(depois().papeis) && depois().leitores is list && depois().referencias is list
@@ -225,7 +228,7 @@ service cloud.firestore {
 
         function organizadorAltera() {
           return mudouSo(['nome', 'espacoId', 'campos', 'agrupamento', 'temQuantidade', 'unidades', 'papeis',
-              'leitores', 'referencias', 'estruturaPor', 'arquivada'])
+              'leitores', 'referencias', 'estruturaPor', 'arquivada', 'jeito'])
             && !camposDemais(antes().campos.size())
             && (assinouEstrutura()
               || !depois().diff(antes()).affectedKeys().hasAny(['campos', 'referencias', 'estruturaPor']))
@@ -233,10 +236,10 @@ service cloud.firestore {
             && (depois().espacoId == antes().espacoId || exists(caminhoEspaco()));
         }
 
-        // Quem criou renomeia e arquiva, enquanto ainda enxerga a lista.
+        // Quem criou renomeia, arquiva e muda a cara, enquanto ainda enxerga a lista.
         function criadorAltera() {
           return antes().criadoPor == request.auth.uid && request.auth.uid in antes().leitores
-            && mudouSo(['nome', 'arquivada']);
+            && mudouSo(['nome', 'arquivada', 'jeito']);
         }
 
         function podeAlterar() {
@@ -416,7 +419,10 @@ service cloud.firestore {
             return temExatamente(depois(), ['nome', 'dono', 'equipe', 'ver'])
               && textoPreenchido(depois().nome) && depois().nome.size() <= 80 // o mesmo limite está em src/dominio/nome.ts
               && depois().dono is string && depois().equipe is bool
-              && ver is map && temExatamente(ver, ['so', 'ordem', 'esconde', 'grupos'])
+              && ver is map && ver.keys().hasAll(['so', 'ordem', 'esconde', 'grupos'])
+              && ver.keys().hasOnly(['so', 'ordem', 'esconde', 'grupos', 'modo', 'raia', 'dia'])
+              && ver.get('modo', 'tabela') in ['tabela', 'quadro', 'galeria', 'calendario']
+              && ver.get('raia', '') is string && ver.get('dia', '') is string
               && ver.so is map && ver.so.size() <= 100
               && (ver.ordem == null || ver.ordem is map)
               && ver.esconde is list && ver.esconde.size() <= 100

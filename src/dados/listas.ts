@@ -10,7 +10,8 @@ import { nomeOuEmail } from '../dominio/convite';
 import { tituloItem } from '../dominio/item';
 import { MODELOS } from '../dominio/modelos';
 import { exigirNome, NOME_MAXIMO } from '../dominio/nome';
-import type { Espaco, Item, Lista, Papel } from '../dominio/tipos';
+import type { Espaco, Item, Jeito, Lista, Papel } from '../dominio/tipos';
+import { comparador, LUGAR, TUDO } from '../dominio/ver';
 import { conferirCadastro, empresaAberta, observarEmpresa, useEmpresa } from './empresa';
 import { acompanhar, type Fonte } from './escuta';
 import { db } from './firebase';
@@ -44,7 +45,7 @@ function observar(avisar: () => void) {
   return () => void observadores.delete(avisar);
 }
 
-/** As listas que a pessoa pode ver, também as arquivadas; da mais nova para a mais antiga. */
+/** As listas que a pessoa pode ver, também as arquivadas, na ordem em que a empresa as pôs. */
 export const useListas = (): Lista[] => useSyncExternalStore(observar, () => d.listas);
 /** Quantas versões a mais de um mesmo campo o banco guarda nesta lista. O servidor as junta em segundos, se houver conexão. */
 export function repetidosNoBanco(listaId: string): number {
@@ -76,13 +77,15 @@ const colecao = (empresaId: string, nome: string, filtros: QueryConstraint[], gu
     publicar,
   );
 
-const maisNova = (a: Lista, b: Lista) => (b.criadoEm?.toMillis() ?? 0) - (a.criadoEm?.toMillis() ?? 0) || a.nome.localeCompare(b.nome, 'pt-BR');
+/** O lugar que a pessoa deu ou, sem ele, a hora da criação: a lista nova entra no fim. */
+export const lugarDaLista = (l: Pick<Lista, 'jeito' | 'criadoEm'>): number => l.jeito?.lugar ?? l.criadoEm?.toMillis() ?? Number.MAX_SAFE_INTEGER;
+const peloLugar = (a: Lista, b: Lista) => lugarDaLista(a) - lugarDaLista(b) || a.nome.localeCompare(b.nome, 'pt-BR');
 const naOrdem = (a: Espaco, b: Espaco) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR');
 
 function guardarListas(s: QuerySnapshot | null) {
   const lidas = (s?.docs ?? []).map((l) => ler<Lista>(l));
   d.crus = new Map(lidas.map((l) => [l.id, l]));
-  d.listas = lidas.map(arrumarLista).sort(maisNova);
+  d.listas = lidas.map(arrumarLista).sort(peloLugar);
 }
 
 /** Troca de empresa, de conta ou de papel: esquece tudo antes de buscar de novo, para nada da anterior ficar na tela. */
@@ -193,20 +196,22 @@ export function criarEspaco(nome: string): string {
 
 const VAZIA: Estrutura = { campos: [{ id: 'nome', nome: 'Nome', tipo: 'texto' }], agrupamento: [], temQuantidade: false, unidades: [] };
 
-/** Cria a lista pronta para usar, só com quem criou. `base`: um dos modelos, ou 'vazia', com um campo de nome. */
-export function criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia'): string {
+/** Cria a lista pronta para usar, só com quem criou. `base`: um dos modelos, os campos de outra lista ou 'vazia', com um campo de nome. */
+export function criarLista(espacoId: string, nome: string, base: keyof typeof MODELOS | 'vazia' | Estrutura, jeito?: Jeito): string {
   const { uid } = exigirEmpresa();
   // Cópia: o modelo é o mesmo para todas as listas e nunca pode mudar.
-  const modelo = structuredClone(base === 'vazia' ? VAZIA : MODELOS[base]) as Estrutura;
-  return gravarNova({ ...modelo, campos: arrumarCampos(modelo.campos), nome, espacoId, papeis: { [uid]: 'editor' }, referencias: [], duplicadaDe: null });
+  const { campos, agrupamento, temQuantidade, unidades } = structuredClone(typeof base === 'object' ? base : base === 'vazia' ? VAZIA : MODELOS[base]) as Estrutura;
+  const arrumados = arrumarCampos(campos);
+  return gravarNova({ campos: arrumados, agrupamento, temQuantidade, unidades, nome, espacoId, papeis: { [uid]: 'editor' }, referencias: referenciasDe(arrumados), duplicadaDe: null, jeito });
 }
 
 /** `comItens` recebe o endereço da lista e devolve o que enviar logo depois dela. Se der erro, a lista nem é criada. */
-function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis' | 'referencias' | 'duplicadaDe'>, comItens?: (id: string) => () => void): string {
+function gravarNova({ jeito, ...dados }: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis' | 'referencias' | 'duplicadaDe' | 'jeito'>, comItens?: (id: string) => () => void): string {
   const { e, uid } = exigirEmpresa();
   const nome = exigirNome(dados.nome);
   const inteira: Omit<Lista, 'id' | 'criadoEm'> = {
     ...dados, nome, papeisEspaco: {}, leitores: Object.keys(dados.papeis), leitoresRef: [], estruturaPor: uid, arquivada: false, concluidaEm: null, criadoPor: uid,
+    ...(jeito && Object.keys(jeito).length > 0 && { jeito }),
   };
   const nova = doc(collection(db, `${e}/listas`));
   const enviarItens = comItens?.(nova.id);
@@ -227,10 +232,13 @@ function gravarNova(dados: Estrutura & Pick<Lista, 'nome' | 'espacoId' | 'papeis
 export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null, titulo: Ref['titulo'] = (i) => tituloItem(i, lista, new Map(), new Map())): string {
   const { uid, atual } = exigirEmpresa();
   const { campos, agrupamento, temQuantidade, unidades } = structuredClone(arrumarLista(lista));
+  // A cópia fica ao lado da original, com a mesma cara. Os itens vão numerados: sem isso, todos teriam a mesma hora.
+  const { lugar: _, ...jeito } = lista.jeito ?? {};
+  const pelaOrdem = itens && [...itens].sort(comparador(TUDO, lista)).map((i, n) => ({ ...i, valores: { ...i.valores, [LUGAR]: n } }));
   return gravarNova({
-    campos, agrupamento, temQuantidade, unidades, nome, espacoId: lista.espacoId, referencias: referenciasDe(campos), duplicadaDe: lista.id,
+    campos, agrupamento, temQuantidade, unidades, jeito, nome, espacoId: lista.espacoId, referencias: referenciasDe(campos), duplicadaDe: lista.id,
     papeis: { [uid]: 'editor' },
-  }, itens ? (id) => prepararCopia({ empresaId: atual.empresa.id, listaId: id, titulo }, itens, nome.trim()) : undefined);
+  }, pelaOrdem ? (id) => prepararCopia({ empresaId: atual.empresa.id, listaId: id, titulo }, pelaOrdem, nome.trim()) : undefined);
 }
 
 /**
@@ -342,6 +350,21 @@ export function renomearEspaco(espaco: Espaco, nome: string): void {
   const caminho = `${exigirEmpresa().e}/espacos/${espaco.id}`;
   const limpo = exigirNome(nome);
   enviar({ caminho, descricao: `Mudança do nome do espaço ${espaco.nome} para ${limpo}`, esperado: { nome: limpo } }, () => updateDoc(doc(db, caminho), { nome: limpo }));
+}
+
+/** A cor, o ícone, o lugar e como a lista abre. Cada parte vai sozinha: quem muda a cor não desfaz a ordem que outra pessoa acertou. */
+export function mudarJeito(lista: Lista, mudou: { [K in keyof Jeito]?: Jeito[K] | null }): void {
+  const partes = Object.entries(mudou).filter(([k, v]) => !igual(lista.jeito?.[k as keyof Jeito] ?? null, v ?? null));
+  if (partes.length === 0) return;
+  const caminho = `${exigirEmpresa().e}/listas/${lista.id}`;
+  enviar({ caminho, descricao: `Aparência da lista ${lista.nome}`, esperado: Object.fromEntries(partes.map(([k, v]) => [`jeito.${k}`, (v ?? null) as Json])) },
+    () => updateDoc(doc(db, caminho), Object.fromEntries(partes.map(([k, v]) => [`jeito.${k}`, v ?? deleteField()]))));
+}
+
+/** Só organizador pode. O lugar do espaço entre os outros; pode ter vírgula. */
+export function ordenarEspaco(espaco: Espaco, ordem: number): void {
+  const caminho = `${exigirEmpresa().e}/espacos/${espaco.id}`;
+  enviar({ caminho, descricao: `Mudança de lugar do espaço ${espaco.nome}`, esperado: { ordem } }, () => updateDoc(doc(db, caminho), { ordem }));
 }
 
 const verbo = (valor: boolean) => (valor ? 'Arquivar' : 'Desarquivar');

@@ -7,7 +7,7 @@ const SOSSEGO = 1000;
 /** Depois que a lista anda, um toque já a caminho ainda mira o lugar antigo. */
 const A_CAMINHO = 300;
 /** O que muda de lugar e faz algo ao ser tocado. */
-const MOVEIS = 'li, h2, h3, h4, h5, h6, ul ~ button, a';
+const MOVEIS = 'li, tr, h2, h3, h4, h5, h6, ul ~ button, a';
 
 /** Item que esta pessoa acabou de concluir e continua no lugar, com a mesma altura. */
 export interface Parada {
@@ -106,7 +106,7 @@ export function useListaParada(raiz: RefObject<HTMLElement | null>, porId: Reado
       const f = foto.current;
       const alvo = e.target as Element;
       if (!f || Date.now() >= f.ate || e.detail === 0 || !raiz.current!.contains(alvo) || alvo.closest('dialog')) return;
-      const movel = alvo.closest('li') ?? alvo.closest(MOVEIS);
+      const movel = alvo.closest('li, tr') ?? alvo.closest(MOVEIS);
       if (!movel || Math.abs(topo(movel) - (f.onde.get(movel) ?? Infinity)) < 1) return;
       e.preventDefault();
       e.stopPropagation();

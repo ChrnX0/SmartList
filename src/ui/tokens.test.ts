@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
 const [claro = '', escuro = ''] = css.split('@media (prefers-color-scheme: dark)');
 const ler = (parte: string) => Object.fromEntries([...parte.matchAll(/--cor-([\w-]+): (#[0-9a-f]{6})/g)].map((m) => [m[1]!, m[2]!]));
-const temas = { claro: ler(claro), escuro: ler(escuro) };
+const temas = { claro: ler(claro), escuro: { ...ler(claro), ...ler(escuro) } }; // o que o escuro não troca vale o do claro
 
 /** Brilho de uma cor, de 0 (preto) a 1 (branco), pela fórmula da norma de acessibilidade (WCAG). */
 function brilho(cor: string): number {
@@ -35,13 +35,26 @@ const PARES: [frente: string, fundo: string, minimo: number][] = [
   ['pessoa-2-letra', 'pessoa-2', 4.5],
   ['pessoa-3-letra', 'pessoa-3', 4.5],
   ...Array.from({ length: 8 }, (_, i): [string, string, number] => [`sabor-${i}-letra`, `sabor-${i}`, 4.5]),
-  ['destaque', 'superficie', 3],
+  ['menu-texto', 'menu', 4.5],
+  ['menu-suave', 'menu', 4.5],
+  ['menu-texto', 'menu-aceso', 4.5],
+  ['menu-suave', 'menu-aceso', 4.5],
+  ['destaque', 'superficie', 4.5],
   ['destaque', 'fundo', 3],
   ['destaque', 'trilho', 3],
+  ['ligado', 'superficie', 4.5],
+  ['ligado', 'fundo', 4.5],
+  ['sobre-ligado', 'ligado', 4.5],
+  ['erro', 'superficie', 4.5],
+  ['erro', 'fundo', 4.5],
   ['borda', 'fundo', 3],
   ['borda', 'superficie', 3],
   ['borda', 'pilula', 3],
 ];
+
+test('o desenho branco aparece sobre as oito cores fortes', () => {
+  for (let i = 0; i < 8; i++) expect(contraste('#ffffff', temas.claro[`forte-${i}`]!)).toBeGreaterThanOrEqual(3);
+});
 
 for (const [tema, cores] of Object.entries(temas)) {
   test.each(PARES)(`contraste no tema ${tema}: %s sobre %s, pelo menos %s`, (frente, fundo, minimo) => {

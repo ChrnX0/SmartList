@@ -42,6 +42,7 @@
 /* O lugar do erro fica sempre na página; vazio, não ocupa espaço. */
 .erro {
   margin: 0;
+  color: var(--cor-erro);
   overflow-wrap: anywhere;
 }
 

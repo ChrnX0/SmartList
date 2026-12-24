@@ -234,10 +234,10 @@ describe('duplicar', () => {
     const itens = (await buscarItens(ref())).filter((i) => i.id !== 'i1').sort((a, b) => a.pedida - b.pedida);
     duplicarLista(await lista(), 'Da Ana', [...itens, ...['Uva', comprido].map((produto) => ({ ...itens[0]!, valores: { produto } }))]);
     await respondido(3);
-    expect(recusas.map((r) => r.descricao).sort()).toEqual([
-      'Criação da lista Da Ana', 'Cópia de Coco queimado com cobertura de… para a lista Da Ana',
-      'Cópia de Sabor 0, Sabor 1, Sabor 2, Sabor 3 e Uva para a lista Da Ana',
-    ].sort());
+    // Os itens vão na ordem da lista, em lotes de 5: o aviso de cada lote diz quais eram.
+    const textos = recusas.map((r) => r.descricao);
+    expect(textos.filter((t) => t === 'Criação da lista Da Ana')).toHaveLength(1);
+    for (const nome of ['Coco queimado com cobertura de…', 'Sabor 0', 'Sabor 1', 'Sabor 2', 'Sabor 3', 'Uva']) expect(textos.filter((t) => /^Cópia de .* para a lista Da Ana$/.test(t) && t.includes(nome))).toHaveLength(1);
   });
 
   test('um item que não dá para gravar: nem a lista é criada, e tentar de novo não deixa duas', async () => {
