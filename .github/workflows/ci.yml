@@ -51,35 +51,53 @@ jobs:
       - name: Avisar que falta a chave
         if: env.TEM_CHAVE != 'true'
         run: echo "::notice title=Nada foi publicado no Firebase::Falta o segredo FIREBASE_SERVICE_ACCOUNT. Veja docs/guias/criar-contas.md."
-      - uses: actions/checkout@v7
+      # Repetir uma execução antiga publicaria regras e funções velhas por cima das novas. Se a pergunta falhar,
+      # o trabalho para aqui, vermelho. Se a versão mais nova não passar nos testes, nada é publicado até ela ser corrigida.
+      - name: Conferir se esta é a versão mais nova da main
         if: env.TEM_CHAVE == 'true'
+        id: versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ponta=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if ! [[ "$ponta" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Nada foi publicado no Firebase::Não deu para saber qual é a versão mais nova da main. Rode de novo."
+            exit 1
+          fi
+          if [ "$ponta" = "$GITHUB_SHA" ]; then
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Nada foi publicado no Firebase::Esta execução é de uma versão antiga. Para publicar, repita a execução mais recente da main."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.versao.outputs.publicar == 'sim'
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
-        if: env.TEM_CHAVE == 'true'
+        if: steps.versao.outputs.publicar == 'sim'
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: '**/package-lock.json'
       - run: npm ci
-        if: env.TEM_CHAVE == 'true'
+        if: steps.versao.outputs.publicar == 'sim'
       - run: npm ci --prefix servidor
-        if: env.TEM_CHAVE == 'true'
+        if: steps.versao.outputs.publicar == 'sim'
       # Grava a chave num arquivo temporário, apagado no fim, e lê dela o identificador do projeto.
       # Fixado pelo commit da v3.1.0: uma etiqueta poderia ser trocada por outro código.
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        if: env.TEM_CHAVE == 'true'
+        if: steps.versao.outputs.publicar == 'sim'
         id: chave
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       - run: npx firebase deploy --only firestore --project "$PROJETO" --non-interactive
-        if: env.TEM_CHAVE == 'true'
+        if: steps.versao.outputs.publicar == 'sim'
         env:
           PROJETO: ${{ steps.chave.outputs.project_id }}
       # Separado das regras por dois motivos: se faltar permissão para as funções, as regras já foram publicadas;
       # e o --force daqui não pode apagar índices do banco. Ele é exigido para funções que se repetem após falha,
       # apaga do Google as funções que saíram do código e liga a limpeza das versões antigas guardadas.
       - run: npx firebase deploy --only functions --project "$PROJETO" --non-interactive --force
-        if: env.TEM_CHAVE == 'true'
+        if: steps.versao.outputs.publicar == 'sim'
         env:
           PROJETO: ${{ steps.chave.outputs.project_id }}
