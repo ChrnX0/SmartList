@@ -9,6 +9,7 @@ import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dad
 import { useSessao, type Sessao } from './dados/sessao';
 import { esquecerToque, toqueDoEndereco, useToque, type Toque } from './dados/toque';
 import { nomeOuEmail } from './dominio/convite';
+import { estaVazio } from './dominio/nome';
 import { EditorLista } from './telas/editor-lista/EditorLista';
 import { NovaLista } from './telas/editor-lista/NovaLista';
 import { Entrar } from './telas/entrar/Entrar';
@@ -224,7 +225,7 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
               mostrarConvites();
             }} />
           <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
-            <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{usuario.displayName?.trim() && usuario.email && <small>{usuario.email}</small>}</p>
+            <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{!estaVazio(usuario.displayName ?? '') && usuario.email && <small>{usuario.email}</small>}</p>
             <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
           </Bloco>
         </>

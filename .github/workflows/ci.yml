@@ -37,10 +37,36 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
-  publicar:
-    # Só depois dos testes, e só com o que já está na main.
+  versao:
+    # Repetir uma execução antiga publicaria regras e funções velhas por cima das novas. Se a pergunta falhar,
+    # para aqui, vermelho. Se a versão mais nova não passar nos testes, nada é publicado até ela ser corrigida.
+    # Fica fora da fila de `publicar`: lá só espera uma por vez, e a antiga tiraria a mais nova do lugar.
     needs: testes
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.versao.outputs.publicar }}
+    steps:
+      - name: Conferir se esta é a versão mais nova da main
+        id: versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ponta=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if ! [[ "$ponta" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Nada foi publicado no Firebase::Não deu para saber qual é a versão mais nova da main. Rode de novo."
+            exit 1
+          fi
+          if [ "$ponta" = "$GITHUB_SHA" ]; then
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Nada foi publicado no Firebase::Esta execução é de uma versão antiga. Para publicar, repita a execução mais recente da main."
+          fi
+
+  publicar:
+    # Só depois dos testes, e só com a versão mais nova da main.
+    needs: versao
+    if: needs.versao.outputs.publicar == 'sim'
     runs-on: ubuntu-latest
     # Uma publicação por vez, para uma versão antiga não terminar por cima da nova.
     concurrency: publicar
@@ -51,8 +77,7 @@ jobs:
       - name: Avisar que falta a chave
         if: env.TEM_CHAVE != 'true'
         run: echo "::notice title=Nada foi publicado no Firebase::Falta o segredo FIREBASE_SERVICE_ACCOUNT. Veja docs/guias/criar-contas.md."
-      # Repetir uma execução antiga publicaria regras e funções velhas por cima das novas. Se a pergunta falhar,
-      # o trabalho para aqui, vermelho. Se a versão mais nova não passar nos testes, nada é publicado até ela ser corrigida.
+      # De novo: a main pode ter andado enquanto esta esperava a vez.
       - name: Conferir se esta é a versão mais nova da main
         if: env.TEM_CHAVE == 'true'
         id: versao
