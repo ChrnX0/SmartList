@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { EmpresaAtual } from '../../dados/empresa';
-import { arquivarEspaco, definirCriador, definirPapel, definirPapelEspaco, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
+import { arquivarEspaco, definirCriador, definirPapel, definirPapelEspaco, renomearEspaco, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
 import { nomeDoPapel, PAPEL_SUGERIDO_NAS_PUXADAS, puxadasSemPapel } from '../../dominio/permissao';
 import type { Espaco, Lista, Membro, Papel } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
+import { Folha } from '../../ui/Folha';
 import linhas from '../../ui/Linhas.module.css';
-import { segurarToque } from '../../ui/toqueDuplo';
+import { segurarToque, useToqueDuplo } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
+import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
+import { MudarNome } from '../pessoas/MudarNome';
 import { EscolherPapel, nomeDe, PessoasComPapel, Salvar } from '../pessoas/Papeis';
 import pessoas from '../pessoas/Pessoas.module.css';
 import { lembrarAberta } from './Inicio';
@@ -60,6 +63,29 @@ function AcessoAoEspaco({ espaco, listas, pessoa, aoTerminar }: { espaco: Espaco
   );
 }
 
+/** O nome e o arquivamento. Arquivado, o espaço só volta a ser usado: o resto não se mexe. */
+function OEspaco({ espaco }: { espaco: Espaco }) {
+  const [mudando, setMudando] = useState(false);
+  const toque = useToqueDuplo(mudando ? 'nome' : '');
+  const tocado = useRef<Element | null>(null);
+  const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
+  const { arquivado } = espaco;
+  useEffect(() => { if (mudando && arquivado) { sumindo.current = tocado.current; setMudando(false); } }, [mudando, arquivado, sumindo]);
+  return (
+    <div {...toque}>
+      <Bloco className={`${estilos.pilha} ${estilos.criarEspaco}`}>
+        {!arquivado && <Botao onClick={(e) => { tocado.current = e.currentTarget; setMudando(true); }}>Mudar nome do espaço</Botao>}
+        <p role="status">{arquivado ? 'Espaço arquivado: ninguém da equipe cria listas nele.' : 'Arquivado, o espaço não recebe listas novas. As listas em uso continuam no início.'}</p>
+        <Botao onClick={(e) => { segurarToque(e); arquivarEspaco(espaco, !arquivado); }}>{arquivado ? 'Desarquivar espaço' : 'Arquivar espaço'}</Botao>
+      </Bloco>
+      <Folha aberta={mudando && !arquivado} titulo="Mudar nome do espaço" aoFechar={() => setMudando(false)}>
+        <MudarNome atual={espaco.nome} rotulo="Nome do espaço" de="do espaço" explica="Todos da empresa veem este nome."
+          aoSalvar={(nome) => renomearEspaco(espaco, nome)} aoTerminar={() => setMudando(false)} />
+      </Folha>
+    </div>
+  );
+}
+
 /** Quem acessa as listas de um espaço, quem pode criar listas nele, e o arquivamento. */
 export function CompartilharEspaco({ id, atual }: { id: string; atual: EmpresaAtual }) {
   const { eu } = atual;
@@ -84,10 +110,7 @@ export function CompartilharEspaco({ id, atual }: { id: string; atual: EmpresaAt
           <PessoasComPapel atual={atual}
             acessoDe={(uid) => [espaco.papeis[uid] ? nomeDoPapel(espaco.papeis[uid]) : 'Sem acesso', ...(espaco.criadores.includes(uid) ? ['Pode criar listas'] : [])]}
             miolo={(m, fechar) => <AcessoAoEspaco espaco={espaco} listas={listas} pessoa={m} aoTerminar={fechar} />} />
-          <Bloco className={`${estilos.pilha} ${estilos.criarEspaco}`}>
-            <p role="status">{espaco.arquivado ? 'Espaço arquivado: ninguém da equipe cria listas nele.' : 'Arquivado, o espaço não recebe listas novas. As listas em uso continuam no início.'}</p>
-            <Botao onClick={(e) => { segurarToque(e); arquivarEspaco(espaco, !espaco.arquivado); }}>{espaco.arquivado ? 'Desarquivar espaço' : 'Arquivar espaço'}</Botao>
-          </Bloco>
+          <OEspaco espaco={espaco} />
         </>
       )}
     </>

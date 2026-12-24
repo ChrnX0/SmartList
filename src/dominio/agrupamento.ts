@@ -1,4 +1,5 @@
 import { tituloItem } from './item';
+import { estaVazio } from './nome';
 import type { Campo, Item, Lista, NivelGrupo, Valor } from './tipos';
 
 export interface Grupo {
@@ -18,7 +19,7 @@ interface Posicao {
   ordem: string | number;
 }
 
-const textoDe = (v: Valor | undefined) => (v === null || v === undefined ? '' : String(v).trim());
+const textoDe = (v: Valor | undefined) => (v === null || v === undefined || estaVazio(String(v)) ? '' : String(v).trim());
 
 function posicaoNoNivel(
   item: Item, nivel: NivelGrupo, lista: Lista, refs: Refs, listasRef: Map<string, Lista>, nomes?: Map<string, string>,

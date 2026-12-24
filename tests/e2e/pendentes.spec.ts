@@ -194,6 +194,45 @@ test('uma aba travada impede apagar o banco, mas o conteúdo some mesmo assim', 
   expect((await abrirItem(page, daBia)).valores.produto).toBe('Morango'); // o banco esvaziado continua utilizável
 });
 
+/** Lê a marca de quem está saindo; com `por`, grava antes. */
+const marcaDeSaida = (page: Page, por?: string) => page.evaluate((valor) => new Promise<string | null>((sim, nao) => {
+  const pedido = indexedDB.open('smartlist');
+  pedido.onerror = () => nao(pedido.error);
+  pedido.onsuccess = () => {
+    const transacao = pedido.result.transaction('controle', 'readwrite');
+    const tabela = transacao.objectStore('controle');
+    if (valor) tabela.put(valor, 'saindo');
+    const lida = tabela.get('saindo');
+    transacao.oncomplete = () => { pedido.result.close(); sim(lida.result ?? null); };
+  };
+}), por);
+
+test('a marca de uma saída antiga não tira da conta quem entrou depois', async ({ page }) => {
+  await page.goto('/');
+  await expect(botaoEntrar(page)).toBeVisible();
+  await marcaDeSaida(page, 'outra-pessoa');
+  await entrarComo(page, ana);
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  expect(await marcaDeSaida(page)).toBeNull();
+  await page.reload();
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+});
+
+test('com outra aba saindo neste instante, quem entra não apaga a marca dela', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(botaoEntrar(page)).toBeVisible();
+  const saindo = await context.newPage();
+  await saindo.goto('/');
+  // O que a aba faz do toque em Sair até o fim: segura a trava.
+  await saindo.evaluate(() => new Promise<void>((pegou) => {
+    void navigator.locks.request('smartlist:saindo', { mode: 'shared' }, () => { pegou(); return new Promise(() => {}); });
+  }));
+  await marcaDeSaida(page, 'outra-pessoa');
+  await entrarComo(page, ana);
+  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  expect(await marcaDeSaida(page)).toBe('outra-pessoa');
+});
+
 test('app fechado no meio da saída: ao abrir de novo, termina de limpar antes de deixar alguém entrar', async ({ page, context }) => {
   await comAna(page);
   const uid = await uidDe(page);

@@ -1,5 +1,6 @@
 import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { situacao, tituloItem } from '../../dominio/item';
+import { estaVazio } from '../../dominio/nome';
 import { mostrarFalta, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo, Historico, Item, Lista, TipoCampo, Valor } from '../../dominio/tipos';
 import type { ListasRef } from '../../dados/listas';
@@ -51,9 +52,13 @@ export function mostrarHora(d: Date, hoje = new Date()): string {
   return `${mostrarData([d.getFullYear(), doisDigitos(d.getMonth() + 1), doisDigitos(d.getDate())].join('-'), hoje)}, ${horas}`;
 }
 
+/** O mesmo dentro de uma frase: "concluído hoje, 14:32" e "concluído em 10/01, 14:32". */
+export const mostrarQuando = (d: Date, hoje = new Date()): string =>
+  `${d.toDateString() === hoje.toDateString() ? 'hoje,' : 'em'} ${mostrarHora(d, hoje)}`;
+
 /** Vazio: null. Sem como dar nome, como o item de uma lista sem acesso: undefined. Um código nunca aparece. */
 export function mostrarValor(campo: Campo, valor: Valor | undefined, n: Nomes): string | null | undefined {
-  if (valor === null || valor === undefined || String(valor).trim() === '') return null;
+  if (valor === null || valor === undefined || estaVazio(String(valor))) return null;
   if (typeof valor === 'boolean') return valor ? 'Sim' : 'Não';
   if (typeof valor === 'number') return mostrarNumero(valor);
   if (campo.tipo === 'data') return mostrarData(valor);

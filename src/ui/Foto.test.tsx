@@ -46,3 +46,8 @@ test('a cor das iniciais vem do nome: a mesma pessoa tem sempre a mesma', () => 
   expect(cor('Bia Nogueira')).toBe(cor('Bia Nogueira'));
   expect(new Set(['Bia Nogueira', 'Caio Prado', 'Duda Reis'].map(cor)).size).toBe(3);
 });
+
+test('nome só com caracteres invisíveis conta como sem nome', () => {
+  render(<Foto membro={{ nome: ' \u200B\u3164', fotoUrl: '' }} />);
+  expect(screen.getByRole('img', { name: 'Pessoa sem nome' }).dataset.iniciais).toBe('?');
+});

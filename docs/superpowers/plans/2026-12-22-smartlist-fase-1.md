@@ -659,13 +659,27 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 
 **Do dono, antes do uso real:** no projeto de verdade, conferir os limites das regras e os índices (`ensaio.md`, partes 1 e 6).
 
-**Adiados na última revisão, conferidos no código e no CI:**
-- **O app pode ir ao ar antes das regras.** O Cloudflare publica a `main` sem esperar o GitHub, que só publica as regras depois dos testes. Numa versão futura que dependa de regra nova, o app novo tem gravações recusadas até as regras chegarem; se os testes falharem, elas não chegam.
-- **Nome e foto ficam como eram na entrada.** O app só os copia da conta Google ao criar a empresa ou aceitar o convite. Quem muda o nome ou a foto depois continua aparecendo com os antigos.
-- **O convite exige o endereço exato da conta.** Só maiúsculas e minúsculas não importam. Com um apelido ou com pontos a mais no Gmail, o convite é criado, mas a pessoa nunca o vê.
-- **Rodar de novo um CI antigo da `main` publica as regras e as funções daquela versão.** As atuais são trocadas pelas antigas, sem aviso, até a próxima publicação.
+**Adiados naquela revisão e resolvidos no fechamento da fase 1:**
+- [x] **O app pode ir ao ar antes das regras.** O Cloudflare publica a `main` sem esperar o GitHub, que só publica as regras depois dos testes. Resolvido como **processo, a seguir em todo PR:** regra nova vai num PR anterior ao do app que depende dela, e só depois de publicada o segundo entra. Cada regra nova também aceita o que o app antigo grava, porque ele continua aberto em celulares por dias.
+- [x] **Nome como era na entrada.** Cada pessoa muda o próprio nome, por empresa, em **Mudar meu nome**. A foto continua a da entrada (veja "Ficam de fora").
+- [x] **O convite exige o endereço exato da conta.** A regra é a mesma; agora o campo avisa, e quem não tem empresa vê o e-mail com que precisa ser convidado.
+- [x] **Rodar de novo um CI antigo da `main` publicava regras e funções velhas.** O trabalho `publicar` compara a versão com a ponta da `main` antes de tudo. Compara antes de entrar na fila, para uma antiga não tirar de lá a mais nova, e de novo ao começar. Se for antiga, não publica e avisa; se não conseguir perguntar, fica vermelho. Se a versão mais nova não passar nos testes, nada é publicado até ela ser corrigida.
+- [x] **Nome da empresa vazio ou enorme.** As regras agora exigem texto preenchido e até 80 letras. Só invisíveis ainda passam na regra; quem recusa é o app.
+
+**Feito também no fechamento:** datas de conclusão na tela; mudar o nome da lista e do espaço; mudar a lista de espaço; texto só com caracteres invisíveis conta como vazio em campos, opções, unidades e itens, no app e nos avisos.
+
+**Limites de mudar a lista de espaço e os nomes:**
+- Entre a gravação e o servidor refazer os acessos, quem perdeu a lista ainda a lê por alguns segundos, como já é ao tirar alguém do espaço.
+- Quem diz quem ganha e quem perde é o aparelho, com o que ele sabe na hora. Se o espaço mudar ao mesmo tempo em outro celular, vale o servidor.
+- Quem não lê a lista de origem continua vendo, no editor de campos e ao duplicar, o nome que ela tinha quando o campo foi criado.
+
+**Ficam de fora, com o motivo:**
+- `cancelamentos.ts` só no `localStorage`: perde só um aviso, e só numa queda logo depois do toque. A solução do item (a) não serve, porque o mesmo convite pode ser cancelado de novo.
+- `conclusao.ts` com o relógio do celular errado: a data sai errada ou, se o item foi restaurado e concluído de novo num intervalo menor que o atraso, "Lista concluída…" não aparece na lista. A baixa vale do mesmo jeito. É raro, e o servidor não tem como saber a hora certa de uma baixa feita sem internet.
+- Foto da entrada: trocá-la pede buscar a foto nova na conta Google, e as iniciais já resolvem quando não há foto.
+
+**Continua adiado:**
 - **Login com `authDomain` próprio.** Se um dia os arquivos de login do Firebase forem copiados para o site, rever `X-Frame-Options: DENY` em `public/_headers`: o login enquadra uma dessas páginas e deixaria de funcionar.
-- **As regras não limitam o tamanho do nome da empresa nem recusam nome vazio.** Quem confere é o app. Só um organizador, por fora do app, conseguiria gravar um nome assim, e só na própria empresa.
 
 **Avaliadas na Tarefa 13, com prova, sem mudar o código naquela tarefa:**
 
@@ -673,10 +687,10 @@ Feitas na Tarefa 13: rotina "refazer tudo", limite de 100 campos, `empresaId` e 
 |---|---|---|---|
 | `pendentes.ts` | **Sim.** Navegador morto de repente até 40 s depois da baixa: o registro do envio se perdeu em 20 de 20 vezes. Fechado direito, em nenhuma de 2 | A baixa não se perde. Mas o app não conta a pendência e, se ela for recusada, ninguém fica sabendo | **Corrigido:** item (a), acima |
 | `acessos.ts`, posse de referência | **Sim.** Organizador que só mexe no campo puxado de uma lista alheia e depois é rebaixado ou sai | O pedido perde o campo de produto, mesmo que o criador possa ler a origem | **Corrigido:** item (b), acima |
-| `sessao.ts`, marca `saindo` | Só se a saída falhar no meio e a marca ficar | A pessoa entra e, ao reabrir, é levada de volta à tela de entrar, uma vez | Corrigir junto da próxima mudança em `sessao.ts` |
+| `sessao.ts`, marca `saindo` | Só se a saída falhar no meio e a marca ficar | A pessoa entra e, ao reabrir, é levada de volta à tela de entrar, uma vez | **Corrigido:** quem entra apaga a marca, se nenhuma aba estiver saindo naquele instante (trava `smartlist:saindo`). Navegador sem travas: a marca fica, como antes |
 | `sessao.ts`, cópia sem dono | Só forçando: não achei caminho no app que separe a cópia do dono | Dados da pessoa anterior ficam no aparelho; não aparecem na tela | Deixar para a revisão final |
-| `conclusao.ts` | Sim, raro: relógio do celular atrasado, ou desfazer e baixar antes de o servidor olhar | Só a data de conclusão sai errada, e ela ainda não aparece na tela | Deixar |
-| `BotaoSair` | Só com Esc e Enter ao mesmo tempo: 40 em 40 com as teclas juntas, 1 em 20 uma logo após a outra, 0 em 80 com 5 ms ou mais entre elas | A janela abre vazia; outro Esc fecha | Deixar; a correção é uma linha, no `onClose` |
+| `conclusao.ts` | Sim, raro: relógio do celular atrasado, ou desfazer e baixar antes de o servidor olhar | A data de conclusão sai errada ou não aparece na lista | Deixar; motivo acima |
+| `BotaoSair` | Só com Esc e Enter ao mesmo tempo: 40 em 40 com as teclas juntas, 1 em 20 uma logo após a outra, 0 em 80 com 5 ms ou mais entre elas | A janela abre vazia; outro Esc fecha | **Corrigido:** o `onClose` só esvazia a janela se ela estiver mesmo fechada |
 
 ## O que ainda não foi verificado
 

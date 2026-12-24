@@ -62,12 +62,15 @@ vi.mock('../../dados/useItens', () => ({
 vi.mock('../../dados/listas', () => ({
   useListas: () => { useSyncExternalStore((f) => { banco.avisar.add(f); return () => banco.avisar.delete(f); }, () => banco.versao); return banco.listas; },
   useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => banco.espacos,
+  mudarDeEspaco: (l: Lista, e: { id: string }) => banco.gravou.push(['espaco', l.id, e.id]),
+  renomearLista: (l: Lista, nome: string) => banco.gravou.push(['nome', l.id, nome]),
   arquivarLista: (l: Lista, valor: boolean) => {
     banco.gravou.push(['arquivar', l.id, valor]);
     banco.listas = (banco.listas as Lista[]).map((x) => ({ ...x, arquivada: valor }));
     publicar();
   },
 }));
+vi.mock('../../dados/empresa', () => ({ useSituacao: () => ({ daCopia: false }) }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 vi.mock('../../dados/grupos', () => ({
   gruposFechados: () => { const eram = new Set(banco.fechados); return (chave: string) => eram.has(chave); },
@@ -965,6 +968,10 @@ test('incluir item: exige o nome, recusa quantidade inválida e grava o que foi 
   fireEvent.click(botao('Novo item'));
   fireEvent.click(botao('Incluir item'));
   expect(screen.getByText('Preencha Produto: é o nome do item.')).toBeTruthy();
+  escrever('Produto', ' \u200B'); // nada que se veja
+  fireEvent.click(botao('Incluir item'));
+  expect(screen.getByText('Preencha Produto: é o nome do item.')).toBeTruthy();
+  expect(banco.gravou).toEqual([]);
   escrever('Produto', ' Uva ');
   escrever('Quantidade', 'abc');
   fireEvent.click(botao('Incluir item'));
@@ -1193,6 +1200,28 @@ test('"Tudo concluído." espera o servidor; sem internet, vale o que está no ap
   expect(screen.getByText('Tudo concluído.')).toBeTruthy();
 });
 
+test('tudo concluído: a tela diz quando a lista concluiu, só se o servidor já contou todos', () => {
+  const data = hora('2026-12-20T15:00:00Z');
+  const concluida = { ...PEDIDO, concluidaEm: data };
+  const uva = { ...linhaDe('Picolé', 'Uva', 1, 1), concluidoEm: data };
+  const diz = () => screen.queryByText(/^Lista concluída em 20\/12/);
+  banco.itens = [uva];
+  abrir({ l: concluida });
+  expect(diz()).toBeTruthy();
+  cleanup();
+  abrir(); // o servidor ainda não gravou
+  expect(screen.getByText('Tudo concluído.')).toBeTruthy();
+  expect(screen.queryByText(/^Lista concluída/)).toBeNull();
+  cleanup();
+  // A data é de antes: há um item aberto, ou um concluído que o servidor ainda não contou.
+  for (const novo of [linhaDe('Picolé', 'Coco', 1), linhaDe('Picolé', 'Coco', 1, 1), { ...uva, id: 'Coco', restauradoEm: hora('2026-12-21T15:00:00Z') }]) {
+    banco.itens = [uva, novo];
+    abrir({ l: concluida });
+    expect(screen.queryByText(/^Lista concluída/)).toBeNull();
+    cleanup();
+  }
+});
+
 test('grupo fechado que fica vazio e volta continua fechado', () => {
   abrir();
   fireEvent.click(grupo(/^Sorvete/));
@@ -1257,7 +1286,7 @@ test('as ações da lista: cada um vê só o que pode', () => {
   const fabrica = { id: 's9', nome: 'Fábrica', ordem: 1, papeis: {}, criadores: ['A'], arquivado: false };
   const l = { ...PEDIDO, espacoId: 's9' };
   abrir({ papel: 'organizador', l });
-  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Arquivar lista']);
+  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Mudar nome da lista', 'Mudar de espaço', 'Arquivar lista']);
   cleanup();
   abrir({ l });
   expect(acoes()).toEqual([]);
@@ -1268,11 +1297,74 @@ test('as ações da lista: cada um vê só o que pode', () => {
   cleanup();
   banco.espacos = [{ ...fabrica, arquivado: true }];
   abrir({ l: { ...l, criadoPor: 'A', leitores: ['A'] } });
-  expect(acoes()).toEqual(['Arquivar lista']);
+  expect(acoes()).toEqual(['Mudar nome da lista', 'Arquivar lista']);
   cleanup();
   // Criou, mas quem organiza tirou o acesso direto: as regras não aceitariam.
   abrir({ l: { ...l, criadoPor: 'A', leitores: [] } });
   expect(acoes()).toEqual([]);
+});
+
+test('mudar o nome da lista: grava uma vez, o segundo toque não abre de novo, e arquivada por outra pessoa a folha fecha', () => {
+  abrir({ papel: 'organizador' });
+  const botao = () => screen.getByRole('button', { name: 'Mudar nome da lista' });
+  const campo = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome da lista' });
+  tocar(botao(), 1, 60);
+  expect(campo().value).toBe('Pedido Loja A');
+  fireEvent.change(campo(), { target: { value: '' } });
+  fireEvent.submit(campo());
+  expect(screen.getByText('Digite o nome da lista.')).toBeTruthy();
+  fireEvent.change(campo(), { target: { value: 'Pedido Loja B' } });
+  passar(600);
+  tocar(screen.getByRole('button', { name: 'Salvar' }), 1, 60);
+  tocar(botao(), 1, 60);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(banco.gravou).toEqual([['nome', 'l1', 'Pedido Loja B']]);
+
+  passar(600);
+  tocar(botao(), 1, 60);
+  arquivarPorFora();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement!.id).toBe('titulo');
+  arquivarPorFora(false);
+  expect(screen.queryByRole('dialog')).toBeNull(); // não reabre sozinha
+});
+
+test('mudar de espaço: diz quem ganha e quem perde antes de gravar, e o segundo toque não faz nada', () => {
+  const espaco = (id: string, nome: string, papeis: object, arquivado = false) => ({ id, nome, ordem: 1, papeis, criadores: [], arquivado });
+  banco.espacos = [espaco('s1', 'Loja A', { B: 'editor' }), espaco('s2', 'Fábrica', { C: 'leitor' }), espaco('s3', 'Antigo', {}, true), espaco('s4', 'Vazio', { B: 'leitor' })];
+  abrir({ papel: 'organizador', l: { ...PEDIDO, espacoId: 's1', papeisEspaco: { B: 'editor' } } });
+  const botao = () => screen.getByRole('button', { name: 'Mudar de espaço' });
+  const folha = () => within(screen.getByRole('dialog', { name: 'Mudar de espaço' }));
+  tocar(botao(), 1, 60);
+  expect(folha().getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([['Loja AEspaço atual', true], ['Fábrica', false], ['Vazio', false]]);
+  passar(600);
+  fireEvent.click(folha().getByRole('radio', { name: 'Fábrica' }));
+  expect(folha().getByText('Passa a ver a lista: Caio Prado (Leitor).')).toBeTruthy();
+  expect(folha().getByText('Deixa de ver a lista: Bia Nogueira.')).toBeTruthy();
+  fireEvent.click(folha().getByRole('radio', { name: 'Vazio' }));
+  expect(folha().getByText('Continua vendo, com outro acesso: Bia Nogueira (de Editor para Leitor).')).toBeTruthy();
+  expect(folha().queryByText(/^Deixa de ver/)).toBeNull();
+  fireEvent.click(folha().getByRole('radio', { name: 'Fábrica' }));
+  tocar(folha().getByRole('button', { name: 'Salvar' }), 1, 60);
+  tocar(botao(), 1, 60);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(banco.gravou).toEqual([['espaco', 'l1', 's2']]);
+
+  // Sem escolher outro, salvar só fecha.
+  passar(600);
+  tocar(botao(), 1, 60);
+  passar(600);
+  tocar(folha().getByRole('button', { name: 'Salvar' }), 1, 60);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(banco.gravou).toHaveLength(1);
+});
+
+test('sem outro espaço para onde ir, a folha diz o que fazer', () => {
+  banco.espacos = [{ id: 's1', nome: 'Loja A', ordem: 1, papeis: {}, criadores: [], arquivado: false }];
+  abrir({ papel: 'organizador', l: { ...PEDIDO, espacoId: 's1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Mudar de espaço' }));
+  expect(screen.getByText('Não há outro espaço em uso. Crie um no início e volte aqui.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
 });
 
 test.each(['organizador', 'editor', 'baixa', 'leitor'] as const)('arquivada só se lê, também para %s', (papel) => {

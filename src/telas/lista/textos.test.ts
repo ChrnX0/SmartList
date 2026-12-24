@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { historico, item, lista } from '../../dominio/exemplos';
 import type { Campo, Valor } from '../../dominio/tipos';
-import { contarHistorico, detalhes, mostrarData, mostrarHora, type Nomes } from './textos';
+import { contarHistorico, detalhes, mostrarData, mostrarHora, mostrarQuando, type Nomes } from './textos';
 
 const HOJE = new Date(2026, 11, 23, 15, 0);
 const ANO = new Date().getFullYear();
@@ -58,6 +58,12 @@ test('datas e horas curtas, com o ano só quando é outro', () => {
   expect(mostrarData('2025-01-10', HOJE)).toBe('10/01/2025');
   expect(mostrarHora(new Date(2026, 11, 23, 9, 5), HOJE)).toBe('09:05');
   expect(mostrarHora(new Date(2026, 0, 10, 14, 32), HOJE)).toBe('10/01, 14:32');
+});
+
+test('dentro de uma frase, o dia vem sempre dito', () => {
+  expect(mostrarQuando(new Date(2026, 11, 23, 9, 5), HOJE)).toBe('hoje, 09:05');
+  expect(mostrarQuando(new Date(2026, 0, 10, 14, 32), HOJE)).toBe('em 10/01, 14:32');
+  expect(mostrarQuando(new Date(2025, 0, 10, 14, 32), HOJE)).toBe('em 10/01/2025, 14:32');
 });
 
 test('embaixo do nome, o que o item tem além do nome, dos grupos e da quantidade', () => {

@@ -9,6 +9,8 @@ import { segurarToque } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
+import { useHoje } from '../../ui/useHoje';
+import { mostrarQuando } from '../lista/textos';
 import { lembrarAberta } from './Inicio';
 import estilos from './Inicio.module.css';
 
@@ -29,6 +31,7 @@ export function Arquivadas({ eu }: { eu: EmpresaAtual['eu'] }) {
   const arquivados = eu.organizador ? espacos.filter((e) => e.arquivado) : [];
   const { confirmado, falhou } = useSituacaoListas();
   const conectado = useConectado();
+  const hoje = useHoje();
   const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
   useEffect(() => lembrarAberta('arquivadas'), []);
   const vazio = listas.length + arquivados.length === 0;
@@ -44,7 +47,12 @@ export function Arquivadas({ eu }: { eu: EmpresaAtual['eu'] }) {
         <Secao titulo="Listas">
           {listas.map((l) => (
             <li key={l.id}>
-              <Elo para={`/lista/${l.id}`} onClickCapture={segurarToque} className={linhas.linha}><span>{l.nome}<small>{espacos.find((e) => e.id === l.espacoId)?.nome}</small></span></Elo>
+              <Elo para={`/lista/${l.id}`} onClickCapture={segurarToque} className={linhas.linha}>
+                <span>
+                  {l.nome}<small>{espacos.find((e) => e.id === l.espacoId)?.nome}</small>
+                  {l.concluidaEm && <small>Concluída {mostrarQuando(l.concluidaEm.toDate(), hoje)}</small>}
+                </span>
+              </Elo>
             </li>
           ))}
         </Secao>

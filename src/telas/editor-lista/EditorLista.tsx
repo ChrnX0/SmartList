@@ -5,6 +5,7 @@ import {
   ativos, cabeOutroCampo, conferirEstrutura, igual, incluirCampo, juntarEstrutura, LISTA_CHEIA, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel,
   podePuxarProdutos, puxarProdutos, referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura,
 } from '../../dominio/estrutura';
+import { estaVazio } from '../../dominio/nome';
 import type { Campo as CampoLista, Lista, NivelGrupo, TipoCampo } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -24,7 +25,7 @@ const estruturaDe = ({ campos, agrupamento, unidades, temQuantidade }: Lista): E
 const mesma = (a: Estrutura, b: Estrutura) => igual([a.campos, a.agrupamento, a.unidades], [b.campos, b.agrupamento, b.unidades]);
 const mensagem = (erro: unknown) => (erro instanceof RangeError ? erro.message : 'Não foi possível mudar. Tente de novo.');
 /** Uma por linha, sem linha vazia nem repetida. */
-const separar = (texto: string) => [...new Set(texto.split('\n').map((l) => l.trim()).filter(Boolean))];
+const separar = (texto: string) => [...new Set(texto.split('\n').filter((l) => !estaVazio(l)).map((l) => l.trim()))];
 const novoId = () => `c${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
 
 /** Os botões de mudar de lugar. Na ponta, o botão fica apagado mas continua com o foco. */
@@ -55,7 +56,7 @@ function MudarCampo({ campo, aoMudar, aoRemover }: { campo: CampoLista; aoMudar:
   const entrada = useRef<HTMLInputElement>(null);
   function pronto(e: FormEvent) {
     e.preventDefault();
-    if (!nome.texto.trim()) {
+    if (estaVazio(nome.texto)) {
       setErro('Digite o nome do campo.');
       entrada.current?.focus();
       return;
@@ -85,7 +86,7 @@ function NovoCampo({ e, origens, aoIncluir }: { e: Estrutura; origens: Lista[]; 
 
   function incluir(ev: FormEvent) {
     ev.preventDefault();
-    if (!nome.trim()) {
+    if (estaVazio(nome)) {
       setErro({ onde: 'nome', texto: 'Digite o nome do campo.' });
       entrada.current?.focus();
       return;

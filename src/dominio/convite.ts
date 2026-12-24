@@ -1,4 +1,5 @@
 // Quem pode ser convidado e com que nome a pessoa aparece. Sem banco: só texto.
+import { estaVazio } from './nome';
 
 /**
  * O e-mail do jeito que o convite é gravado: minúsculo e sem espaços em volta. Null se não serve.
@@ -12,5 +13,5 @@ export function lerEmail(texto: string): string | null {
 
 /** O nome da pessoa ou, se a conta Google não tem nome, o e-mail: o servidor recusa convite de quem não tem nome. */
 export function nomeOuEmail(nome: string | null | undefined, email: string | null | undefined): string {
-  return nome?.trim() || email?.trim() || 'Pessoa sem nome';
+  return (nome && !estaVazio(nome) && nome.trim()) || email?.trim() || 'Pessoa sem nome';
 }

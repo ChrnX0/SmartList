@@ -24,7 +24,7 @@ vi.mock('firebase/firestore', async (original) => ({
   updateDoc: async (caminho: string, dados: unknown) => { falso.gravadas.push({ caminho, dados }); },
   onSnapshot: (alvo: string, _: unknown, dados: Escuta['dados']) => { falso.escutas.push({ alvo, dados }); return () => {}; },
 }));
-const { abrirEmpresa, criarEmpresa, renomearEmpresa, vigiarEmpresa } = await import('./empresa');
+const { abrirEmpresa, criarEmpresa, empresaAberta, mudarMeuNome, renomearEmpresa, vigiarEmpresa } = await import('./empresa');
 
 const chegam = (alvo: string, dados: unknown) => (falso.escutas as Escuta[]).findLast((e) => e.alvo === alvo)!.dados(dados);
 const cadastro = { id: 'ana', ref: { parent: { parent: { id: 'e1' } } }, data: () => ({ uid: 'ana', nome: 'Ana', email: 'ana@teste.com', organizador: true }) };
@@ -44,6 +44,27 @@ test('mudar o nome grava só o nome, sem espaços em volta, e deixa um registro 
   expect(falso.enviadas).toEqual([{ caminho: 'empresas/e1', descricao: 'Mudança do nome da empresa para Sorvetes da Ana', esperado: { nome: 'Sorvetes da Ana' } }]);
 });
 
+test('mudar o meu nome grava só o nome, no meu cadastro desta empresa', () => {
+  mudarMeuNome('  Ana da Loja ');
+  const caminho = 'empresas/e1/membros/ana';
+  expect(falso.gravadas).toEqual([{ caminho, dados: { nome: 'Ana da Loja' } }]);
+  expect(falso.enviadas).toEqual([{ caminho, descricao: 'Mudança do seu nome para Ana da Loja', esperado: { nome: 'Ana da Loja' } }]);
+});
+
+test.each([['grupo:membros', 'empresas/e1/membros'], ['empresas/e1/membros', 'grupo:membros']])('o meu nome novo chega a quem mostra as pessoas, qualquer que seja a escuta que o traga antes (%s)', (primeira, segunda) => {
+  const antes = empresaAberta()!.membros;
+  const novo = { ...lista, docs: [{ ...cadastro, data: () => ({ ...cadastro.data(), nome: 'Ana da Loja' }) }] };
+  chegam(primeira, novo);
+  const meio = empresaAberta()!.membros;
+  const nomeNoMeio = meio.get('ana')!.nome;
+  chegam(segunda, novo);
+  const { eu, membros } = empresaAberta()!;
+  expect([eu.nome, membros.get('ana')!.nome]).toEqual(['Ana da Loja', 'Ana da Loja']);
+  // As telas só refazem os textos quando o mapa é outro: mudar por dentro o que já saiu daqui deixaria o nome velho.
+  expect(antes.get('ana')!.nome).toBe('Ana');
+  if (nomeNoMeio === 'Ana') expect(membros).not.toBe(meio);
+});
+
 test('com duas empresas, muda a que está aberta, e não a primeira', () => {
   const outro = { ...cadastro, ref: { parent: { parent: { id: 'e2' } } } };
   chegam('grupo:membros', { ...lista, docs: [cadastro, outro], size: 2 });
@@ -57,6 +78,7 @@ test('com duas empresas, muda a que está aberta, e não a primeira', () => {
 
 test.each(['', '   ', '\u200B', 'a'.repeat(81)])('nome que não serve não sai do aparelho, ao mudar nem ao criar ("%s")', async (nome) => {
   expect(() => renomearEmpresa(nome)).toThrow(RangeError);
+  expect(() => mudarMeuNome(nome)).toThrow(RangeError);
   await expect(criarEmpresa(nome)).rejects.toThrow(RangeError);
   expect([falso.enviadas, falso.gravadas]).toEqual([[], []]);
   expect(falso.transacao).not.toHaveBeenCalled();

@@ -14,7 +14,9 @@ const NOME_MAXIMO = 100;
 /** Manda as mensagens e diz o que houve com cada uma, na mesma ordem. */
 export type Enviar = (mensagens: FidMessage[]) => Promise<{ responses: { success: boolean; error?: { code: string } }[] }>;
 
-const texto = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+// Sozinhos, não mostram nada. A mesma conta de `estaVazio`, em src/dominio/nome.ts.
+const INVISIVEIS = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const texto = (v: unknown): string => (typeof v === 'string' && v.replace(INVISIVEIS, '') ? v.trim() : '');
 
 // ---------- Quem ----------
 

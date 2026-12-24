@@ -18,7 +18,7 @@ vi.mock('./aparelho', () => ({ desligarAparelho: async () => {} }));
 vi.mock('./espera', () => ({ desligarEspera: () => {} }));
 vi.mock('./limpeza', async () => ({
   apagarChavesAntigas: () => {}, avisarOutrasAbas: () => {}, CHAVE_RECOMECAR: 'x', limparCopia: async () => true,
-  comPrazo: (await vi.importActual<typeof import('./controle')>('./controle')).comPrazo, umaPorVez: (f: () => unknown) => f(),
+  comPrazo: (await vi.importActual<typeof import('./controle')>('./controle')).comPrazo, umaPorVez: (f: () => unknown) => f(), saindoNestaAba: (f: () => unknown) => f(), seNinguemSai: async () => {},
   lerControle: async () => ({ dono: 'ana', saindo: falso.saindo }),
   gravarControle: async (m: { saindo?: string | null }) => { if (m.saindo === null) falso.passos.push('saída concluída'); return true; },
 }));

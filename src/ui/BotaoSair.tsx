@@ -64,7 +64,9 @@ export function BotaoSair({ pendentes, recusas, avisos, conferindo }: Props) {
       {/* `aria-disabled` e não `disabled`: um botão desligado perde o foco, e o teclado perderia o lugar. */}
       <Botao aria-disabled={saindo} onClick={(e) => tentar(() => sair(avisos.length > 0), pontoDe(e))}>{saindo ? 'Saindo…' : 'Sair'}</Botao>
       {erro && <p role="alert">Não foi possível sair. Tente de novo.</p>}
-      <dialog ref={dialogo} className={estilos.dialogo} aria-labelledby="sair-aviso" onClose={() => setAberto(false)}>
+      <dialog ref={dialogo} className={estilos.dialogo} aria-labelledby="sair-aviso"
+        // Com Esc e Enter juntos, o aviso de que fechou chega quando a janela já abriu de novo.
+        onClose={(e) => { if (!e.currentTarget.open) setAberto(false); }}>
         {aberto && (
           <>
             {/* O texto muda com o aviso aberto quando a internet volta; o leitor de tela precisa anunciar. */}

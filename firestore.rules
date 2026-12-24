@@ -66,7 +66,8 @@ service cloud.firestore {
       function ehOrganizador() { return logado() && eu().organizador == true; }
 
       function empresaValida() {
-        return temExatamente(depois(), ['nome', 'criadoPor', 'criadoEm']) && depois().nome is string;
+        return temExatamente(depois(), ['nome', 'criadoPor', 'criadoEm'])
+          && textoPreenchido(depois().nome) && depois().nome.size() <= 80; // o mesmo limite está em src/dominio/nome.ts
       }
 
       // O dono do projeto fecha a criação à mão, no console: documento sistema/criacao, com `fechada` igual a true.

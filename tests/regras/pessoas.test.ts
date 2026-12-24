@@ -30,7 +30,8 @@ describe('empresa', () => {
     await assertFails(criar(zeca, 'zeca', {}, { email: 'outra@teste.com' }));
     await assertFails(criar(zeca, 'zeca', { criadoPor: 'olga' }));
     await assertFails(criar(zeca, 'zeca', { criadoEm: new Date(0) }));
-    await assertFails(criar(zeca, 'zeca', { nome: 5 }));
+    for (const nome of [5, '', '   ', 'a'.repeat(81)]) await assertFails(criar(zeca, 'zeca', { nome }));
+    await assertSucceeds(criar(zeca, 'zeca', { nome: 'ã'.repeat(80) }));
     await assertFails(criar(zeca, 'zeca', { plano: 'extra' }));
     await assertFails(criar(semConta(), 'zeca'));
   });
@@ -115,7 +116,8 @@ describe('empresa', () => {
   test('organizador muda só o nome; ninguém apaga', async () => {
     await assertSucceeds(updateDoc(doc(como('olga'), e), { nome: 'Outro nome' }));
     await assertFails(updateDoc(doc(como('ana'), e), { nome: 'Outro nome' }));
-    await assertFails(updateDoc(doc(como('olga'), e), { nome: 5 }));
+    for (const nome of [5, '', '   ', 'a'.repeat(81)]) await assertFails(updateDoc(doc(como('olga'), e), { nome }));
+    await assertSucceeds(updateDoc(doc(como('olga'), e), { nome: 'ã'.repeat(80) }));
     await assertFails(updateDoc(doc(como('olga'), e), { criadoPor: 'otto' }));
     await assertFails(updateDoc(doc(como('olga'), e), { criadoEm: serverTimestamp() }));
     await assertFails(deleteDoc(doc(como('olga'), e)));
@@ -209,6 +211,12 @@ describe('membro', () => {
     await assertFails(updateDoc(ana, { 'avisos.l1': 'talvez' }));
     await assertFails(updateDoc(ana, { extra: 1 }));
     await assertFails(updateDoc(doc(como('bia'), `${e}/membros/ana`), { nome: 'Outra' }));
+    // O nome sozinho, como o app faz; com o cargo junto, nem quem já organiza.
+    await assertSucceeds(updateDoc(ana, { nome: 'Ana da Loja' }));
+    await assertFails(updateDoc(ana, { nome: 'Ana', organizador: true }));
+    const olga = doc(como('olga'), `${e}/membros/olga`);
+    await assertSucceeds(updateDoc(olga, { nome: 'Olga da Loja' }));
+    await assertFails(updateDoc(olga, { nome: 'Olga', organizador: false }));
   });
 
   test('organizador remove os outros, menos a si mesmo', async () => {
@@ -388,6 +396,8 @@ describe('espaço', () => {
     await assertFails(getDocs(collection(como('estranho'), `${e}/espacos`)));
     await assertSucceeds(setDoc(doc(como('olga'), `${e}/espacos/s3`), espaco()));
     await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s3`), { 'papeis.bia': 'editor', criadores: ['ana'], arquivado: true }));
+    await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s1`), { nome: 'Loja Centro' }));
+    await assertFails(updateDoc(doc(como('caio'), `${e}/espacos/s1`), { nome: 'Outro' })); // cria listas nele, e não organiza
     await assertFails(setDoc(doc(como('ana'), `${e}/espacos/s4`), espaco()));
     await assertFails(updateDoc(doc(como('caio'), `${e}/espacos/s1`), { criadores: ['caio', 'ana'] }));
     await assertFails(updateDoc(doc(como('ana'), `${e}/espacos/s1`), { 'papeis.ana': 'editor' }));

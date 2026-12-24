@@ -33,6 +33,17 @@ test.each([0, 1900])('a pergunta abre %i ms depois do toque: o segundo toque nã
   expect(mesmoAssim).toHaveBeenCalledOnce();
 });
 
+test('o aviso de que fechou chega com a janela já aberta de novo: o texto continua nela', async () => {
+  tocar('Sair');
+  await act(async () => responder('ha-pendentes'));
+  const janela = screen.getByRole('dialog') as HTMLDialogElement;
+  fireEvent(janela, new Event('close')); // atrasado: é da vez anterior
+  expect(screen.getByRole('button', { name: 'Continuar aqui' })).toBeTruthy();
+  janela.close();
+  fireEvent(janela, new Event('close'));
+  expect(screen.queryByText('Continuar aqui')).toBeNull();
+});
+
 test('pelo teclado não há segundo toque: vale na hora', async () => {
   tocar('Sair', 0);
   await act(async () => responder('ha-pendentes'));

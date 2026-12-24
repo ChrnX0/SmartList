@@ -1,9 +1,20 @@
+import { estaVazio } from './nome';
 import type { Historico, Item, Lista, Papel } from './tipos';
 
 export function situacao(item: Item): { restante: number; excedente: number; concluido: boolean } {
   const falta = item.pedida - item.baixada;
   return { restante: Math.max(falta, 0), excedente: Math.max(-falta, 0), concluido: falta <= 0 };
 }
+
+/**
+ * O servidor já datou esta conclusão? Ele grava um instante depois da baixa, e só com internet. Uma data de antes da última
+ * restauração é da conclusão anterior.
+ */
+export const concluidoPeloServidor = ({ concluidoEm, restauradoEm }: Item): boolean =>
+  !!concluidoEm && concluidoEm.toMillis() > (restauradoEm?.toMillis() ?? -Infinity);
+
+/** Quando o item foi concluído. Sem a data do servidor, a da última mudança. */
+export const horaDaConclusao = (i: Item): Item['ultimo']['em'] => (concluidoPeloServidor(i) ? i.concluidoEm! : i.ultimo.em);
 
 export function horaExibida(h: Pick<Historico, 'em' | 'registradoEm'>): Date {
   const aparelho = h.em.toDate();
@@ -34,7 +45,7 @@ export function tituloItem(
   const campo = lista.campos.find((c) => !c.removido && (c.tipo === 'texto' || c.tipo === 'referencia'));
   const valor = campo && item.valores[campo.id];
   if (!campo || typeof valor !== 'string') return 'Sem nome';
-  if (campo.tipo === 'texto') return valor.trim() || 'Sem nome';
+  if (campo.tipo === 'texto') return estaVazio(valor) ? 'Sem nome' : valor.trim();
 
   const alvo = refs.get(campo.listaRef ?? '')?.get(valor);
   const listaAlvo = listasRef.get(campo.listaRef ?? '');

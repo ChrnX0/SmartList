@@ -1,13 +1,14 @@
 import { memo, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
 import type { papelNaLista } from '../../dominio/permissao';
-import { situacao } from '../../dominio/item';
+import { horaDaConclusao, situacao } from '../../dominio/item';
 import { MAXIMO_MILESIMOS, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Item, Membro } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
 import { Foto } from '../../ui/Foto';
 import { Icone } from '../../ui/Icone';
+import { useHoje } from '../../ui/useHoje';
 import estilos from './Lista.module.css';
-import { comVirgula, faltaDe } from './textos';
+import { comVirgula, faltaDe, mostrarQuando } from './textos';
 import type { Parada } from './useListaParada';
 
 export type PapelNaTela = NonNullable<ReturnType<typeof papelNaLista>>;
@@ -143,19 +144,21 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
   );
 });
 
-/** Item concluído: quanto saiu, o que passou do pedido e, para quem edita, a volta para a lista. */
+/** Item concluído: quanto saiu, o que passou do pedido, quando concluiu e, para quem edita, a volta para a lista. */
 export const LinhaConcluida = memo(function LinhaConcluida({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, acoes }: PropsLinha) {
   const { excedente } = situacao(i);
   const quanto = quantoSaiu(i);
   const aMais = comQuantidade && excedente > 0 ? `+${mostrarQuantidade(excedente)} a mais` : '';
+  const quando = `Concluído ${mostrarQuando(horaDaConclusao(i).toDate(), useHoje())}`;
   return (
     <li className={estilos.item} data-outro={i.id} aria-label={nome}>
       <Quem nome={nome} quem={quem} aoTocar={() => acoes.abrirHistorico(i)} />
       <Nome nome={nome} aoTocar={podeEditar(papel) ? () => acoes.editar(i) : undefined}
-        rotulo={emFrases(comQuantidade ? `${nome}: ${quanto}` : nome, aMais, detalhes, 'Editar')}>
+        rotulo={emFrases(comQuantidade ? `${nome}: ${quanto}` : nome, aMais, detalhes, quando, 'Editar')}>
         {comQuantidade && <small>{quanto}</small>}{' '}
         {aMais && <small><strong>{aMais}</strong></small>}{' '}
-        {detalhes && <small>{detalhes}</small>}
+        {detalhes && <small>{detalhes}</small>}{' '}
+        <small>{quando}</small>
       </Nome>
       {podeEditar(papel) && (
         <Botao className={estilos.restaurar} aria-label={`Restaurar ${nome}`} aria-disabled={desligada}

@@ -120,8 +120,7 @@ test('Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convi
   const caio = pessoa('Caio');
   await abrir(page, caio);
   await expect(botao(page, 'Criar empresa')).toBeVisible();
-  await expect(page.getByText(/peça um convite/i)).toBeVisible();
-  await expect(page.getByText(caio.email)).toBeVisible(); // é este o e-mail que ele precisa passar
+  await expect(page.getByText(`peça um convite para ${caio.email}.`)).toBeVisible(); // é este o e-mail que ele precisa passar
   await expect(convitesNaTela(page)).toBeHidden();
   await expect(page.getByRole('list')).toBeHidden();
   await botao(page, 'Criar empresa').click();
@@ -140,8 +139,8 @@ test('Ana não pode remover a si mesma; remove Bia, que tinha outro convite, e B
   const uidBia = await uidDe(daBia);
   await convidarDireto(e, bia.email, { organizador: true, papeisLista: { l1: 'editor' } });
 
-  await expect(linha(page, 'Ana').getByRole('button')).toHaveCount(0);
-  await expect(daBia.getByRole('list', { name: 'Pessoas' }).getByRole('button')).toHaveCount(0); // quem não organiza não vê ações
+  await expect(linha(page, 'Ana').getByRole('button')).toHaveText(['Mudar meu nome']);
+  await expect(daBia.getByRole('list', { name: 'Pessoas' }).getByRole('button')).toHaveText(['Mudar meu nome']); // quem não organiza não vê ações
 
   await botao(page, 'Alterar Bia').click();
   const folha = page.getByRole('dialog', { name: 'Bia' });
@@ -336,7 +335,7 @@ test('Ana torna Bia organizadora com o app dela aberto, e as ações aparecem e 
   await expect(botao(page, 'Alterar Bia')).toBeFocused();
   await expect(botao(daBia, 'Alterar Ana')).toBeVisible();
   await expect(campoEmail(daBia)).toBeVisible();
-  await expect(linha(daBia, 'Bia').getByRole('button')).toHaveCount(0);
+  await expect(linha(daBia, 'Bia').getByRole('button')).toHaveText(['Mudar meu nome']);
 
   await botao(page, 'Alterar Bia').click();
   await botao(page, 'Deixar de ser organizador').click();
@@ -1524,7 +1523,7 @@ for (const largura of [320, 1280]) {
     const { e } = await anaOrganiza(page);
     await convidarDireto(e, 'caio@teste.com');
     const janela = page.getByRole('dialog');
-    for (const nome of ['Mudar nome da empresa', 'Alterar Bia', 'Cancelar convite de caio@teste.com']) {
+    for (const nome of ['Mudar meu nome', 'Mudar nome da empresa', 'Alterar Bia', 'Cancelar convite de caio@teste.com']) {
       await botao(page, nome).dblclick();
       await expect(janela, nome).toBeVisible();
       await page.waitForTimeout(600); // passado o meio segundo, o toque no fundo volta a fechar
@@ -1671,6 +1670,14 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await botao(page, 'Salvar').click();
     await expect(page.getByRole('heading', { name: EMPRESA.replaceAll(' ', '') })).toBeVisible();
     await medir();
+
+    await respirar(page);
+    await botao(page, 'Mudar meu nome').click();
+    await page.getByRole('textbox', { name: 'Seu nome' }).fill('');
+    await botao(page, 'Salvar').click();
+    await expect(page.getByText('Digite o nome que a equipe vê.')).toBeVisible();
+    await medir();
+    await page.keyboard.press('Escape');
 
     await montarEmpresa(`${EMPRESA} 2`, [olga, { uid: await uidDe(page), nome: COMPRIDO, email: eu.email }]);
     await expect(page.getByRole('combobox', { name: 'Empresa' })).toBeVisible();

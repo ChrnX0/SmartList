@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import { lista, membro } from './exemplos';
-import { papelNaLista, podeArquivar, podeDuplicar, puxadasSemPapel } from './permissao';
+import { mudancaDeAcesso, papelNaLista, podeArquivar, podeDuplicar, puxadasSemPapel } from './permissao';
 import type { Espaco, Lista, Papel } from './tipos';
 
 describe('papelNaLista', () => {
@@ -37,6 +37,19 @@ test('arquivar: quem organiza, ou quem criou e ainda tem acesso', () => {
   expect(podeArquivar(lista({ criadoPor: 'bia', leitores: ['bia'] }), bia)).toBe(true);
   expect(podeArquivar(lista({ criadoPor: 'bia', leitores: [] }), bia)).toBe(false);
   expect(podeArquivar(lista({ criadoPor: 'ana', leitores: ['bia'], papeis: { bia: 'editor' } }), bia)).toBe(false);
+});
+
+test('mudar de espaço: quem passa a ver, quem deixa de ver e quem fica com outro papel', () => {
+  const pessoas = ['ana', 'bia', 'caio', 'duda', 'eva', 'leo'].map((uid) => membro({ id: uid, uid, nome: uid }));
+  const antes = { ana: 'editor', bia: 'editor', duda: 'leitor', eva: 'leitor', olga: 'leitor', saiu: 'leitor' } as const;
+  const depois = { bia: 'leitor', caio: 'baixa', eva: 'leitor', leo: 'leitor', olga: 'editor' } as const;
+  // Duda tem papel direto: continua. Leo já lia direto, e o novo espaço não muda nada. Olga organiza.
+  const l = lista({ papeis: { duda: 'editor', leo: 'baixa' }, papeisEspaco: antes });
+  const { ganham, perdem, trocam } = mudancaDeAcesso(l, antes, depois, [...pessoas, olga]);
+  expect(ganham.map((x) => [x.membro.uid, x.papel])).toEqual([['caio', 'baixa']]);
+  expect(perdem.map((m) => m.uid)).toEqual(['ana']);
+  expect(trocam.map((x) => [x.membro.uid, x.antes, x.papel])).toEqual([['bia', 'editor', 'leitor']]);
+  expect(mudancaDeAcesso(l, antes, antes, pessoas)).toEqual({ ganham: [], perdem: [], trocam: [] });
 });
 
 describe('listas puxadas em que a pessoa não tem papel', () => {

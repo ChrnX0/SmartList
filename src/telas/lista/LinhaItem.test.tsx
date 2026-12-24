@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Timestamp } from 'firebase/firestore';
 import { afterEach, expect, test, vi } from 'vitest';
 import { item, membro } from '../../dominio/exemplos';
 import { MAXIMO_MILESIMOS } from '../../dominio/quantidade';
@@ -8,6 +9,8 @@ import { LinhaConcluida, LinhaItem, type PropsLinha } from './LinhaItem';
 
 afterEach(cleanup);
 
+const em = (ano: number, mes: number, dia: number, h: number, min: number) => Timestamp.fromDate(new Date(ano, mes - 1, dia, h, min));
+const ANO = new Date().getFullYear();
 const bia = membro({ id: 'bia', uid: 'bia', nome: 'Bia Nogueira' });
 const morango = (mais: Partial<Item> = {}) => item({ unidade: 'caixa A', pedida: 6000, ultimo: { ...item().ultimo, uid: 'bia' }, ...mais });
 function abrir(mais: Partial<PropsLinha> = {}, Linha = LinhaItem) {
@@ -32,10 +35,30 @@ test('sem unidade, não sobra vírgula', () => {
 });
 
 test('excedente aparece como "+2 a mais"', () => {
-  abrir({ item: morango({ baixada: 8000 }) }, LinhaConcluida);
+  abrir({ item: morango({ baixada: 8000, concluidoEm: em(ANO - 1, 1, 10, 14, 32) }) }, LinhaConcluida);
   expect(linha().textContent).toContain('8 de 6, caixa A');
   expect(linha().textContent).toContain('+2 a mais');
-  expect(botao(/^Morango: 8 de 6, caixa A\. \+2 a mais\. Editar$/)).toBeTruthy();
+  expect(botao(new RegExp(`^Morango: 8 de 6, caixa A\\. \\+2 a mais\\. Concluído em 10/01/${ANO - 1}, 14:32\\. Editar$`))).toBeTruthy();
+});
+
+test('concluído mostra quando; sem a data do servidor, a hora da última mudança', () => {
+  abrir({ papel: 'leitor', item: morango({ baixada: 6000, concluidoEm: em(ANO - 1, 1, 10, 14, 32) }) }, LinhaConcluida);
+  expect(screen.getByText(`Concluído em 10/01/${ANO - 1}, 14:32`)).toBeTruthy();
+  cleanup();
+  const agora = new Date();
+  abrir({ item: morango({ baixada: 6000, ultimo: { ...item().ultimo, em: Timestamp.fromDate(agora) } }) }, LinhaConcluida);
+  expect(screen.getByText(/^Concluído hoje, \d\d:\d\d$/)).toBeTruthy();
+});
+
+test('o app ficou aberto de um dia para o outro: ao voltar para ele, a hora de ontem ganha a data', () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 23, 22, 0) });
+  try {
+    abrir({ item: morango({ baixada: 6000, concluidoEm: em(2026, 12, 23, 21, 5) }) }, LinhaConcluida);
+    expect(screen.getByText('Concluído hoje, 21:05')).toBeTruthy();
+    vi.setSystemTime(new Date(2026, 11, 24, 7, 0));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.getByText('Concluído em 23/12, 21:05')).toBeTruthy();
+  } finally { vi.useRealTimers(); }
 });
 
 test('a foto é de quem mexeu por último, e o toque nela abre o histórico', () => {
@@ -74,8 +97,8 @@ test('lista sem quantidade mostra só a caixa de marcar', () => {
   fireEvent.click(caixa);
   expect(acoes.baixarTudo).toHaveBeenCalled();
   cleanup();
-  abrir({ comQuantidade: false, item: morango({ pedida: 1000, baixada: 1000 }) }, LinhaConcluida);
-  expect(linha().textContent!.replace(/ +/g, ' ')).toBe('Morango Restaurar');
+  abrir({ comQuantidade: false, item: morango({ pedida: 1000, baixada: 1000, concluidoEm: em(ANO - 1, 1, 10, 14, 32) }) }, LinhaConcluida);
+  expect(linha().textContent!.replace(/ +/g, ' ')).toBe(`Morango Concluído em 10/01/${ANO - 1}, 14:32Restaurar`);
 });
 
 test('[−] desliga quando o pedido é 1 ou menos; [+], no maior pedido possível', () => {

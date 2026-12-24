@@ -102,6 +102,18 @@ test('folha do campo: o que não foi tocado acompanha a outra pessoa, e voltar a
   expect(tipoSalvo()).toMatchObject({ nome: 'Linha', opcoes: ['Picolé'] });
 });
 
+test('nome de campo, opção e unidade só com invisíveis não valem; no meio do texto, eles ficam', () => {
+  abrirEditor();
+  tocar('Alterar Tipo');
+  escrever('Nome do campo', '\u200B');
+  tocar('Pronto');
+  expect(screen.getByText('Digite o nome do campo.')).toBeTruthy();
+  escrever('Nome do campo', 'Li\u200Bnha');
+  escrever('Opções, uma em cada linha', '\u200B\nMas\u200Bsa\n\u3164');
+  tocar('Pronto');
+  expect(tipoSalvo()).toMatchObject({ nome: 'Li\u200Bnha', opcoes: ['Mas\u200Bsa'] });
+});
+
 test('folha das unidades: sem mudar nada, "Pronto" não desfaz as da outra pessoa', () => {
   abrirEditor();
   tocar('Alterar unidades');

@@ -4,27 +4,27 @@ import { gruposFechados, lembrarGrupo } from '../../dados/grupos';
 import {
   baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, recuperarItem, restaurar, somarPedido, type Baixa, type Ref,
 } from '../../dados/itens';
-import { arquivarLista, useEspacos } from '../../dados/listas';
+import { arquivarLista } from '../../dados/listas';
 import { useItens, type Itens } from '../../dados/useItens';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
-import { situacao, tituloItem } from '../../dominio/item';
-import { papelNaLista, podeArquivar, podeDuplicar } from '../../dominio/permissao';
+import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
+import { papelNaLista, podeArquivar } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
 import type { Item, Lista } from '../../dominio/tipos';
 import { Aviso } from '../../ui/Aviso';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
-import { Elo } from '../../ui/Elo';
 import { Folha } from '../../ui/Folha';
 import { Icone } from '../../ui/Icone';
-import linhas from '../../ui/Linhas.module.css';
 import { ignorarSegundoToque, pontoDe, segurarToque, type Ponto } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
+import { useHoje } from '../../ui/useHoje';
 import { useSaida } from '../../ui/useSaida';
 import simples from '../inicio/Inicio.module.css';
+import { AcoesDaLista } from './AcoesDaLista';
 import { BotaoAvisos } from './BotaoAvisos';
 import { Concluidos } from './Concluidos';
 import { EditorItem, mudou, type DadosItem, type RascunhoItem } from './EditorItem';
@@ -35,12 +35,13 @@ import { Grupo } from './Grupo';
 import { LinhaItem, podeBaixar, podeEditar, type Acoes, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
-import { detalhes, SEM_PESSOA, type Nomes } from './textos';
+import { detalhes, mostrarQuando, SEM_PESSOA, type Nomes } from './textos';
 import { useFocoNaLista } from './useFocoNaLista';
 import { useListaParada } from './useListaParada';
 import { usePedidos } from './usePedidos';
 
 const PERDE = 'O que você preencheu no item será perdido.';
+const CONCLUIDA = 'Tudo concluído.';
 const focar = (b: HTMLElement | null) => b?.focus();
 const DESCONHECIDA = { nome: SEM_PESSOA, fotoUrl: '' };
 const ordem = new Intl.Collator('pt-BR', { numeric: true });
@@ -62,7 +63,7 @@ function recadoDaBusca({ abertos, concluidos, situacao: s, esperandoNomes }: Ite
     if (s === 'carregando') return null;
   }
   if (vazia) return `Esta lista ainda não tem itens.${edita ? ' Toque em + no alto da tela para incluir o primeiro.' : ''}`;
-  return abertos.length === 0 ? 'Tudo concluído.' : null;
+  return abertos.length === 0 ? CONCLUIDA : null;
 }
 
 /** Por que alguns nomes não aparecem: uma frase por campo que puxa de uma lista que não dá para ler agora. */
@@ -76,26 +77,6 @@ function porQueFaltam({ semAcesso, faltando, listasRef, situacao: s, esperandoNo
     }
     return faltando.has(id) ? [`Os itens ${nome ? `da lista ${nome}` : 'da outra lista'} ainda não chegaram a este aparelho. Enquanto isso, ${c.nome} não aparece.`] : [];
   });
-}
-
-/** O que dá para fazer com a lista inteira. Só entra o que esta pessoa pode. No editor de campos nada vale antes de "Salvar": ali o toque duplo não precisa de proteção. */
-function AcoesDaLista({ lista, eu, aoArquivar }: { lista: Lista; eu: EmpresaAtual['eu']; aoArquivar: (botao: Element) => void }) {
-  const espaco = useEspacos().find((e) => e.id === lista.espacoId);
-  const muda = eu.organizador && !lista.arquivada;
-  const elos = [
-    ...(muda ? [['compartilhar', 'Compartilhar']] : []), ...(podeDuplicar(espaco, eu) ? [['duplicar', 'Duplicar lista']] : []), ...(muda ? [['campos', 'Editar campos']] : []),
-  ];
-  const arquiva = !lista.arquivada && podeArquivar(lista, eu);
-  if (elos.length === 0 && !arquiva) return null;
-  const classe = `${linhas.linha} ${linhas.acao}`;
-  return (
-    <Bloco className={simples.criarEspaco}>
-      <ul className={linhas.linhas} aria-label="Ações da lista">
-        {elos.map(([parte, nome]) => <li key={parte}><Elo para={`/lista/${lista.id}/${parte}`} onClickCapture={parte === 'campos' ? undefined : segurarToque} className={classe}><span>{nome}</span></Elo></li>)}
-        {arquiva && <li><button type="button" className={classe} onClick={(e) => { segurarToque(e); aoArquivar(e.currentTarget); }}><span>Arquivar lista</span></button></li>}
-      </ul>
-    </Bloco>
-  );
 }
 
 function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtual; guardado: RefObject<RascunhoItem | null> }) {
@@ -291,6 +272,9 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     return ignorarSegundoToque(dedo.current);
   }, [folha]);
   const texto = recadoDaBusca({ ...dados, abertos, concluidos }, conectado, edita);
+  // Só com todos os itens da tela já datados pelo servidor: antes disso, a data da lista pode ser a de uma conclusão anterior.
+  const concluiu = texto === CONCLUIDA && concluidos.every(concluidoPeloServidor) ? lista.concluidaEm?.toDate() : undefined;
+  const hoje = useHoje();
   const faltas = porQueFaltam(dados, lista);
   const negada = dados.situacao === 'negada';
   const sumiu = rascunho?.id && !editando;
@@ -314,6 +298,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       {(texto || faltas.length > 0) && (
         <Bloco className={simples.pilha}>
           <p role="status">{texto}</p>
+          {concluiu && <p className={simples.apoio}>Lista concluída {mostrarQuando(concluiu, hoje)}.</p>}
           {faltas.map((f) => <p key={f} className={simples.apoio}>{f}</p>)}
         </Bloco>
       )}
@@ -332,7 +317,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
           )}
         </>
       )}
-      <AcoesDaLista lista={lista} eu={eu} aoArquivar={(botao) => arquivar(true, botao)} />
+      <AcoesDaLista lista={lista} atual={atual} aoArquivar={(botao) => arquivar(true, botao)} />
       <BotaoAvisos lista={lista} eu={eu} />
 
       <Folha aberta={!!naBaixa} titulo={naBaixa ? `Baixa de ${titulo(naBaixa)}` : ''} aoFechar={fechar}>
