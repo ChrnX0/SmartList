@@ -180,3 +180,156 @@ button.celula:focus-visible .vago::after {
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+/* A linha de incluir: as mesmas medidas do cabeçalho, para o que se escreve cair debaixo da coluna certa. */
+.nova {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: var(--altura-linha);
+  padding: calc((var(--altura-linha) - var(--toque-minimo)) / 2) 4px calc((var(--altura-linha) - var(--toque-minimo)) / 2) 50px;
+  background: linear-gradient(var(--cor-linha), var(--cor-linha)) no-repeat 50px 0 / calc(100% - 64px) 1px;
+}
+
+.novaNome {
+  flex: 1.7 1 0;
+  display: flex;
+  gap: var(--espaco-pequeno);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 var(--espaco-pequeno);
+  margin-inline: -8px -2px;
+}
+
+.novaNome > svg {
+  position: absolute;
+  inset-inline-start: 14px;
+  top: calc((var(--altura-linha) - var(--icone, 24px)) / 2);
+  color: var(--cor-destaque);
+  pointer-events: none;
+}
+
+.nova input,
+.nova select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--toque-minimo);
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.novaNome input {
+  flex: 1;
+  width: 0;
+  margin-inline-start: calc(-1 * var(--espaco-pequeno) - 1px); /* o texto começa onde começa o nome dos outros itens */
+  padding: 0 var(--espaco-pequeno);
+  text-overflow: ellipsis;
+}
+
+.novaNome input::placeholder {
+  color: var(--cor-destaque);
+  font-weight: var(--peso-forte);
+  opacity: 1;
+}
+
+.viva :is(input, select) {
+  background: var(--cor-pilula);
+  border-color: var(--cor-borda);
+}
+
+.nova select {
+  flex: 0 1 auto;
+  max-width: 45%;
+  padding: 0 var(--espaco-minimo);
+  font-size: var(--letra-apoio);
+}
+
+.nova [aria-invalid='true'],
+.novaCelula[data-erro] {
+  outline: 2px solid var(--cor-destaque);
+  outline-offset: -1px;
+}
+
+.novaCelula {
+  flex: 1 1 calc(2 * var(--espaco-pequeno)); /* o respiro que a coluna do cabeçalho tem e esta caixa não */
+  box-sizing: border-box;
+  display: flex;
+  min-width: 0;
+  border-radius: 8px;
+}
+
+/* Aqui o convite aparece sem precisar passar o mouse: a pessoa está preenchendo. */
+.novaCelula .vago::after {
+  color: var(--cor-texto-suave);
+}
+
+.novaCelula[data-obrigatorio] .vago::after {
+  content: 'Obrigatório';
+}
+
+.novaFim {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--espaco-pequeno);
+  box-sizing: border-box;
+  width: var(--botoes);
+  padding-inline-end: 10px; /* o botão termina onde terminam os ✓ de cima */
+}
+
+.novaFim input {
+  flex: 1;
+  width: 0;
+  padding: 0 var(--espaco-minimo);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.novaFim button {
+  flex: none;
+  padding-inline: 14px;
+}
+
+.novaEntrou {
+  flex: 3 1 0;
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-minimo);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--letra-apoio);
+  color: var(--cor-texto-suave);
+  overflow-wrap: anywhere;
+}
+
+.novaEntrou[hidden] {
+  display: none;
+}
+
+.novaEntrou svg {
+  flex: none;
+  width: var(--icone-pequeno);
+  height: var(--icone-pequeno);
+  color: var(--cor-destaque);
+}
+
+.novaErro {
+  flex: 1 0 100%;
+  margin: var(--espaco-minimo) 0 0;
+  font-size: var(--letra-apoio);
+}
+
+.novaErro:empty {
+  display: none;
+}
+
+@media (hover: hover) {
+  .nova:not(.viva) .novaNome input:hover {
+    background: var(--cor-linha);
+  }
+}

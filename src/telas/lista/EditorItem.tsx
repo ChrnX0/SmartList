@@ -20,12 +20,14 @@ export interface RascunhoItem {
   campos: Record<string, { visto: string; texto: string }>;
   /** Os nomes dos que já foram incluídos sem fechar a folha, do último para o primeiro. */
   incluidos?: string[];
+  /** O que faltou em outro lugar, por campo: a folha já abre mostrando. */
+  erros?: Record<string, string>;
 }
 export const mudou = (r: RascunhoItem): boolean => Object.values(r.campos).some((c) => c.texto !== c.visto);
 export type DadosItem = Pick<Item, 'valores' | 'pedida' | 'unidade' | 'dataPedido'>;
 
 // O que não é campo da lista. O "#" não aparece em nenhum `id` de campo.
-const [PEDIDA, UNIDADE, DATA] = ['#pedida', '#unidade', '#data'];
+export const [PEDIDA, UNIDADE, DATA] = ['#pedida', '#unidade', '#data'] as const;
 
 /** Um item novo que já começa com alguns campos preenchidos. Eles não contam como mudança: fechar não pergunta nada. */
 export const comecarCom = (valores: Record<string, string>): RascunhoItem =>
@@ -53,6 +55,29 @@ export function lerValor(campo: CampoLista, texto: string): Valor {
   return numero;
 }
 
+/** O que já vem num item novo sem a pessoa escrever nada. */
+export const jaVem = (lista: Pick<Lista, 'campos' | 'unidades'>): Record<string, string> => ({
+  [PEDIDA]: '1', [UNIDADE]: lista.unidades[0] ?? '', [DATA]: hoje(), ...Object.fromEntries(ativos(lista.campos).map((c) => [c.id, c.padrao ?? ''])),
+});
+
+/** Lê os campos preenchidos, na folha ou na linha da tabela. `levar`: quais. `semNome`: por que o nome não pode ser escolhido, se for o caso. */
+export function lerCampos(lista: Pick<Lista, 'campos'>, texto: (id: string) => string, levar: (id: string) => boolean = () => true, semNome: string | null = null) {
+  const [valores, erros]: [Record<string, Valor>, Record<string, string>] = [{}, {}];
+  const campos = ativos(lista.campos);
+  const daNome = campos.find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
+  for (const c of campos) {
+    if (c.tipo === 'quantidade' || !levar(c.id)) continue;
+    try {
+      const valor = lerValor(c, texto(c.id));
+      if (c === daNome && valor === null) throw new RangeError(semNome || `Preencha ${c.nome}: é o nome do item.`);
+      if (c.obrigatorio && valor === null) throw new RangeError(`Preencha ${c.nome}.`);
+      valores[c.id] = valor;
+    } catch (erro) { erros[c.id] = (erro as Error).message; }
+  }
+  return { valores, erros };
+}
+export const semVazios = (valores: Record<string, Valor>): Record<string, Valor> => Object.fromEntries(Object.entries(valores).filter(([, v]) => v !== null));
+
 const porNome = (a: { nome: string }, b: { nome: string }) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true });
 /** As opções, mais o valor atual se ele não estiver entre elas: abrir o editor não pode trocar o que já estava. */
 const comAtual = (opcoes: { id: string; nome: string }[], atual: string, nome = atual) =>
@@ -79,7 +104,7 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
   const { lista, refs, listasRef } = nomes;
   const campos = ativos(lista.campos);
   const daNome = campos.find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
-  const [erros, setErros] = useState<Record<string, string>>({});
+  const [erros, setErros] = useState<Record<string, string>>(rascunho.erros ?? {});
   const [verData, setVerData] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const incluidos = rascunho.incluidos ?? [];
@@ -93,11 +118,9 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
   // Incluiu um: a folha continua aberta, pronta para o próximo.
   useEffect(() => { if (incluidos.length > 0) form.current!.querySelector<HTMLElement>('[data-nome] :is(input, select, button)')?.focus(); }, [incluidos.length]);
 
-  const atuais: Record<string, string> = {
-    [PEDIDA!]: item ? mostrarQuantidade(item.pedida) : '1',
-    [UNIDADE!]: item ? item.unidade : lista.unidades[0] ?? '',
-    [DATA!]: item ? item.dataPedido : hoje(),
-    ...Object.fromEntries(campos.map((c) => [c.id, item ? emTexto(item.valores[c.id]) : c.padrao ?? ''])),
+  const atuais: Record<string, string> = !item ? jaVem(lista) : {
+    [PEDIDA]: mostrarQuantidade(item.pedida), [UNIDADE]: item.unidade, [DATA]: item.dataPedido,
+    ...Object.fromEntries(campos.map((c) => [c.id, emTexto(item.valores[c.id])])),
   };
   // Sem tocar, o campo acompanha o que outra pessoa mudar com a folha aberta.
   const texto = (id: string) => rascunho.campos[id]?.texto ?? atuais[id]!;
@@ -125,29 +148,20 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
 
   function salvar(e: FormEvent) {
     e.preventDefault();
-    const novos: Record<string, string> = {};
     const levar = (id: string) => !item || mexeu(id);
-    const valores: Record<string, Valor> = {};
-    for (const c of campos) {
-      if (c.tipo === 'quantidade' || !levar(c.id)) continue;
-      try {
-        const valor = lerValor(c, texto(c.id));
-        if (c === daNome && valor === null) throw new RangeError((c.tipo === 'referencia' && deOutraLista(c).falta) || `Preencha ${c.nome}: é o nome do item.`);
-        if (c.obrigatorio && valor === null) throw new RangeError(`Preencha ${c.nome}.`);
-        if (item || valor !== null) valores[c.id] = valor;
-      } catch (erro) { novos[c.id] = (erro as Error).message; }
-    }
-    const pedida = !lista.temQuantidade ? 1000 : levar(PEDIDA!) ? lerQuantidade(texto(PEDIDA!)) : undefined;
-    if (pedida === null) novos[PEDIDA!] = NUMERO_INVALIDO;
-    if (levar(DATA!) && !/^\d{4}-\d{2}-\d{2}$/.test(texto(DATA!))) novos[DATA!] = DATA_INVALIDA;
+    const { valores: lidos, erros: novos } = lerCampos(lista, texto, levar, daNome?.tipo === 'referencia' ? deOutraLista(daNome).falta : null);
+    const valores = item ? lidos : semVazios(lidos);
+    const pedida = !lista.temQuantidade ? 1000 : levar(PEDIDA) ? lerQuantidade(texto(PEDIDA)) : undefined;
+    if (pedida === null) novos[PEDIDA] = NUMERO_INVALIDO;
+    if (levar(DATA) && !/^\d{4}-\d{2}-\d{2}$/.test(texto(DATA))) novos[DATA] = DATA_INVALIDA;
     // Data pela metade: o navegador entrega vazio, e o campo que a pessoa vê preenchido seria gravado sem nada.
     for (const d of form.current!.querySelectorAll<HTMLInputElement>('input[type="date"]')) if (d.validity.badInput) novos[d.name] = DATA_INVALIDA;
     setErros(novos);
     if (Object.keys(novos).length > 0) return;
-    if (!item) return aoSalvar({ valores, pedida: pedida!, unidade: lista.temQuantidade ? texto(UNIDADE!) : '', dataPedido: texto(DATA!) });
+    if (!item) return aoSalvar({ valores, pedida: pedida!, unidade: lista.temQuantidade ? texto(UNIDADE) : '', dataPedido: texto(DATA) });
     aoSalvar({
       ...(Object.keys(valores).length > 0 && { valores }), ...(lista.temQuantidade && pedida !== undefined && { pedida: pedida! }),
-      ...(mexeu(UNIDADE!) && { unidade: texto(UNIDADE!) }), ...(mexeu(DATA!) && { dataPedido: texto(DATA!) }),
+      ...(mexeu(UNIDADE) && { unidade: texto(UNIDADE) }), ...(mexeu(DATA) && { dataPedido: texto(DATA) }),
     });
   }
 
@@ -185,15 +199,15 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
           : escolher(c.id, c.nome, [VAZIA, ...opcoes]);
       }
       case 'quantidade': {
-        const atual = lerQuantidade(texto(PEDIDA!));
-        const passo = (n: 1 | -1) => escrever(PEDIDA!, mostrarQuantidade(Math.min(MAXIMO_MILESIMOS, Math.max(1000, (atual ?? 0) + n * 1000))));
+        const atual = lerQuantidade(texto(PEDIDA));
+        const passo = (n: 1 | -1) => escrever(PEDIDA, mostrarQuantidade(Math.min(MAXIMO_MILESIMOS, Math.max(1000, (atual ?? 0) + n * 1000))));
         return [
           <div key={PEDIDA} className={doItem.quantidade}>
             <button type="button" aria-label="Menos um" aria-disabled={(atual ?? 0) <= 1000} onClick={() => { if ((atual ?? 0) > 1000) passo(-1); }}><Icone nome="menos" /></button>
-            {digitar(PEDIDA!, c.nome, { inputMode: 'decimal' })}
+            {digitar(PEDIDA, c.nome, { inputMode: 'decimal' })}
             <button type="button" aria-label="Mais um" onClick={() => passo(1)}><Icone nome="mais" /></button>
           </div>,
-          lista.unidades.length > 0 && <Opcoes key={UNIDADE} fixas rotulo="Unidade" valor={texto(UNIDADE!)} opcoes={lista.unidades} aoEscolher={(u) => escrever(UNIDADE!, u)} />,
+          lista.unidades.length > 0 && <Opcoes key={UNIDADE} fixas rotulo="Unidade" valor={texto(UNIDADE)} opcoes={lista.unidades} aoEscolher={(u) => escrever(UNIDADE, u)} />,
         ];
       }
     }
@@ -202,9 +216,9 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
   return (
     <form ref={form} className={estilos.semBorda} onSubmit={salvar} noValidate>
       {naOrdem.map((c) => (c === daNome ? <div key={c.id} data-nome className={doItem.nome}>{desenhar(c)}</div> : desenhar(c)))}
-      {item || verData || mexeu(DATA!) || erros[DATA!]
-        ? digitar(DATA!, 'Data do pedido', { type: 'date', max: '9999-12-31' })
-        : <button type="button" className={doItem.elo} onClick={() => setVerData(true)}>Mudar a data do pedido ({texto(DATA!) === hoje() ? 'hoje' : mostrarData(texto(DATA!))})</button>}
+      {item || verData || mexeu(DATA) || erros[DATA]
+        ? digitar(DATA, 'Data do pedido', { type: 'date', max: '9999-12-31' })
+        : <button type="button" className={doItem.elo} onClick={() => setVerData(true)}>Mudar a data do pedido ({texto(DATA) === hoje() ? 'hoje' : mostrarData(texto(DATA))})</button>}
       <div className={doItem.pe}>
         <p role="status" className={doItem.incluido}>{incluidos.length > 0 && <><Icone nome="check" /><span>{incluidos[0]} entrou na lista{incluidos.length > 1 && ` (${incluidos.length} até agora)`}</span></>}</p>
         <Botao type="submit" principal>{item ? 'Salvar' : 'Incluir item'}</Botao>

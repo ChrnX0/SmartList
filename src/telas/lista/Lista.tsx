@@ -12,7 +12,7 @@ import { corDaOpcao } from '../../dominio/opcoes';
 import { ativos, mudarCampos, nomeDoNivel, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
 import { papelNaLista, podeArquivar, podeMudarVisao, podeApagarVisao } from '../../dominio/permissao';
-import { mostrarQuantidade } from '../../dominio/quantidade';
+import { lerQuantidade, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo, Item, Lista, NivelGrupo, Valor, Visao } from '../../dominio/tipos';
 import { comparador, mudado, niveisDe, passa, resumo } from '../../dominio/ver';
 import { Aviso } from '../../ui/Aviso';
@@ -32,17 +32,18 @@ import simples from '../inicio/Inicio.module.css';
 import { AcoesDaLista, temAcoes } from './AcoesDaLista';
 import { BotaoAvisos, useTemAvisos } from './BotaoAvisos';
 import { Concluidos } from './Concluidos';
-import { comecarCom, EditorItem, lerValor, mudou, proximo, type DadosItem, type RascunhoItem } from './EditorItem';
+import { comecarCom, DATA, EditorItem, lerCampos, lerValor, mudou, PEDIDA, proximo, semVazios, UNIDADE, type DadosItem, type RascunhoItem } from './EditorItem';
 import { Excluidos } from './Excluidos';
 import { FolhaBaixa } from './FolhaBaixa';
 import { FolhaHistorico } from './FolhaHistorico';
 import { FaixaVer, filtraveis, FolhaVer, nomeSugerido } from './FolhaVer';
 import { Grupo } from './Grupo';
+import { LinhaNova, novaCom, novaMexida, textoDaNova, type Nova } from './LinhaNova';
 import { LinhaItem, podeBaixar, podeEditar, type Acoes, type EmColunas, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
 import { Cabecalho, colunasDe, MudarCelula, useQuantasCabem } from './Tabela';
-import { detalhes, emPalavras, mostrarQuando, SEM_PESSOA, type Nomes } from './textos';
+import { detalhes, emPalavras, mostrarQuando, NUMERO_INVALIDO, SEM_PESSOA, type Nomes } from './textos';
 import { useFocoNaLista } from './useFocoNaLista';
 import { useListaParada } from './useListaParada';
 import { usePedidos } from './usePedidos';
@@ -237,7 +238,16 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const mudarRascunho = (r: RascunhoItem | null) => { guardado.current = r; setRascunho(r); setPerguntando(null); };
   const editando = rascunho?.id ? porId.get(rascunho.id) ?? null : null;
   const suja = !!rascunho && mudou(rascunho);
-  useSaida(suja, () => setPerguntando('fechar'));
+  /** O que está sendo escrito nas linhas de incluir da tabela, pela chave do grupo. */
+  const [novas, setNovas] = useState<Record<string, Nova>>({});
+  const porSalvar = Object.keys(novas).find((k) => novaMexida(novas[k]));
+  /** O que se escreveu na linha passa para a folha, inteiro. */
+  function levarParaFolha(chave: string, erros?: Record<string, string>) {
+    const { rascunho: r } = novas[chave]!;
+    setNovas(({ [chave]: _, ...resto }) => resto);
+    mudarRascunho({ ...r, erros });
+  }
+  useSaida(suja || !!porSalvar, () => { if (!rascunho && porSalvar) levarParaFolha(porSalvar); setPerguntando('fechar'); });
   /** Mostrando só Picolé, o item novo já é um: se não fosse, seria incluído e não apareceria. */
   const doFiltro = () => Object.fromEntries(filtraveis(lista, [...porId.values()]).flatMap(({ campo, opcoes }) => {
     const so = ver.so[campo.id];
@@ -275,11 +285,45 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     if (pedida === undefined || situacao(editando).concluido || !situacao({ ...editando, pedida }).concluido) return;
     aoConcluirPedido(editando, pedida - editando.pedida);
   }
+  // ---- Incluir na própria tabela ----
+  function escreverNova(chave: string, inicio: Record<string, string>, id: string, texto: string) {
+    setNovas((todas) => {
+      const n = todas[chave] ?? novaCom(inicio);
+      const { [id]: _, ...erros } = n.erros;
+      return { ...todas, [chave]: { ...n, erros, rascunho: { ...n.rascunho, campos: { ...n.rascunho.campos, [id]: { visto: n.rascunho.campos[id]?.visto ?? textoDaNova(lista, n.rascunho)(id), texto } } } } };
+    });
+  }
+  function incluirNova(chave: string, inicio: Record<string, string>) {
+    const n = novas[chave];
+    if (!n) return;
+    const texto = textoDaNova(lista, n.rascunho);
+    const { valores: lidos, erros } = lerCampos(lista, texto);
+    const pedida = lista.temQuantidade ? lerQuantidade(texto(PEDIDA)) : 1000;
+    if (pedida === null) erros[PEDIDA] = NUMERO_INVALIDO;
+    // Falta um campo que não tem coluna nesta tela: a folha tem todos.
+    const naLinha = [PEDIDA, ativos(lista.campos).find((c) => c.tipo === 'texto')?.id, ...tabela!.colunas.filter((c) => c.tipo !== 'referencia').map((c) => c.id)];
+    if (Object.keys(erros).some((id) => !naLinha.includes(id))) return levarParaFolha(chave, erros);
+    if (Object.keys(erros).length > 0) return setNovas({ ...novas, [chave]: { ...n, erros } });
+    const valores = semVazios(lidos);
+    guardarOpcoes(valores);
+    criarItem(ref, { valores, pedida: pedida!, unidade: lista.temQuantidade ? texto(UNIDADE) : '', dataPedido: texto(DATA) });
+    avisarSeSumiu(valores);
+    setNovas({ ...novas, [chave]: { ...novaCom({ ...inicio, [UNIDADE]: texto(UNIDADE) }), incluidos: [titulo({ valores }), ...n.incluidos] } });
+  }
+  // A janela diminuiu e a tabela saiu da tela: o que estava escrito continua na folha.
+  const semLinha = !tabela && !rascunho && !!porSalvar;
+  useEffect(() => { if (semLinha) levarParaFolha(porSalvar!); }, [semLinha]);
+
   // ---- Mudar um valor na própria linha ----
-  const [celula, setCelula] = useState<{ item: Item; campo: Campo; ancora: HTMLElement } | null>(null);
+  const [celula, setCelula] = useState<{ item: Item; campo: Campo; ancora: HTMLElement; nova?: (texto: string) => void } | null>(null);
   /** Só o valor deste campo é gravado: o que outra pessoa mudar no item enquanto isso continua valendo. */
   function salvarCelula(texto: string): string | null {
-    const { item, campo } = celula!;
+    const { item, campo, nova } = celula!;
+    if (nova) {
+      try { lerValor(campo, texto); } catch (erro) { return (erro as Error).message; }
+      nova(texto.trim());
+      return null;
+    }
     const i = porId.get(item.id);
     if (!i || i.excluidoEm) return 'Este item não está mais na lista.';
     let valor: Valor;
@@ -318,9 +362,10 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   }
   // Pode ser outra pessoa que arquivou, com o editor aberto aqui. Os toques em [−] e [+] ainda são gravados, por `usePedidos`.
   useLayoutEffect(() => {
-    if (!arquivada || !guardado.current) return;
-    const perdeu = mudou(guardado.current);
+    if (!arquivada || (!guardado.current && !porSalvar)) return;
+    const perdeu = !!porSalvar || mudou(guardado.current!);
     mudarRascunho(null);
+    setNovas({});
     if (perdeu) avisar('A lista foi arquivada. O que você preencheu no item não foi salvo.');
   }, [arquivada]);
 
@@ -357,10 +402,27 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const props = (i: Item): PropsLinha => ({
     item: i, ...textos.get(i.id)!, quem: quem(i.ultimo.uid), papel, comQuantidade: lista.temQuantidade, desligada: pedidas.has(i.id), acoes,
   });
+  const campoNome = ativos(lista.campos).find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
+  /** O fim de cada grupo. Na tabela, uma linha para escrever ali mesmo; nas outras telas, ou se o nome vem de outra lista, o botão que abre a folha. */
+  const incluirNo = (chave: string, doGrupo: Record<string, string> | null) => {
+    const semGrupo = vista.agrupamento.length === 0;
+    if (!edita || (!doGrupo && !semGrupo)) return null;
+    const rotulo = doGrupo ? `Incluir em ${Object.values(doGrupo).reverse().join(', de ')}` : 'Incluir item';
+    const convite = doGrupo ? `Incluir em ${Object.values(doGrupo).at(-1)}` : 'Incluir item';
+    if (tabela && campoNome?.tipo === 'texto') {
+      const inicio = { ...doFiltro(), ...doGrupo };
+      const escrever = (id: string, texto: string) => escreverNova(chave, inicio, id, texto);
+      return (
+        <LinhaNova chave={chave} nova={novas[chave] ?? novaCom(inicio)} convite={convite} rotulo={rotulo} campoNome={campoNome} colunas={tabela.colunas} nomes={nomes} aoEscrever={escrever} aoIncluir={() => incluirNova(chave, inicio)}
+          aoDesistir={() => setNovas(({ [chave]: _, ...resto }) => resto)}
+          aoMudarCelula={(item, campo, ancora) => (campo.tipo === 'referencia' ? levarParaFolha(chave) : setCelula({ item, campo, ancora, nova: (texto) => escrever(campo.id, texto) }))} />
+      );
+    }
+    return doGrupo && <button type="button" className={`${linhas.linha} ${linhas.acao} ${estilos.incluir}`} aria-label={rotulo} onClick={() => abrirEditor(null, doGrupo)}><Icone nome="mais" /><span>{convite}</span></button>;
+  };
   const desenhar = (g: GrupoDeItens, nivel: number) => {
-    const doGrupo = edita && vista.agrupamento.length > 0 && g.itens.length > 0 ? valoresDoGrupo(g.chave, lista) : null;
     const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} tabela={tabela} parada={paradas.get(i.id)} item={paradas.has(i.id) ? i : pedidos.comAjuste(i)} />)}</ul>
-      {doGrupo && <button type="button" className={`${linhas.linha} ${linhas.acao} ${estilos.incluir}`} aria-label={`Incluir em ${Object.values(doGrupo).reverse().join(', de ')}`} onClick={() => abrirEditor(null, doGrupo)}><Icone nome="mais" /><span>Incluir em {Object.values(doGrupo).at(-1)}</span></button>}
+      {incluirNo(g.chave, vista.agrupamento.length > 0 ? valoresDoGrupo(g.chave, lista) : null)}
     </Bloco>;
     // Lista sem grupos: um só, sem título.
     if (vista.agrupamento.length === 0) return <div key={g.chave}>{itens}</div>;
