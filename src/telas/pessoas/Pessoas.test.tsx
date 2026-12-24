@@ -21,7 +21,7 @@ const campo = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome 
 const digitar = (value: string) => fireEvent.change(campo(), { target: { value } });
 const salvar = () => fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 const janela = () => screen.queryByRole('dialog');
-const outra = () => screen.queryByText(/Outra pessoa mudou o nome/);
+const outra = () => screen.queryByText(/O nome mudou para/);
 
 beforeEach(() => {
   renomear.mockReset();
@@ -50,7 +50,7 @@ test('vazio ou só espaços: explica, continua aberta e não grava', () => {
   expect(renomear).not.toHaveBeenCalled();
 });
 
-test('outra pessoa muda o nome enquanto digito: o que digitei fica, sou avisada, e salvar vale o que está no campo', () => {
+test('o nome muda enquanto digito: o que digitei fica, sou avisada, e salvar vale o que está no campo', () => {
   const { rerender } = render(tela('Teste'));
   abrir();
   digitar('Sorvetes da Ana');

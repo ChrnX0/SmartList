@@ -12,6 +12,7 @@ import { compartilhar } from '../../ui/compartilhar';
 import { Folha } from '../../ui/Folha';
 import { Foto } from '../../ui/Foto';
 import { useConectado } from '../../ui/useConectado';
+import { useToqueDuplo } from '../../ui/toqueDuplo';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { useRascunho } from '../../ui/useRascunho';
 import { Cancelamentos } from './Cancelamentos';
@@ -146,7 +147,7 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
 }
 
 function MudarNome({ atual, aoTerminar }: { atual: string; aoTerminar: () => void }) {
-  const { texto, outraMudou, escrever } = useRascunho(atual);
+  const { texto, atualMudou, escrever } = useRascunho(atual);
   const [erro, setErro] = useState<string | null>(null);
   const campo = useRef<HTMLInputElement>(null);
 
@@ -167,7 +168,7 @@ function MudarNome({ atual, aoTerminar }: { atual: string; aoTerminar: () => voi
       <p>Todos da empresa veem este nome.</p>
       <Campo rotulo="Nome da empresa" ref={campo} data-foco-inicial value={texto} maxLength={NOME_MAXIMO} erro={erro}
         onChange={(e) => { escrever(e.target.value); setErro(null); }} />
-      <p role="status">{outraMudou && `Outra pessoa mudou o nome para "${atual}". Se você salvar, vale o que está no campo.`}</p>
+      <p role="status">{atualMudou && `O nome mudou para "${atual}". Se você salvar, vale o que está no campo.`}</p>
       <Botao type="submit" principal>Salvar</Botao>
     </form>
   );
@@ -179,6 +180,7 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
   const [pessoaAberta, setPessoaAberta] = useState<{ uid: string; remover: boolean } | null>(null);
   const [conviteAberto, setConviteAberto] = useState<string | null>(null); // o e-mail
   const [mudandoNome, setMudandoNome] = useState(false);
+  const toque = useToqueDuplo(`${pessoaAberta?.uid} ${conviteAberto} ${mudandoNome}`); // qual folha está aberta
   const titulo = useRef<HTMLHeadingElement>(null);
   const sumindo = useFocoDeVolta(() => titulo.current);
   const tocado = useRef<Element | null>(null); // o botão que abriu a folha; ao fechar, o foco volta para ele
@@ -199,7 +201,7 @@ export function Pessoas({ atual, convidados, incompleta }: { atual: EmpresaAtual
   });
 
   return (
-    <section>
+    <section {...toque}>
       <h3 id={id} ref={titulo} tabIndex={-1} className={estilos.titulo}>Pessoas</h3>
       <p role="status" className={estilos.nota}>{incompleta && 'Sem internet, a lista pode estar incompleta.'}</p>
       <Cancelamentos atual={atual} aoDispensar={() => titulo.current?.focus()}

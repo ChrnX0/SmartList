@@ -1476,7 +1476,7 @@ test('Otto muda o nome enquanto Ana digita: o que ela escreveu fica, e ela é av
   await mudarNome(page).click();
   await campoNome(page).fill('Sorvetes da Ana');
   await semRegras((b) => updateDoc(doc(b, e), { nome: 'Sorvetes do Otto' }));
-  await expect(page.getByRole('status').filter({ hasText: 'Outra pessoa mudou o nome para "Sorvetes do Otto".' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'O nome mudou para "Sorvetes do Otto".' })).toBeVisible();
   await expect(campoNome(page)).toHaveValue('Sorvetes da Ana');
   await botao(page, 'Fechar').click();
   await expect(titulo(page, 'Sorvetes do Otto')).toBeVisible();
@@ -1502,6 +1502,24 @@ test('mudar o nome só com o teclado: Esc desiste, Enter salva, e o foco volta a
   await expect(titulo(page, 'Sorvetes da Ana')).toBeVisible();
   await expect(mudarNome(page)).toBeFocused();
 });
+
+for (const largura of [320, 1280]) {
+  test(`toque duplo em "Mudar nome", "Alterar" ou "Cancelar convite" abre a folha e ela fica aberta (${largura} px)`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: 800 });
+    const { e } = await anaOrganiza(page);
+    await convidarDireto(e, 'caio@teste.com');
+    const janela = page.getByRole('dialog');
+    for (const nome of ['Mudar nome da empresa', 'Alterar Bia', 'Cancelar convite de caio@teste.com']) {
+      await botao(page, nome).dblclick();
+      await expect(janela, nome).toBeVisible();
+      await page.waitForTimeout(600); // passado o meio segundo, o toque no fundo volta a fechar
+      await expect(janela, nome).toBeVisible();
+      await page.mouse.click(5, 5);
+      await expect(janela, nome).toBeHidden();
+      await page.waitForTimeout(600);
+    }
+  });
+}
 
 test('convite que já saiu continua com o nome antigo; um novo leva o atual, e quem entra vê o nome de verdade', async ({ page, browser }) => {
   const { e } = await anaOrganiza(page);
@@ -1596,7 +1614,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await botao(page, 'Mudar nome da empresa').click();
     await campoNome(page).fill(EMPRESA.replaceAll(' ', ''));
     await semRegras((b) => updateDoc(doc(b, e), { nome: `${EMPRESA} 3` }));
-    await expect(page.getByText(/^Outra pessoa mudou o nome/)).toBeVisible();
+    await expect(page.getByText(/^O nome mudou para/)).toBeVisible();
     await medir('cortado: INPUT ""'); // o nome comprido rola dentro do campo
     await botao(page, 'Salvar').click();
     await expect(page.getByRole('heading', { name: EMPRESA.replaceAll(' ', '') })).toBeVisible();
