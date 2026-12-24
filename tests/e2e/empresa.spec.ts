@@ -1521,6 +1521,33 @@ for (const largura of [320, 1280]) {
   });
 }
 
+for (const largura of [320, 1280]) {
+  test(`toque duplo em "Remover da empresa" ou "Convidar" organizador só abre a pergunta (${largura} px)`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: 800 });
+    const { e } = await anaOrganiza(page);
+    const janela = page.getByRole('dialog');
+    await botao(page, 'Alterar Bia').click();
+    await page.waitForTimeout(600);
+    await botao(page, 'Remover da empresa').dblclick();
+    await expect(janela.getByText(/^Remover Bia\?/)).toBeVisible();
+    await page.waitForTimeout(600);
+    await botao(page, 'Cancelar').dblclick();
+    await expect(botao(page, 'Tornar organizador')).toBeVisible();
+    await page.waitForTimeout(600);
+    await botao(page, 'Fechar').click();
+    await page.waitForTimeout(600);
+    await campoEmail(page).fill('caio@teste.com');
+    await page.getByRole('checkbox', { name: /^Organizador/ }).check();
+    await botao(page, 'Convidar').dblclick();
+    await expect(janela.getByText('Convidar caio@teste.com como organizador?')).toBeVisible();
+    await page.waitForTimeout(600);
+    await expect(janela).toBeVisible();
+    await tudoEnviado(page);
+    expect(await lerNoServidor(`${e}/membros/bia`)).toMatchObject({ organizador: false });
+    expect(await lerNoServidor(`${e}/convites/caio@teste.com`)).toBeFalsy();
+  });
+}
+
 test('convite que já saiu continua com o nome antigo; um novo leva o atual, e quem entra vê o nome de verdade', async ({ page, browser }) => {
   const { e } = await anaOrganiza(page);
   const [caio, davi] = [pessoa('Caio'), pessoa('Davi')];

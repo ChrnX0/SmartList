@@ -12,7 +12,7 @@ import { compartilhar } from '../../ui/compartilhar';
 import { Folha } from '../../ui/Folha';
 import { Foto } from '../../ui/Foto';
 import { useConectado } from '../../ui/useConectado';
-import { useToqueDuplo } from '../../ui/toqueDuplo';
+import { segurarToque, useToqueDuplo } from '../../ui/toqueDuplo';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { useRascunho } from '../../ui/useRascunho';
 import { Cancelamentos } from './Cancelamentos';
@@ -24,11 +24,12 @@ function Acoes({ membro, remover, aoTerminar }: { membro: Membro; remover: boole
   const [passo, setPasso] = useState<'escolher' | 'confirmar' | 'voltou'>(remover ? 'confirmar' : 'escolher');
   const nome = nomeDe(membro);
   // A troca de passo tira da tela o botão tocado; `autoFocus` leva o foco para o que entra no lugar.
+  // E o que entra fica debaixo do dedo: sem `segurarToque`, um toque duplo já confirmaria.
   if (passo === 'confirmar') {
     return (
       <div className={estilos.pilha}>
         <p role="alert">Remover {nome}? Quem sai perde o acesso a todas as listas e só volta com um convite novo.</p>
-        <Botao autoFocus data-foco-inicial onClick={() => setPasso('voltou')}>Cancelar</Botao>
+        <Botao autoFocus data-foco-inicial onClick={(e) => { segurarToque(e); setPasso('voltou'); }}>Cancelar</Botao>
         <Botao principal onClick={() => { removerMembro(membro.uid); aoTerminar(true); }}>Remover</Botao>
       </div>
     );
@@ -40,7 +41,7 @@ function Acoes({ membro, remover, aoTerminar }: { membro: Membro; remover: boole
       <Botao onClick={() => { mudarOrganizador(membro.uid, !membro.organizador); aoTerminar(false); }}>
         {membro.organizador ? 'Deixar de ser organizador' : 'Tornar organizador'}
       </Botao>
-      <Botao autoFocus={passo === 'voltou'} onClick={() => setPasso('confirmar')}>Remover da empresa</Botao>
+      <Botao autoFocus={passo === 'voltou'} onClick={(e) => { segurarToque(e); setPasso('confirmar'); }}>Remover da empresa</Botao>
     </div>
   );
 }
@@ -53,8 +54,8 @@ function Confirmar({ textos, nao, sim, aoDesistir, aoConfirmar }: {
   return (
     <div className={estilos.pilha}>
       <div id={id} className={estilos.pilha}>{textos.map((t) => <p key={t}>{t}</p>)}</div>
-      <Botao data-foco-inicial aria-describedby={id} onClick={aoDesistir}>{nao}</Botao>
-      <Botao principal onClick={aoConfirmar}>{sim}</Botao>
+      <Botao data-foco-inicial aria-describedby={id} onClick={(e) => { segurarToque(e); aoDesistir(); }}>{nao}</Botao>
+      <Botao principal onClick={(e) => { segurarToque(e); aoConfirmar(); }}>{sim}</Botao>
     </div>
   );
 }
@@ -133,7 +134,7 @@ function Convidar({ atual, convidados }: { atual: EmpresaAtual; convidados: Conv
           <input type="checkbox" checked={organizador} onChange={(e) => setOrganizador(e.target.checked)} />
           <span>Organizador: vê todas as listas, convida e remove pessoas</span>
         </label>
-        <Botao type="submit" principal>Convidar</Botao>
+        <Botao type="submit" principal onClick={segurarToque}>Convidar</Botao>
         <p role="status">{recado && `${recado} O SmartList não manda e-mail: envie o link do app para a pessoa.`}</p>
         {feito && <CompartilharLink key={feito.email} email={feito.email} nomeEmpresa={atual.empresa.nome} />}
       </form>

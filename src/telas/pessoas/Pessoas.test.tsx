@@ -5,8 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { EmpresaAtual } from '../../dados/empresa';
 import { membro } from '../../dominio/exemplos';
 
-const renomear = vi.hoisted(() => vi.fn());
-vi.mock('../../dados/empresa', () => ({ renomearEmpresa: renomear, membroComEmail: () => undefined }));
+const { renomear, remover, convidar, organizar } = vi.hoisted(() => ({ renomear: vi.fn(), remover: vi.fn(), convidar: vi.fn(), organizar: vi.fn() }));
+vi.mock('../../dados/empresa', () => ({
+  renomearEmpresa: renomear, removerMembro: remover, convidar, mudarOrganizador: organizar, membroComEmail: () => undefined,
+}));
 vi.mock('../../dados/cancelamentos', () => ({ useCancelamentos: () => [] }));
 vi.mock('../../dados/pendentes', () => ({ aoRecusar: () => () => {} }));
 vi.mock('./Cancelamentos', () => ({ Cancelamentos: () => null }));
@@ -24,7 +26,7 @@ const janela = () => screen.queryByRole('dialog');
 const outra = () => screen.queryByText(/O nome mudou para/);
 
 beforeEach(() => {
-  renomear.mockReset();
+  for (const f of [renomear, remover, convidar, organizar]) f.mockReset();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
@@ -92,4 +94,44 @@ test('quem não organiza não tem o botão; perder o cargo com a folha aberta a 
   rerender(tela('Teste'));
   expect(janela()).toBeNull(); // recuperar o cargo não reabre a folha sozinha
   expect(renomear).not.toHaveBeenCalled();
+});
+
+// ---------- Segundo toque: a pergunta troca de lugar com o botão tocado, sem mudar de folha ----------
+
+// Cada teste toca em pontos próprios: a proteção de meio segundo do anterior ainda pode estar valendo.
+const tocar = (nome: string, y = 700) => fireEvent.click(screen.getByRole('button', { name: nome }), { detail: 1, clientX: 100, clientY: y });
+function comBia() {
+  const eu = membro({ organizador: true });
+  const bia = membro({ uid: 'bia', nome: 'Bia', email: 'bia@teste.com', organizador: false });
+  render(<Pessoas atual={{ empresa: { id: 'e1', nome: 'Teste' }, eu, membros: new Map([[eu.uid, eu], ['bia', bia]]) } as unknown as EmpresaAtual} convidados={[]} incompleta={false} />);
+}
+
+test('o segundo toque em "Remover da empresa" não confirma, e em "Cancelar" não muda o cargo; longe dali, vale', () => {
+  comBia();
+  tocar('Alterar Bia', 100);
+  tocar('Remover da empresa');
+  tocar('Remover');
+  expect(remover).not.toHaveBeenCalled();
+  tocar('Cancelar', 600);
+  tocar('Tornar organizador', 600);
+  expect(organizar).not.toHaveBeenCalled();
+  tocar('Remover da empresa', 300);
+  tocar('Remover', 500);
+  expect(remover).toHaveBeenCalledExactlyOnceWith('bia');
+});
+
+test('o segundo toque em "Convidar" não confirma o convite de organizador; o convite comum sai com um toque', () => {
+  comBia();
+  const email = () => fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio@teste.com' } });
+  email();
+  fireEvent.click(screen.getByRole('checkbox'), { detail: 1, clientX: 100, clientY: 1400 });
+  tocar('Convidar', 1200);
+  tocar('Convidar como organizador', 1200);
+  expect(convidar).not.toHaveBeenCalled();
+  tocar('Voltar', 1000);
+  tocar('Convidar', 1000);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox'), { detail: 1, clientX: 100, clientY: 1600 });
+  tocar('Convidar', 1800);
+  expect(convidar).toHaveBeenCalledOnce();
 });
