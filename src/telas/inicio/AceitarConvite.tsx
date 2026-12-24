@@ -4,9 +4,8 @@ import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
 import { useConectado } from '../../ui/useConectado';
 import estilos from './Inicio.module.css';
-import { faltouInternet, semResposta, useEnvio } from './useEnvio';
+import { faltouInternet, recusado, semResposta, useEnvio } from './useEnvio';
 
-const recusado = (falha: unknown) => (falha as { code?: string }).code === 'permission-denied';
 export const NAO_VALE = 'Este convite não vale mais. Peça outro a quem convidou.';
 
 function explicar(falha: unknown): string {

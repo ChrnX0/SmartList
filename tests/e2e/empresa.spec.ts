@@ -881,6 +881,86 @@ for (const chegou of [false, true]) test(`o servidor nunca responde e o pedido $
   expect(await empresasDe(await uidDe(page))).toBe(1);
 });
 
+test.describe('criação fechada pelo dono do projeto', () => {
+  const fechar = (fechada: boolean) => semRegras((b) => setDoc(doc(b, 'sistema/criacao'), { fechada }));
+  test.beforeEach(() => fechar(true));
+  test.afterEach(() => semRegras((b) => deleteDoc(doc(b, 'sistema/criacao'))));
+  const recusa = (page: Page, email: string) => page.getByRole('alert')
+    .filter({ hasText: `A criação de empresas pode estar fechada. Para entrar numa empresa que já existe, peça a quem organiza um convite para ${email}.` });
+
+  test('Ana é recusada: a tela diz o que fazer e com que e-mail, nada fica pela metade, e reaberta ela cria', async ({ page }) => {
+    const ana = pessoa('Ana');
+    await abrir(page, ana);
+    await campoNome(page).fill('Sorvetes Teste');
+    await botao(page, 'Criar empresa').click();
+    await expect(recusa(page, ana.email)).toBeVisible();
+    await expect(campoNome(page)).toHaveValue('Sorvetes Teste');
+    await expect(botao(page, 'Criar empresa')).toBeFocused();
+    await expect(page.getByText(/não foi aceita|pendente/)).toBeHidden(); // não entrou na fila do aparelho
+    const uid = await uidDe(page);
+    expect(await empresasDe(uid)).toBe(0);
+
+    await page.reload();
+    await expect(botao(page, 'Criar empresa')).toBeVisible();
+    await expect(recusa(page, ana.email)).toBeHidden();
+    await expect(campoNome(page)).toHaveValue('');
+    await campoNome(page).fill('Sorvetes Teste');
+    await botao(page, 'Criar empresa').click();
+    await expect(recusa(page, ana.email)).toBeVisible();
+    await fechar(false);
+    await criarEmpresa(page, 'Sorvetes Teste');
+    expect(await empresasDe(uid)).toBe(1);
+  });
+
+  test('a recusa cabe em 320 px com letra a 200% e e-mail comprido', async ({ page, context }) => {
+    const ana = { ...pessoa('Ana'), email: `${'maria.aparecida.do.nascimento'.repeat(2)}${crypto.randomUUID().slice(0, 6)}@empresa-de-sorvetes-com-nome-comprido.com.br` };
+    await page.setViewportSize({ width: 320, height: 740 });
+    await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: 32 } });
+    await abrir(page, ana);
+    await campoNome(page).fill('Sorvetes');
+    await botao(page, 'Criar empresa').click();
+    await expect(recusa(page, ana.email)).toBeVisible();
+    expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu')).toEqual([]);
+  });
+
+  test('a resposta da recusa se perde: o app tenta de novo e mostra a mesma mensagem', async ({ page }) => {
+    const ana = pessoa('Ana');
+    await abrir(page, ana);
+    await campoNome(page).fill('Sorvetes Teste');
+    let vez = 0;
+    await page.route('**/documents:commit**', async (rota) => {
+      if (++vez > 1) return rota.continue();
+      await rota.fetch();
+      return rota.abort();
+    });
+    await botao(page, 'Criar empresa').click();
+    await expect(recusa(page, ana.email)).toBeVisible({ timeout: 20_000 });
+    expect(vez).toBeGreaterThan(1);
+    expect(await empresasDe(await uidDe(page))).toBe(0);
+  });
+
+  test('a internet cai antes da resposta: a tela fala da internet, não de criação fechada', async ({ page }) => {
+    await abrir(page, pessoa('Ana'));
+    await campoNome(page).fill('Sorvetes Teste');
+    await page.route('**/documents:commit**', async (rota) => { await semInternet(page, true); await rota.abort(); });
+    await botao(page, 'Criar empresa').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Verifique a internet e tente de novo.' })).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByText(/pode estar fechada/)).toBeHidden();
+  });
+
+  test('Bia tem convite: ao tentar criar, é lembrada dele, e aceitar continua funcionando', async ({ page }) => {
+    const bia = pessoa('Bia');
+    await convidarDireto(await montarEmpresa('Sorvetes Teste', [olga]), bia.email);
+    await abrir(page, bia);
+    await expect(convitesNaTela(page)).toBeVisible();
+    await campoNome(page).fill('Outra');
+    await botao(page, 'Criar empresa').click();
+    await expect(page.getByRole('alert').filter({ hasText: 'A criação de empresas pode estar fechada. Você ainda pode aceitar o convite desta tela.' })).toBeVisible();
+    await botao(page, 'Aceitar convite').click();
+    await expect(linha(page, 'Olga')).toBeVisible();
+  });
+});
+
 test('a resposta se perde depois de a empresa nascer: o app percebe, sem erro e sem criar outra', async ({ page }) => {
   await abrir(page, pessoa('Ana'));
   await campoNome(page).fill('Sorvetes Teste');

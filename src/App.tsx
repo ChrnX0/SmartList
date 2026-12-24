@@ -49,7 +49,7 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
       {escondidos > 0 && (
         <Bloco className={estilos.conteudo}><Botao onClick={(e) => aoMostrar(e.currentTarget)}>Mostrar convites escondidos</Botao></Bloco>
       )}
-      {estado === 'sem-empresa' && <CriarEmpresa principal={convites.length === 0} />}
+      {estado === 'sem-empresa' && <CriarEmpresa principal={convites.length === 0} email={email} />}
       {/* Fica na tela enquanto a outra empresa carrega: se sumisse, quem usa teclado perderia o lugar. */}
       {aberta && empresas.length > 1 && (
         <Bloco className={estilos.conteudo}>
