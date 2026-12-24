@@ -139,7 +139,7 @@ test('o segundo toque em "Convidar" não confirma o convite de organizador; corr
   expect(convidar).toHaveBeenCalledOnce();
 });
 
-test('toque duplo num convite comum: sai um só, e o recado e o link continuam na tela', () => {
+test('toque duplo num convite comum: sai um só, e o recado e o link continuam na tela', async () => {
   comBia();
   fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio@teste.com' } });
   tocar('Convidar', 2000);
@@ -147,6 +147,14 @@ test('toque duplo num convite comum: sai um só, e o recado e o link continuam n
   expect(convidar).toHaveBeenCalledOnce();
   expect(screen.queryByText(/Digite um e-mail completo/)).toBeNull();
   expect(screen.getByText(/O SmartList não manda e-mail/)).toBeTruthy();
+
+  // Digitar outro e-mail prepara a proteção para o próximo convite.
+  await new Promise((r) => setTimeout(r)); // o clique termina antes de alguém conseguir digitar
+  fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'davi@teste.com' } });
+  tocar('Convidar', 2600);
+  tocar('Convidar', 2600);
+  expect(convidar).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/Digite um e-mail completo/)).toBeNull();
 });
 
 test('perder o cargo com a pergunta de convidar organizador aberta a fecha; recuperar não a reabre', () => {
