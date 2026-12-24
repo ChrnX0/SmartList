@@ -1,13 +1,42 @@
 .tela {
   width: 100%;
-  max-width: 36rem;
+  min-width: 0;
+}
+
+/* Fora de uma empresa: uma coluna no meio da tela. */
+.fora {
+  max-width: 34rem;
   margin: 0 auto;
+}
+
+/* Onde a mesa enche a janela. */
+@media (min-width: 43.75em) {
+  .tela:has(:global(#mesa)) {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+.convites {
+  display: grid;
+  gap: var(--espaco-medio);
+  max-width: 34rem;
+  padding: var(--espaco-medio);
 }
 
 .titulo {
   margin: var(--espaco-pequeno) var(--espaco-pequeno) var(--espaco-medio);
   font-size: var(--letra-grupo);
   font-weight: var(--peso-forte);
+}
+
+/* De qual empresa é a equipe. O menu também diz, mas no celular ele não está na tela. */
+.empresa {
+  margin: 0 var(--espaco-pequeno) var(--espaco-medio);
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--cor-texto-suave);
+  overflow-wrap: anywhere;
 }
 
 /* O foco vai ao título para o leitor de tela começar por ele; não é um botão, então não leva moldura. */
@@ -35,19 +64,12 @@
   margin-top: var(--espaco);
 }
 
-.empresa {
-  margin: var(--espaco) var(--espaco-pequeno) 0;
-  font-size: var(--letra-grupo);
-  font-weight: var(--peso-forte);
-  overflow-wrap: anywhere;
-}
-
 /* Blocos seguidos, sem título entre eles, precisam de um espaço. */
-.tela > div + div:not(:empty) {
+.fora > div + div:not(:empty) {
   margin-top: var(--espaco-medio);
 }
 
-.tela > .conta {
+.conta {
   margin-top: var(--espaco);
 }
 
@@ -56,38 +78,4 @@
   margin-top: 2px;
   font-size: var(--letra-pequena);
   color: var(--cor-texto-suave);
-}
-
-/* ---- Um arranjo por largura: ver ui/useFaixa.ts ---- */
-
-@media (min-width: 43.75em) {
-  :global(body):has(:global(#lateral)) {
-    --lateral: 6rem;
-    padding-inline: calc(var(--lateral) + var(--espaco)) var(--espaco);
-  }
-
-  .tela:has([data-largo]) {
-    max-width: 60rem;
-  }
-}
-
-@media (min-width: 64em) {
-  :global(body):has(:global(#lateral)) {
-    --lateral: 16rem;
-    padding-inline: calc(var(--lateral) + 1.75rem) 1.75rem;
-  }
-
-  .tela:has(.colunas, [data-largo='todo']) {
-    max-width: 100rem;
-  }
-}
-
-/* As pessoas vão para a direita só quando os cartões das listas continuam com espaço. */
-@media (min-width: 75em) {
-  .colunas {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
-    gap: 1.75rem;
-    align-items: start;
-  }
 }

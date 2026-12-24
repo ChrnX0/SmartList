@@ -101,7 +101,7 @@ describe('criar lista', () => {
     const errados: DocumentData[] = [
       { nome: 5 }, { campos: {} }, { agrupamento: 'tipo' }, { temQuantidade: 1 }, { unidades: null },
       { papeis: { ana: 'dona' } }, { papeis: [] }, { leitores: { olga: true } }, { referencias: 'l2' },
-      { duplicadaDe: 7 }, { arquivada: null }, { extra: 1 },
+      { duplicadaDe: 7 }, { arquivada: null }, { extra: 1 }, { jeito: 'rosa' },
     ];
     for (const errado of errados) await assertFails(criar('olga', errado));
     const { unidades: _, ...incompleta } = lista('olga');
@@ -182,10 +182,17 @@ describe('alterar lista', () => {
     await assertSucceeds(updateDoc(l1('olga'), { nome: 'Novo' }));
   });
 
-  test('quem criou muda só nome e arquivada, enquanto tiver acesso', async () => {
+  test('a cara da lista é de quem organiza e de quem criou; quem só usa não muda', async () => {
+    await assertSucceeds(updateDoc(l1('otto'), { 'jeito.cor': 2, 'jeito.modo': 'quadro' }));
+    for (const uid of ['ana', 'bia', 'eva', 'nina']) await assertFails(updateDoc(l1(uid), { 'jeito.cor': 3 }));
+    await assertFails(updateDoc(l1('otto'), { jeito: Object.fromEntries(Array.from({ length: 21 }, (_, n) => [`x${n}`, n])) }));
+  });
+
+  test('quem criou muda só nome, arquivada e a cara, enquanto tiver acesso', async () => {
     const minha = doc(como('caio'), `${e}/listas/l9`);
     await assertSucceeds(setDoc(minha, lista('caio')));
     await assertSucceeds(updateDoc(minha, { nome: 'Semana 2', arquivada: true }));
+    await assertSucceeds(updateDoc(minha, { 'jeito.cor': 2 }));
     await assertFails(updateDoc(minha, { arquivada: 'sim' }));
     await assertFails(updateDoc(minha, { 'papeis.ana': 'editor' }));
     await assertFails(updateDoc(minha, { leitores: ['caio', 'ana'] }));

@@ -57,6 +57,11 @@ describe('guardar', () => {
     for (const uid of ['bia', 'leo', 'davi', 'rita', 'nina']) await assertFails(setDoc(em(uid, `e-${uid}`), visao(uid, { equipe: true })));
   });
   test('ninguém guarda em nome de outra pessoa', () => assertFails(setDoc(em('olga', 'x'), visao('ana', { equipe: true }))));
+  test('quadro, galeria e calendário também se guardam; jeito que não existe, não', async () => {
+    await assertSucceeds(setDoc(em('ana', 'q'), visao('ana', { ver: { ...VER, modo: 'quadro', raia: 'prioridade' } })));
+    await assertSucceeds(setDoc(em('ana', 'c'), visao('ana', { ver: { ...VER, modo: 'calendario', dia: 'prazo' } })));
+    for (const mais of [{ modo: 'mapa' }, { raia: 3 }, { outro: 1 }]) await assertFails(setDoc(em('ana', 'x'), visao('ana', { ver: { ...VER, ...mais } })));
+  });
   test('sem filtro nenhum também vale', () =>
     assertSucceeds(setDoc(em('ana', 'x'), visao('ana', { ver: { so: {}, ordem: null, esconde: [], grupos: ['a/', 'b/c'] } }))));
   test.each<[string, DocumentData]>([

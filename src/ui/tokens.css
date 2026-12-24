@@ -3,19 +3,29 @@
   A cor de destaque (framboesa) é uma só e quer dizer "fazer": numa lista, é só a baixa.
   O contraste das cores é conferido em tokens.test.ts.
 */
+@font-face {
+  font-family: Figtree;
+  src: url('./fontes/figtree.woff2') format('woff2');
+  font-weight: 300 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
   /* O fundo também está no index.html e no vite.config.ts, que não leem este arquivo. */
-  --cor-fundo: #f3f3f7;
+  --cor-fundo: #f5f4f8;
   --cor-superficie: #ffffff; /* os blocos e a folha */
-  --cor-pilula: #f4f3f8; /* fundo de [−] 6 [+] e do campo de digitar */
-  --cor-texto: #22202a;
-  --cor-texto-suave: #696575; /* apoio e ícones: lê bem, mas não chama */
-  --cor-destaque: #b02a5e;
+  --cor-pilula: #f1eff5; /* fundo de [−] 6 [+] e do campo de digitar */
+  --cor-texto: #201a28;
+  --cor-texto-suave: #655d70; /* apoio e ícones: lê bem, mas não chama */
+  --cor-destaque: #c21f59;
   --cor-sobre-destaque: #ffffff;
-  --cor-borda: #8a8696; /* contorno de botão e de campo */
-  --cor-linha: #efeef3; /* só separa; nada depende dela para ser entendido */
-  --cor-trilho: #dcd9e4; /* a parte do anel que ainda falta */
+  --cor-ligado: #5a3a78; /* o que está ligado, escolhido ou aberto: açaí, para o destaque ficar só com "fazer" */
+  --cor-sobre-ligado: #ffffff;
+  --cor-erro: #b42318; /* erro e atraso */
+  --cor-borda: #8b8496; /* contorno de botão e de campo */
+  --cor-linha: #e8e5ee; /* só separa; nada depende dela para ser entendido */
+  --cor-trilho: #dcd7e4; /* a parte do anel que ainda falta */
 
   --cor-cortina: rgb(0 0 0 / 0.6); /* escurece a tela atrás de uma janela aberta */
 
@@ -45,8 +55,23 @@
   --cor-sabor-7: #ead9cf;
   --cor-sabor-7-letra: #603722;
 
-  /* Roboto já vem no Android. Nos outros aparelhos, vale a letra do sistema. */
-  --fonte: Roboto, system-ui, sans-serif;
+  /* As mesmas oito, fortes: o ícone da lista, o alto da coluna e o ponto no calendário. O desenho em cima é branco. */
+  --cor-forte-0: #d3265f;
+  --cor-forte-1: #55851c;
+  --cor-forte-2: #b17300;
+  --cor-forte-3: #7446d6;
+  --cor-forte-4: #0c856c;
+  --cor-forte-5: #1c70c7;
+  --cor-forte-6: #c9560f;
+  --cor-forte-7: #87583b;
+  /* O menu das listas: açaí, nos dois temas. */
+  --cor-menu: #2a1733;
+  --cor-menu-texto: #f3ebf7;
+  --cor-menu-suave: #bfaecb;
+  --cor-menu-aceso: #46294f;
+
+  /* Vai junto com o app, para ser a mesma em todo aparelho, também sem internet. */
+  --fonte: Figtree, system-ui, sans-serif;
   /* Em rem, para crescer junto com o tamanho de letra escolhido no aparelho. */
   --letra-iniciais: 0.625rem;
   --letra-pequena: 0.8125rem;
@@ -54,7 +79,7 @@
   --letra-item: 1rem;
   --letra-titulo: 1.25rem;
   --letra-grupo: 1.375rem;
-  --peso-forte: 500;
+  --peso-forte: 600;
 
   --toque-minimo: 48px;
   --toque-estreito: 40px; /* exceção combinada: só a largura de [−] e [+] na linha */
@@ -70,21 +95,27 @@
   --espaco-pequeno: 8px;
   --espaco-medio: 12px; /* também é a margem da página */
   --espaco: 20px; /* distância do texto até a beira da tela ou do bloco */
-  --raio: 18px;
+  --raio: 12px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --cor-fundo: #141318;
-    --cor-superficie: #1f1d25;
-    --cor-pilula: #2a2732;
-    --cor-texto: #ece9f2;
-    --cor-texto-suave: #a7a2b3;
-    --cor-destaque: #f08db2;
-    --cor-sobre-destaque: #141318;
-    --cor-borda: #7d788a;
-    --cor-linha: #2b2833;
-    --cor-trilho: #48434f;
+    --cor-fundo: #15111a;
+    --cor-superficie: #1e1926;
+    --cor-pilula: #2a2434;
+    --cor-texto: #f0ecf5;
+    --cor-texto-suave: #aaa2b8;
+    --cor-destaque: #ff8db4;
+    --cor-sobre-destaque: #2d0716;
+    --cor-ligado: #d5bdec;
+    --cor-sobre-ligado: #2a1733;
+    --cor-erro: #ff9d8f;
+    --cor-borda: #827a90;
+    --cor-linha: #322b3d;
+    --cor-trilho: #4a4256;
+
+    --cor-menu: #1b1022;
+    --cor-menu-aceso: #3a2344;
 
     --cor-pessoa-1: #2b3a4c;
     --cor-pessoa-1-letra: #bcd3ee;
@@ -124,16 +155,38 @@ body {
   color: var(--cor-texto);
   font-family: var(--fonte);
   font-size: var(--letra-item);
-  line-height: 1.3;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Quem usa teclado sempre vê onde está. */
 :focus-visible {
-  outline: 3px solid var(--cor-texto);
+  outline: 2px solid var(--cor-destaque);
   outline-offset: 2px;
 }
 
 /* Com uma janela aberta, a página de trás não rola junto. */
 html:has(dialog[open]) {
   overflow: hidden;
+}
+
+/* Com a mesa, o app ocupa a janela inteira e cada parte rola por si. No celular, quem rola é a página. */
+body:has(#mesa) {
+  padding: 0;
+}
+
+@media (min-width: 43.75em) {
+  body:has(#mesa) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  body:has(#mesa) > #raiz {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
 }

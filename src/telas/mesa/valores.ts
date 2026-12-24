@@ -1,0 +1,85 @@
+// Do que a pessoa escreve para o que o banco guarda, e a volta.
+import { hoje } from '../../dados/itens';
+import { ativos, campoNome } from '../../dominio/estrutura';
+import { estaVazio } from '../../dominio/nome';
+import { lerNumero } from '../../dominio/quantidade';
+import type { Campo, Item, Lista, TipoCampo, Valor } from '../../dominio/tipos';
+import { NUMERO_INVALIDO } from '../lista/textos';
+
+export type DadosItem = Pick<Item, 'valores' | 'pedida' | 'unidade' | 'dataPedido'>;
+
+// O que não é campo da lista. O "#" não aparece em nenhum `id` de campo.
+/** As que já vêm na primeira coluna de quantidade de uma lista. */
+export const UNIDADES = ['unidade', 'caixa', 'kg', 'pacote'];
+export const [PEDIDA, UNIDADE, DATA] = ['#pedida', '#unidade', '#data'] as const;
+export const DATA_INVALIDA = 'Complete a data: dia, mês e ano.';
+/** Já vem com o dia de hoje, ou com quem está incluindo. */
+export const [HOJE, EU] = ['@hoje', '@eu'] as const;
+
+/** Vazio vira null. Lança `RangeError`, com o texto que a pessoa lê, se não der para entender. */
+export function lerValor(campo: Pick<Campo, 'tipo'>, texto: string): Valor {
+  if (estaVazio(texto)) return null;
+  const limpo = texto.trim();
+  if (campo.tipo === 'marcacao') return limpo === 'sim';
+  if (campo.tipo === 'data' && !/^\d{4}-\d{2}-\d{2}$/.test(limpo)) throw new RangeError(DATA_INVALIDA);
+  if (campo.tipo !== 'numero') return limpo;
+  const numero = lerNumero(limpo);
+  if (numero === null) throw new RangeError(NUMERO_INVALIDO);
+  return numero;
+}
+
+/** O que já vem num item novo sem a pessoa escrever nada. */
+export const jaVem = (lista: Pick<Lista, 'campos' | 'unidades'>, eu: string): Record<string, string> => ({
+  [PEDIDA]: '1', [UNIDADE]: lista.unidades[0] ?? '', [DATA]: hoje(),
+  ...Object.fromEntries(ativos(lista.campos).map((c) => [c.id, c.padrao === HOJE && c.tipo === 'data' ? hoje() : c.padrao === EU && c.tipo === 'pessoa' ? eu : c.padrao ?? ''])),
+});
+
+/** Lê os campos preenchidos de um item novo. `erros`: por campo, o que falta ou não serve. */
+export function lerCampos(lista: Pick<Lista, 'campos'>, texto: (id: string) => string) {
+  const [valores, erros]: [Record<string, Valor>, Record<string, string>] = [{}, {}];
+  const nome = campoNome(lista.campos);
+  for (const c of ativos(lista.campos)) {
+    if (c.tipo === 'quantidade') continue;
+    try {
+      const valor = lerValor(c, texto(c.id));
+      if (valor === null && (c.obrigatorio || c === nome)) throw new RangeError(`Preencha ${c.nome}.`);
+      if (valor !== null && valor !== false) valores[c.id] = valor;
+    } catch (erro) { erros[c.id] = (erro as Error).message; }
+  }
+  return { valores, erros };
+}
+
+const semAcento = (t: string) => t.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
+/** "PICOLE" e "Picolé" são o mesmo, para achar e para comparar. */
+export const chave = semAcento;
+
+export const TIPOS: { tipo: TipoCampo; nome: string; exemplo: string }[] = [
+  { tipo: 'texto', nome: 'Texto', exemplo: 'Qualquer coisa escrita' }, { tipo: 'escolha', nome: 'Opções', exemplo: 'Picolé, Massa, Casquinha' },
+  { tipo: 'quantidade', nome: 'Quantidade', exemplo: '6 caixas, com baixa aos poucos' }, { tipo: 'data', nome: 'Data', exemplo: '24/12' },
+  { tipo: 'pessoa', nome: 'Pessoa', exemplo: 'Alguém da equipe' }, { tipo: 'marcacao', nome: 'Sim ou não', exemplo: 'Já pago' },
+  { tipo: 'numero', nome: 'Número', exemplo: '12,5' }, { tipo: 'referencia', nome: 'De outra lista', exemplo: 'Um produto da lista Produtos' },
+];
+export const nomeDoTipo = (t: TipoCampo): string => TIPOS.find((x) => x.tipo === t)!.nome;
+
+/** Pelo nome já dá para adivinhar o tipo; quem não concorda toca em outro. */
+export function palpite(nome: string): TipoCampo {
+  const t = semAcento(nome);
+  if (/^(quant|qtd|qtde)/.test(t)) return 'quantidade';
+  if (/^(data|prazo|entrega|dia|vencimento|validade|quando)/.test(t)) return 'data';
+  if (/^(respons|quem|pessoa)/.test(t)) return 'pessoa';
+  if (/^(tipo|subtipo|categoria|sabor|marca|fornecedor|local|prioridade|status|situacao|etapa|setor|cliente|tamanho|cor$)/.test(t)) return 'escolha';
+  if (/^(preco|valor|peso|numero|custo)/.test(t)) return 'numero';
+  if (/^(pago|paga|ja |feito|urgente|conferid|entregue)/.test(t)) return 'marcacao';
+  return 'texto';
+}
+
+export const ehDinheiro = (nome: string): boolean => /^(preco|valor|custo|total)/.test(semAcento(nome));
+
+export const novoId = () => `c${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+
+/** Quanto cada tipo pede na tabela quando ninguém escolheu outra largura. O nome do campo sempre cabe. */
+const LARGURAS: Record<TipoCampo, number> = { texto: 190, escolha: 150, quantidade: 286, numero: 110, data: 130, pessoa: 160, marcacao: 120, referencia: 190 };
+export const larguraDe = (c: Campo, ehNome: boolean): number => c.largura ?? Math.max(ehNome ? 260 : LARGURAS[c.tipo], Math.min(280, c.nome.length * 8.5 + 70));
+export const larguraValida = (w: number, ehNome: boolean): number => Math.round(Math.min(700, Math.max(ehNome ? 180 : 90, w)));
+
+export const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
