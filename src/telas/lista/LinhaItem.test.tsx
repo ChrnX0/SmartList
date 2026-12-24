@@ -14,7 +14,7 @@ const ANO = new Date().getFullYear();
 const bia = membro({ id: 'bia', uid: 'bia', nome: 'Bia Nogueira' });
 const morango = (mais: Partial<Item> = {}) => item({ unidade: 'caixa A', pedida: 6000, ultimo: { ...item().ultimo, uid: 'bia' }, ...mais });
 function abrir(mais: Partial<PropsLinha> = {}, Linha = LinhaItem) {
-  const acoes = { baixarTudo: vi.fn(), abrirBaixa: vi.fn(), pedir: vi.fn(), restaurar: vi.fn(), abrirHistorico: vi.fn(), editar: vi.fn() };
+  const acoes = { baixarTudo: vi.fn(), abrirBaixa: vi.fn(), pedir: vi.fn(), restaurar: vi.fn(), abrirHistorico: vi.fn(), editar: vi.fn() , mudarCelula: vi.fn()};
   render(<ul><Linha item={morango()} nome="Morango" detalhes="" quem={bia} papel="editor" comQuantidade desligada={false} acoes={acoes} {...mais} /></ul>);
   return acoes;
 }

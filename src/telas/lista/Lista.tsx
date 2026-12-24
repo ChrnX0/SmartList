@@ -13,7 +13,7 @@ import { ativos, mudarCampos, nomeDoNivel, referenciaSuspensa, textoSemAcesso } 
 import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
 import { papelNaLista, podeArquivar } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
-import type { Item, Lista, NivelGrupo, Valor } from '../../dominio/tipos';
+import type { Campo, Item, Lista, NivelGrupo, Valor } from '../../dominio/tipos';
 import { arrumarVer, comparador, mudado, niveisDe, passa, resumo, type Ver } from '../../dominio/ver';
 import { Aviso } from '../../ui/Aviso';
 import { Bloco } from '../../ui/Bloco';
@@ -31,15 +31,16 @@ import simples from '../inicio/Inicio.module.css';
 import { AcoesDaLista, temAcoes } from './AcoesDaLista';
 import { BotaoAvisos, useTemAvisos } from './BotaoAvisos';
 import { Concluidos } from './Concluidos';
-import { comecarCom, EditorItem, mudou, proximo, type DadosItem, type RascunhoItem } from './EditorItem';
+import { comecarCom, EditorItem, lerValor, mudou, proximo, type DadosItem, type RascunhoItem } from './EditorItem';
 import { Excluidos } from './Excluidos';
 import { FolhaBaixa } from './FolhaBaixa';
 import { FolhaHistorico } from './FolhaHistorico';
 import { FaixaVer, filtraveis, FolhaVer } from './FolhaVer';
 import { Grupo } from './Grupo';
-import { LinhaItem, podeBaixar, podeEditar, type Acoes, type PropsLinha } from './LinhaItem';
+import { LinhaItem, podeBaixar, podeEditar, type Acoes, type EmColunas, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
+import { Cabecalho, colunasDe, MudarCelula, useQuantasCabem } from './Tabela';
 import { detalhes, emPalavras, mostrarQuando, SEM_PESSOA, type Nomes } from './textos';
 import { useFocoNaLista } from './useFocoNaLista';
 import { useListaParada } from './useListaParada';
@@ -143,9 +144,14 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const vista = useMemo(() => ({ ...lista, agrupamento: niveisDe(ver, lista) }), [lista, ver]);
   const vistos = useMemo(() => abertos.filter((i) => passa(ver, i)), [abertos, ver]);
   const feitos = useMemo(() => concluidos.filter((i) => passa(ver, i)), [concluidos, ver]);
+  const cabem = useQuantasCabem();
+  const tabela = useMemo<EmColunas | undefined>(() => { const colunas = colunasDe(lista, ver, cabem); return colunas.length > 0 ? { colunas, nomes } : undefined; }, [lista, ver, cabem, nomes]);
   const textos = useMemo(
-    () => new Map([...abertos, ...concluidos].map((i) => [i.id, { nome: tituloItem(i, lista, refs, listasRef), detalhes: detalhes(i, { ...nomes, lista: vista }, ver.esconde) }])),
-    [abertos, concluidos, lista, refs, listasRef, nomes, vista, ver],
+    () => {
+      const emColuna = [...ver.esconde, ...(tabela?.colunas.map((c) => c.id) ?? [])];
+      const texto = (i: Item, esconde: string[]) => [i.id, { nome: tituloItem(i, lista, refs, listasRef), detalhes: detalhes(i, { ...nomes, lista: vista }, esconde) }] as const;
+      return new Map([...abertos.map((i) => texto(i, emColuna)), ...concluidos.map((i) => texto(i, ver.esconde))]);
+    }, [abertos, concluidos, lista, refs, listasRef, nomes, vista, ver, tabela],
   );
   const grupos = useMemo(() => {
     const pelaOrdem = comparador(ver, lista);
@@ -253,6 +259,26 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     if (pedida === undefined || situacao(editando).concluido || !situacao({ ...editando, pedida }).concluido) return;
     aoConcluirPedido(editando, pedida - editando.pedida);
   }
+  // ---- Mudar um valor na própria linha ----
+  const [celula, setCelula] = useState<{ item: Item; campo: Campo; ancora: HTMLElement } | null>(null);
+  /** Só o valor deste campo é gravado: o que outra pessoa mudar no item enquanto isso continua valendo. */
+  function salvarCelula(texto: string): string | null {
+    const { item, campo } = celula!;
+    const i = porId.get(item.id);
+    if (!i || i.excluidoEm) return 'Este item não está mais na lista.';
+    let valor: Valor;
+    try { valor = lerValor(campo, texto); } catch (erro) { return (erro as Error).message; }
+    if (campo.obrigatorio && valor === null) return `${campo.nome} é obrigatório.`;
+    const valores = { [campo.id]: valor };
+    guardarOpcoes(valores);
+    editarItem(ref, i, { valores });
+    avisarSeSumiu({ ...i.valores, ...valores });
+    return null;
+  }
+  // Perdeu a permissão, a lista foi arquivada ou a janela diminuiu com a caixa aberta.
+  const semCelula = !!celula && (!edita || !tabela?.colunas.some((c) => c.id === celula.campo.id));
+  useEffect(() => { if (semCelula) setCelula(null); }, [semCelula]);
+
   function excluir() {
     const i = editando!;
     mudarRascunho(null);
@@ -298,11 +324,17 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       },
       abrirHistorico: (i) => { pedidos.gravar(i.id); setAberta({ qual: 'historico', id: i.id }); },
       editar: (i) => abrirEditor(i.id),
+      mudarCelula(i, campo, ancora) {
+        if (campo.tipo === 'referencia') return abrirEditor(i.id); // a lista de produtos é comprida: tem lugar próprio na folha
+        pedidos.gravar(i.id);
+        setCelula({ item: i, campo, ancora });
+      },
     };
   });
   const acoes = useMemo<Acoes>(() => ({
     baixarTudo: (i) => agora.current.baixarTudo(i), abrirBaixa: (i) => agora.current.abrirBaixa(i), pedir: (i, p) => agora.current.pedir(i, p),
     restaurar: (i) => agora.current.restaurar(i), abrirHistorico: (i) => agora.current.abrirHistorico(i), editar: (i) => agora.current.editar(i),
+    mudarCelula: (i, c, onde) => agora.current.mudarCelula(i, c, onde),
   }), []);
 
   const quem = (uid: string) => membros.get(uid) ?? DESCONHECIDA;
@@ -311,7 +343,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   });
   const desenhar = (g: GrupoDeItens, nivel: number) => {
     const doGrupo = edita && vista.agrupamento.length > 0 && g.itens.length > 0 ? valoresDoGrupo(g.chave, lista) : null;
-    const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} parada={paradas.get(i.id)} item={paradas.has(i.id) ? i : pedidos.comAjuste(i)} />)}</ul>
+    const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} tabela={tabela} parada={paradas.get(i.id)} item={paradas.has(i.id) ? i : pedidos.comAjuste(i)} />)}</ul>
       {doGrupo && <button type="button" className={`${linhas.linha} ${linhas.acao} ${estilos.incluir}`} aria-label={`Incluir em ${Object.values(doGrupo).reverse().join(', de ')}`} onClick={() => abrirEditor(null, doGrupo)}><Icone nome="mais" /><span>Incluir em {Object.values(doGrupo).at(-1)}</span></button>}
     </Bloco>;
     // Lista sem grupos: um só, sem título.
@@ -336,7 +368,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     return () => clearTimeout(marcado);
   }, [semFolha]);
   // Um toque abriu, trocou ou fechou uma folha: o segundo, de um toque duplo, cairia no que apareceu ali, como "Excluir item".
-  const folha = rascunho ? `editor ${rascunho.id} ${perguntando} ${rascunho.incluidos?.length}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : menu ? 'menu' : organizando ? 'ver' : '';
+  const folha = rascunho ? `editor ${rascunho.id} ${perguntando} ${rascunho.incluidos?.length}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : menu ? 'menu' : organizando ? 'ver' : celula ? `celula ${celula.item.id} ${celula.campo.id}` : '';
   useLayoutEffect(() => {
     // A folha também muda sem toque: pelo Esc, pelo Voltar do aparelho ou por outra pessoa. Aí não há segundo toque, e o de antes já não importa.
     if (!dedo.current || !tocando.current) return;
@@ -352,7 +384,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const sumiu = rascunho?.id && !editando;
   const temItens = abertos.length + concluidos.length > 0 && !negada && !dados.esperandoNomes;
   return (
-    <div ref={raiz} className={estilos.tela} data-largo onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar} onKeyDownCapture={() => { tocando.current = false; }}
+    <div ref={raiz} className={`${estilos.tela} ${tabela ? estilos.emColunas : ''}`} data-largo={tabela ? 'todo' : ''} onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar} onKeyDownCapture={() => { tocando.current = false; }}
       onClickCapture={(e) => {
         dedo.current = pontoDe(e);
         tocando.current = true;
@@ -381,6 +413,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
         <>
           {temItens && mudado(ver) && <FaixaVer lista={lista} itens={[...porId.values()]} ver={ver} aoMudar={mudarVer} />}
           {abertos.length > 0 && vistos.length === 0 && <Bloco className={simples.pilha}><p role="status">Nenhum item aberto com este filtro.</p></Bloco>}
+          {tabela && temItens && <Cabecalho lista={lista} ver={ver} colunas={tabela.colunas} organiza={eu.organizador && !arquivada} aoMudar={mudarVer} aoFiltrar={() => setOrganizando(true)} />}
           {vistos.length > 0 && grupos.map((g) => desenhar(g, 1))}
           <Concluidos itens={feitos} haMais={parada.haMais} buscarMais={dados.buscarMais} linhaDe={props} />
           {edita && (
@@ -399,6 +432,10 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
       </AcoesDaLista>
 
       <FolhaVer lista={lista} itens={[...porId.values()]} ver={ver} aberta={organizando} mostrando={vistos.length} nomeNivel={(n) => nomeDoNivel(n, lista, listasRef)} aoMudar={mudarVer} aoFechar={() => setOrganizando(false)} />
+      {celula && !semCelula && (
+        <MudarCelula key={`${celula.item.id}/${celula.campo.id}`} {...celula} lista={vista} itens={[...porId.values()]} membros={[...membros.values()]} aoSalvar={salvarCelula}
+          aoFechar={(erro) => { setCelula(null); if (erro) avisar(`Não foi salvo. ${erro}`); }} />
+      )}
       <Folha aberta={!!naBaixa} titulo={naBaixa ? `Baixa de ${titulo(naBaixa)}` : ''} aoFechar={fechar}>
         {naBaixa && (
           <FolhaBaixa item={pedidos.comAjuste(naBaixa)} aoEditar={edita ? () => abrirEditor(naBaixa.id) : undefined}

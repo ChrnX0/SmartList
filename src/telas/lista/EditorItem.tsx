@@ -4,7 +4,7 @@ import { ativos, textoSemAcesso } from '../../dominio/estrutura';
 import { corDaOpcao, opcoesDe, ordemDePreencher } from '../../dominio/opcoes';
 import { tituloItem } from '../../dominio/item';
 import { estaVazio } from '../../dominio/nome';
-import { lerNumero, lerQuantidade, MAXIMO_MILESIMOS, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
+import { lerNumero, lerQuantidade, MAXIMO_MILESIMOS, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo as CampoLista, Item, Lista, Membro, Valor } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
 import { Campo, Escolha } from '../../ui/Campo';
@@ -12,7 +12,7 @@ import { Icone } from '../../ui/Icone';
 import { Opcoes } from '../../ui/Opcoes';
 import estilos from '../inicio/Inicio.module.css';
 import doItem from './EditorItem.module.css';
-import { mostrarData, NUMERO_INVALIDO, SEM_PESSOA, type Nomes } from './textos';
+import { emTexto, mostrarData, NUMERO_INVALIDO, SEM_PESSOA, type Nomes } from './textos';
 
 /** O que a pessoa digitou por cima do que havia. `visto`: o valor quando ela começou a mudar aquele campo. */
 export interface RascunhoItem {
@@ -41,11 +41,8 @@ export function proximo(r: RascunhoItem, lista: Pick<Lista, 'agrupamento'>, incl
 const VAZIA = { id: '', nome: 'Escolha…' };
 const DATA_INVALIDA = 'Complete a data: dia, mês e ano.';
 
-const emTexto = (v: Valor | undefined): string =>
-  (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'sim' : 'nao') : typeof v === 'number' ? mostrarNumero(v) : v);
-
 /** Vazio vira null. Lança `RangeError`, com o texto que a pessoa lê, se não der para entender. */
-function lerValor(campo: CampoLista, texto: string): Valor {
+export function lerValor(campo: CampoLista, texto: string): Valor {
   if (estaVazio(texto)) return null;
   const limpo = texto.trim();
   if (campo.tipo === 'marcacao') return limpo === 'sim';

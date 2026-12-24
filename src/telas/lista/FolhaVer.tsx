@@ -12,7 +12,7 @@ import { contar } from './textos';
 
 /** Põe no fim, ou tira se já está. */
 const virar = (lista: string[], o: string) => (lista.includes(o) ? lista.filter((x) => x !== o) : [...lista, o]);
-const SENTIDOS: Record<string, [string, string]> = {
+export const SENTIDOS: Record<string, [string, string]> = {
   texto: ['de A a Z', 'de Z a A'], numero: ['menor primeiro', 'maior primeiro'], data: ['mais cedo primeiro', 'mais tarde primeiro'], escolha: ['na ordem das opções', 'na ordem contrária'],
 };
 

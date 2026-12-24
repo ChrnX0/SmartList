@@ -1,0 +1,182 @@
+/*
+  As mesmas medidas valem no cabeçalho e em cada linha: a foto, o nome, uma parte igual por coluna e os botões. Assim as
+  colunas batem sem precisar de uma tabela, e a linha continua com os botões, o foco e a baixa que já tem no celular.
+*/
+.cabecalho {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--cabecalho);
+  padding-inline: 50px 4px; /* começa onde começa o nome do item */
+  background: var(--cor-fundo);
+}
+
+.coluna,
+.colunaNome,
+.celula {
+  flex: 1 1 0;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.coluna,
+.colunaNome,
+.mais {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--toque-minimo);
+  padding: 0 var(--espaco-pequeno);
+  font: inherit;
+  font-size: var(--letra-apoio);
+  color: var(--cor-texto-suave);
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.coluna > span,
+.colunaNome > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colunaNome {
+  flex-grow: 1.7;
+  margin-inline: -8px -2px; /* o espaço em volta do texto passa para fora: o nome do item não tem nenhum */
+}
+
+.coluna svg,
+.colunaNome svg {
+  flex: none;
+  width: var(--icone-pequeno);
+  height: var(--icone-pequeno);
+  color: var(--cor-destaque);
+}
+
+/* A mesma largura dos botões da linha. */
+.resto {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  width: var(--botoes);
+}
+
+.mais {
+  color: var(--cor-destaque);
+  font-weight: var(--peso-forte);
+}
+
+.mais svg {
+  width: var(--icone-pequeno);
+  height: var(--icone-pequeno);
+}
+
+.celula {
+  display: flex;
+  align-items: center;
+  min-height: var(--toque-minimo);
+  padding: 2px var(--espaco-pequeno);
+  font: inherit;
+  font-size: var(--letra-apoio);
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+.celula > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+button.celula {
+  cursor: pointer;
+}
+
+.etiqueta {
+  padding: 3px 12px;
+  border-radius: 1rem;
+}
+
+/* Vazio não chama atenção, mas quem passa o mouse ou chega pelo teclado vê que dá para preencher. */
+.vago::after {
+  content: 'Preencher';
+  color: transparent;
+}
+
+span.celula .vago {
+  display: none;
+}
+
+button.celula:focus-visible .vago::after {
+  color: var(--cor-texto-suave);
+}
+
+@media (hover: hover) {
+  .coluna:hover,
+  .colunaNome:hover,
+  .mais:hover,
+  button.celula:hover {
+    background: var(--cor-linha);
+  }
+
+  button.celula:hover .vago::after {
+    color: var(--cor-texto-suave);
+  }
+
+  .acao:hover {
+    background: var(--cor-pilula);
+  }
+}
+
+.menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.acao {
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-pequeno);
+  min-height: var(--toque-minimo);
+  padding: var(--espaco-minimo) var(--espaco-pequeno);
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.acao > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.acao svg {
+  flex: none;
+  color: var(--cor-texto-suave);
+}
+
+.acao[aria-pressed='true'],
+.acao[aria-pressed='true'] svg {
+  color: var(--cor-destaque);
+}
+
+.soLeitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

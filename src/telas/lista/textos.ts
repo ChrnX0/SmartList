@@ -68,6 +68,10 @@ export function mostrarValor(campo: Campo, valor: Valor | undefined, n: Nomes): 
   return tituloItem({ valores: { [campo.id]: valor } }, { campos: [{ ...campo, removido: false }] }, n.refs, n.listasRef);
 }
 
+/** Um valor como a pessoa escreveria para preencher o campo. */
+export const emTexto = (v: Valor | undefined): string =>
+  (v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'sim' : 'nao') : typeof v === 'number' ? mostrarNumero(v) : v);
+
 /** O que o item tem além do nome, da quantidade e dos grupos em que já está: "Fornecedor: Casa do Milho, Entrega: 12/01". */
 export function detalhes(i: Item, n: Nomes, esconde: string[] = []): string {
   const comNome = ativos(n.lista.campos).find((c) => c.tipo === 'texto' || c.tipo === 'referencia');

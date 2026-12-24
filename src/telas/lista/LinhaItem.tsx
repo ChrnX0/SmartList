@@ -2,13 +2,14 @@ import { memo, type CSSProperties, type ReactNode, type TouchEvent } from 'react
 import type { papelNaLista } from '../../dominio/permissao';
 import { horaDaConclusao, situacao } from '../../dominio/item';
 import { MAXIMO_MILESIMOS, mostrarQuantidade } from '../../dominio/quantidade';
-import type { Item, Membro } from '../../dominio/tipos';
+import type { Campo, Item, Membro } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
 import { Foto } from '../../ui/Foto';
 import { Icone } from '../../ui/Icone';
 import { useHoje } from '../../ui/useHoje';
 import estilos from './Lista.module.css';
-import { comVirgula, faltaDe, mostrarQuando } from './textos';
+import { Celula } from './Tabela';
+import { comVirgula, faltaDe, mostrarQuando, type Nomes } from './textos';
 import type { Parada } from './useListaParada';
 
 export type PapelNaTela = NonNullable<ReturnType<typeof papelNaLista>>;
@@ -23,7 +24,11 @@ export interface Acoes {
   restaurar: (i: Item) => void;
   abrirHistorico: (i: Item) => void;
   editar: (i: Item) => void;
+  mudarCelula: (i: Item, campo: Campo, onde: HTMLElement) => void;
 }
+
+/** As colunas da tela larga. */
+export interface EmColunas { colunas: Campo[]; nomes: Nomes }
 
 export interface PropsLinha {
   item: Item;
@@ -38,6 +43,7 @@ export interface PropsLinha {
   /** Acabou de ser concluído por esta pessoa e ainda não saiu do lugar. */
   parada?: Parada;
   acoes: Acoes;
+  tabela?: EmColunas;
 }
 
 /** Diz ao CSS o comprimento do número, para a letra diminuir em vez de esconder algarismos. */
@@ -84,13 +90,13 @@ function Nome({ nome, rotulo, aoTocar, children }: { nome: string; rotulo: strin
 
 const emFrases = (...partes: string[]) => partes.filter(Boolean).join('. ');
 const quantoSaiu = (i: Item) => comVirgula(`${mostrarQuantidade(i.baixada)} de ${mostrarQuantidade(i.pedida)}`, i.unidade);
-const PARADO: Acoes = { baixarTudo() {}, abrirBaixa() {}, pedir() {}, restaurar() {}, abrirHistorico() {}, editar() {} };
+const PARADO: Acoes = { baixarTudo() {}, abrirBaixa() {}, pedir() {}, restaurar() {}, abrirHistorico() {}, editar() {}, mudarCelula() {} };
 
 /**
  * Item com algo a baixar. Tocar no nome abre a baixa de uma parte; o ✓ dá baixa de tudo.
  * Parado, já está concluído: guarda o lugar e a altura, sem ação, e o teclado e o leitor de tela passam direto por ele.
  */
-export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, parada, acoes: vivas }: PropsLinha) {
+export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem, papel, comQuantidade, desligada, parada, acoes: vivas, tabela }: PropsLinha) {
   const acoes = parada ? PARADO : vivas;
   const pedida = mostrarQuantidade(i.pedida);
   const [minimo, maximo] = [!!parada || i.pedida <= 1000, !!parada || i.pedida >= MAXIMO_MILESIMOS];
@@ -110,6 +116,7 @@ export const LinhaItem = memo(function LinhaItem({ item: i, nome, detalhes, quem
         {apoio && <small>{apoio}</small>}{' '}
         {detalhes && <small>{detalhes}</small>}
       </Nome>
+      {tabela?.colunas.map((c) => <Celula key={c.id} item={i} campo={c} nomes={tabela.nomes} aoTocar={edita ? (onde) => acoes.mudarCelula(i, c, onde) : undefined} />)}
       <div className={estilos.controles} onTouchEnd={ignorarToqueNoVao}>
         {comQuantidade && (edita ? (
           <div role="group" aria-label={`Pedido de ${nome}`} className={estilos.pedido}>
