@@ -62,6 +62,7 @@ vi.mock('../../dados/useItens', () => ({
 vi.mock('../../dados/listas', () => ({
   useListas: () => { useSyncExternalStore((f) => { banco.avisar.add(f); return () => banco.avisar.delete(f); }, () => banco.versao); return banco.listas; },
   useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => banco.espacos,
+  mudarDeEspaco: (l: Lista, e: { id: string }) => banco.gravou.push(['espaco', l.id, e.id]),
   renomearLista: (l: Lista, nome: string) => banco.gravou.push(['nome', l.id, nome]),
   arquivarLista: (l: Lista, valor: boolean) => {
     banco.gravou.push(['arquivar', l.id, valor]);
@@ -69,6 +70,7 @@ vi.mock('../../dados/listas', () => ({
     publicar();
   },
 }));
+vi.mock('../../dados/empresa', () => ({ useSituacao: () => ({ daCopia: false }) }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 vi.mock('../../dados/grupos', () => ({
   gruposFechados: () => { const eram = new Set(banco.fechados); return (chave: string) => eram.has(chave); },
@@ -1280,7 +1282,7 @@ test('as ações da lista: cada um vê só o que pode', () => {
   const fabrica = { id: 's9', nome: 'Fábrica', ordem: 1, papeis: {}, criadores: ['A'], arquivado: false };
   const l = { ...PEDIDO, espacoId: 's9' };
   abrir({ papel: 'organizador', l });
-  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Mudar nome da lista', 'Arquivar lista']);
+  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Mudar nome da lista', 'Mudar de espaço', 'Arquivar lista']);
   cleanup();
   abrir({ l });
   expect(acoes()).toEqual([]);
@@ -1321,6 +1323,44 @@ test('mudar o nome da lista: grava uma vez, o segundo toque não abre de novo, e
   expect(document.activeElement!.id).toBe('titulo');
   arquivarPorFora(false);
   expect(screen.queryByRole('dialog')).toBeNull(); // não reabre sozinha
+});
+
+test('mudar de espaço: diz quem ganha e quem perde antes de gravar, e o segundo toque não faz nada', () => {
+  const espaco = (id: string, nome: string, papeis: object, arquivado = false) => ({ id, nome, ordem: 1, papeis, criadores: [], arquivado });
+  banco.espacos = [espaco('s1', 'Loja A', { B: 'editor' }), espaco('s2', 'Fábrica', { C: 'leitor' }), espaco('s3', 'Antigo', {}, true), espaco('s4', 'Vazio', { B: 'leitor' })];
+  abrir({ papel: 'organizador', l: { ...PEDIDO, espacoId: 's1', papeisEspaco: { B: 'editor' } } });
+  const botao = () => screen.getByRole('button', { name: 'Mudar de espaço' });
+  const folha = () => within(screen.getByRole('dialog', { name: 'Mudar de espaço' }));
+  tocar(botao(), 1, 60);
+  expect(folha().getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([['Loja AEspaço atual', true], ['Fábrica', false], ['Vazio', false]]);
+  passar(600);
+  fireEvent.click(folha().getByRole('radio', { name: 'Fábrica' }));
+  expect(folha().getByText('Passa a ver a lista: Caio Prado (Leitor).')).toBeTruthy();
+  expect(folha().getByText('Deixa de ver a lista: Bia Nogueira.')).toBeTruthy();
+  fireEvent.click(folha().getByRole('radio', { name: 'Vazio' }));
+  expect(folha().getByText('Continua vendo, com outro acesso: Bia Nogueira (de Editor para Leitor).')).toBeTruthy();
+  expect(folha().queryByText(/^Deixa de ver/)).toBeNull();
+  fireEvent.click(folha().getByRole('radio', { name: 'Fábrica' }));
+  tocar(folha().getByRole('button', { name: 'Salvar' }), 1, 60);
+  tocar(botao(), 1, 60);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(banco.gravou).toEqual([['espaco', 'l1', 's2']]);
+
+  // Sem escolher outro, salvar só fecha.
+  passar(600);
+  tocar(botao(), 1, 60);
+  passar(600);
+  tocar(folha().getByRole('button', { name: 'Salvar' }), 1, 60);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(banco.gravou).toHaveLength(1);
+});
+
+test('sem outro espaço para onde ir, a folha diz o que fazer', () => {
+  banco.espacos = [{ id: 's1', nome: 'Loja A', ordem: 1, papeis: {}, criadores: [], arquivado: false }];
+  abrir({ papel: 'organizador', l: { ...PEDIDO, espacoId: 's1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Mudar de espaço' }));
+  expect(screen.getByText('Não há outro espaço em uso. Crie um no início e volte aqui.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
 });
 
 test.each(['organizador', 'editor', 'baixa', 'leitor'] as const)('arquivada só se lê, também para %s', (papel) => {

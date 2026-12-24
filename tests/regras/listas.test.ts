@@ -135,6 +135,7 @@ describe('no máximo 100 campos', () => {
     await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), { campos: campos(130), criadoPor: 'ana' }));
     await assertSucceeds(updateDoc(l1('olga'), { nome: 'Outro', 'papeis.nina': 'leitor', arquivada: true }));
     await assertSucceeds(updateDoc(l1('ana'), { nome: 'Da Ana', arquivada: false }));
+    await assertSucceeds(updateDoc(l1('olga'), { espacoId: 's2' }));
     await assertFails(mudar(131));
     await assertSucceeds(mudar(130, { agrupamento: [{ campoId: 'c1' }] }));
     await assertSucceeds(mudar(110));
@@ -193,6 +194,13 @@ describe('alterar lista', () => {
     await assertFails(updateDoc(minha, { espacoId: 's2' }));
     await assertSucceeds(updateDoc(doc(como('olga'), `${e}/listas/l9`), { papeis: {}, leitores: [] }));
     await assertFails(updateDoc(minha, { nome: 'Semana 3' }));
+  });
+
+  test('mudar de espaço: só quem organiza, e só para um espaço que existe', async () => {
+    await semRegras((b) => updateDoc(doc(b, `${e}/listas/l1`), { criadoPor: 'ana' }));
+    await assertFails(updateDoc(l1('ana'), { espacoId: 's2' })); // criou e tem acesso
+    await assertFails(updateDoc(l1('olga'), { espacoId: 'nao-existe' }));
+    await assertSucceeds(updateDoc(l1('olga'), { espacoId: 's2' }));
   });
 
   test('ninguém apaga lista', async () => {

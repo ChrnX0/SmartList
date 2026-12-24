@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista, somarConvite } from '../../servidor/src/acessos';
+import { aplicarConvite, avisoDeLista, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista, somarConvite } from '../../servidor/src/acessos';
 import { FieldValue } from '../../servidor/src/banco';
 import { versoesQueValem as noServidor } from '../../servidor/src/conferir';
 import { versoesQueValem as noApp } from '../../src/dominio/estrutura';
@@ -121,6 +121,24 @@ describe('referências', () => {
     await e.mudar('espacos/s1', { papeis: {} });
     await recalcularEspaco(db, e.id, 's1');
     expect((await e.ler('listas/produtos')).leitoresRef).toEqual([]);
+  });
+
+  test('lista que muda de espaço: quem só entrava pelo antigo perde, também a origem puxada; quem está no novo ganha; papel direto fica', async () => {
+    const e = await novaEmpresa(db);
+    await e.mudar('espacos/s1', { papeis: { bia: 'editor' } });
+    await e.gravar('espacos/s2', espaco({ papeis: { caio: 'leitor' } }));
+    await e.gravar('listas/produtos', lista({ espacoId: 's3' }));
+    await e.gravar('listas/pedido', lista({ papeis: { ana: 'editor' }, campos: [campoRef('produtos')] }));
+    await recalcular(e, 'pedido');
+    expect(await e.ler('listas/pedido')).toMatchObject({ papeisEspaco: { bia: 'editor' }, leitores: ['ana', 'bia'] });
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana', 'bia']);
+
+    const antes = await e.ler('listas/pedido');
+    await e.mudar('listas/pedido', { espacoId: 's2' });
+    expect(avisoDeLista(antes, await e.ler('listas/pedido'))).toBe('recalcular');
+    await recalcular(e, 'pedido');
+    expect(await e.ler('listas/pedido')).toMatchObject({ papeis: { ana: 'editor' }, papeisEspaco: { caio: 'leitor' }, leitores: ['ana', 'caio'], referencias: ['produtos'] });
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana', 'caio']);
   });
 
   test('assinatura emprestada: a referência proibida é apagada e a edição da organizadora não a revive', async () => {

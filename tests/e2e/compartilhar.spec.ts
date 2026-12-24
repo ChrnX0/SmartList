@@ -6,6 +6,7 @@ import {
   abrir, botao, elo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, titulo, tudoEnviado,
 } from './apoio';
 import { defeitos, usarLetra } from './medidas';
+import { ligarServidor } from './servidor';
 
 const folha = (page: Page) => page.getByRole('dialog');
 const quem = (page: Page, nome: string) => page.getByRole('list', { name: 'Quem tem acesso' }).getByRole('listitem').filter({ hasText: nome });
@@ -539,6 +540,7 @@ test('nome novo da lista e do espaço, sem internet: aparece no topo, no início
   await botao(page, 'Voltar').click();
   await expect(titulo(page, 'Cozinha')).toBeVisible();
   await elo(page, 'Sabores').click();
+  await respirar(page); // o botão aparece no lugar do toque anterior
   await botao(page, 'Arquivar lista').click();
   await expect(botao(page, 'Desarquivar')).toBeVisible();
   await expect(botao(page, 'Mudar nome da lista')).toHaveCount(0);
@@ -567,6 +569,68 @@ test('quem criou e não organiza muda o nome da lista; sem o acesso, a mudança 
   await semInternet(page, false);
   await expect(page.getByText('1 alteração não foi aceita: Mudança do nome da lista Pedido de quinta para Pedido de sexta')).toBeVisible({ timeout: 20_000 });
   expect((await ler(`${e}/listas/l1`))!.nome).toBe('Pedido de quinta');
+});
+
+// ---------- Mudar a lista de espaço ----------
+
+test('mudar a lista de espaço, com o servidor de verdade: a tela diz quem ganha e quem perde, e é o que acontece', async ({ page, browser }) => {
+  const uid = await abrir(page, pessoa('Ana'));
+  const [bia, caio, duda] = [await outra(browser, 'Bia'), await outra(browser, 'Caio'), await outra(browser, 'Duda')];
+  const e = await montar([membro(uid, 'Ana', true), membro(bia.uid, 'Bia'), membro(caio.uid, 'Caio'), membro(duda.uid, 'Duda')], {
+    'espacos/s1': espaco('Loja A', { papeis: { [bia.uid]: 'baixa' } }), 'espacos/s2': espaco('Fábrica', { ordem: 2, papeis: { [caio.uid]: 'leitor' } }),
+    'espacos/s3': espaco('Estoque', { ordem: 3 }), 'espacos/s4': espaco('Antigo', { ordem: 4, arquivado: true }),
+    'listas/l1': lista([duda.uid], { ...PUXA, estruturaPor: uid, criadoPor: uid }),
+    'listas/p1': lista([], { nome: 'Produtos', espacoId: 's3', estruturaPor: uid, criadoPor: uid }),
+    'listas/p1/itens/m': itemDe(uid, { produto: 'Morango' }), 'listas/l1/itens/i1': itemDe(uid, { produto: 'm' }, 6),
+  });
+  const servidor = await ligarServidor(e);
+  await elo(bia.page, 'Pedido da semana').click();
+  await expect(morango(bia.page)).toBeVisible({ timeout: 20_000 }); // o nome vem de Produtos, que ela só lê por esta lista
+  await expect(caio.page.getByText('Nenhuma lista foi liberada para você ainda.')).toBeVisible();
+
+  await elo(page, 'Pedido da semana').click();
+  await botao(page, 'Mudar de espaço').click();
+  await expect(folha(page).getByRole('radio')).toHaveCount(3);
+  await expect(papel(page, 'Loja A')).toBeChecked();
+  await papel(page, 'Fábrica').check();
+  await expect(folha(page).getByText('Passa a ver a lista: Caio (Leitor).')).toBeVisible();
+  await expect(folha(page).getByText('Deixa de ver a lista: Bia.')).toBeVisible();
+  await respirar(page);
+  await botao(page, 'Salvar').click();
+  await expect(folha(page)).toBeHidden();
+  await expect(botao(page, 'Mudar de espaço')).toBeFocused();
+
+  await expect(bia.page.getByText('Você não tem mais acesso a esta lista.')).toBeVisible({ timeout: 20_000 });
+  await expect(bia.page.getByText('Morango')).toHaveCount(0);
+  await elo(caio.page, 'Pedido da semana').click({ timeout: 20_000 });
+  await expect(morango(caio.page)).toBeVisible({ timeout: 20_000 });
+  await elo(duda.page, 'Pedido da semana').click();
+  await expect(botao(duda.page, 'Novo item')).toBeVisible(); // o papel direto continua
+  await botao(page, 'Voltar').click();
+  await expect(page.getByRole('region', { name: 'Fábrica' }).or(page.locator('section', { has: titulo(page, 'Fábrica') })).getByRole('link', { name: 'Pedido da semana', exact: true })).toBeVisible();
+  await tudoEnviado(page);
+  expect(await servidor.parar()).toEqual([]);
+  expect(await ler(`${e}/listas/l1`)).toMatchObject({ espacoId: 's2', papeis: { [duda.uid]: 'editor' }, papeisEspaco: { [caio.uid]: 'leitor' } });
+  expect([...(await ler(`${e}/listas/p1`))!.leitoresRef].sort()).toEqual([caio.uid, duda.uid].sort());
+  for (const p of [bia, caio, duda]) await p.page.context().close();
+});
+
+test('mudar de espaço sem internet: o início acompanha na hora, e a mudança recusada é avisada', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Ana'));
+  const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'espacos/s2': espaco('Fábrica', { ordem: 2 }), 'listas/l1': lista([]) });
+  await elo(page, 'Pedido da semana').click();
+  await semInternet(page, true);
+  await botao(page, 'Mudar de espaço').click();
+  await papel(page, 'Fábrica').check();
+  await expect(folha(page).getByText('Ninguém passa a ver nem deixa de ver a lista.')).toBeVisible();
+  await respirar(page);
+  await botao(page, 'Salvar').click();
+  await botao(page, 'Voltar').click();
+  await expect(page.locator('section', { has: titulo(page, 'Fábrica') }).getByRole('link', { name: 'Pedido da semana', exact: true })).toBeVisible();
+  await mudar(`${e}/membros/${uid}`, { organizador: false });
+  await semInternet(page, false);
+  await expect(page.getByText('1 alteração não foi aceita: Mudança da lista Pedido da semana para o espaço Fábrica')).toBeVisible({ timeout: 20_000 });
+  expect((await ler(`${e}/listas/l1`))!.espacoId).toBe('s1');
 });
 
 // ---------- Logo depois de sair da lista (as buscas dela seguem ligadas por 60 s) ----------
@@ -690,7 +754,7 @@ for (const via of ['direto', 'pelo espaço'] as const) {
 test('toque duplo em qualquer botão destas telas não aciona o que aparece debaixo do dedo', async ({ page }) => {
   const uid = await abrir(page, pessoa('Ana'));
   const e = await montar([membro(uid, 'Ana', true), ...Array.from({ length: 12 }, (_, i) => membro(`p${i}`, `Pessoa ${i + 10}`))], {
-    'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]), ...MORANGO,
+    'espacos/s1': espaco('Loja A'), 'espacos/s2': espaco('Fábrica', { ordem: 2 }), 'listas/l1': lista([]), ...MORANGO,
   });
   await expect(elo(page, 'Compartilhar o espaço Loja A')).toBeVisible();
   const duplo = async (alvo: ReturnType<typeof botao>) => {
@@ -715,6 +779,9 @@ test('toque duplo em qualquer botão destas telas não aciona o que aparece deba
   await page.goto('/lista/l1');
   await expect(morango(page)).toBeVisible();
   await duplo(botao(page, 'Mudar nome da lista'));
+  await duplo(botao(page, 'Salvar'));
+  await expect(folha(page)).toBeHidden();
+  await duplo(botao(page, 'Mudar de espaço'));
   await duplo(botao(page, 'Salvar'));
   await expect(folha(page)).toBeHidden();
   await duplo(botao(page, 'Arquivar lista'));
@@ -760,6 +827,7 @@ for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as c
     const e = await montar([membro(uid, COMPRIDO, true), membro('bia', `Bia ${COMPRIDO}`), membro('caio', COMPRIDO.replaceAll(' ', '')), membro('lia', `Lia ${COMPRIDO}`)], {
       'convites/lia@teste.com': convite('lia'),
       'espacos/s1': espaco(COMPRIDO, { papeis: { bia: 'baixa' }, criadores: ['bia'] }), 'espacos/s2': espaco(COMPRIDO, { ordem: 2, arquivado: true }),
+      'espacos/s4': espaco(COMPRIDO.replaceAll(' ', ''), { ordem: 4, papeis: { caio: 'leitor', lia: 'leitor' } }),
       'listas/l1': lista(['bia'], { nome: COMPRIDO, ...PUXA, papeisEspaco: { bia: 'baixa' } }), 'listas/p1': lista([], { nome: COMPRIDO.replaceAll(' ', ''), espacoId: 's3' }),
     });
     const medir = async () => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu' && d !== 'cortado: INPUT ""')).toEqual([]);
@@ -773,6 +841,11 @@ for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as c
     await respirar(page);
     await botao(page, 'Salvar').click();
     await expect(page.getByText('Digite o nome da lista.')).toBeVisible();
+    await medir();
+    await page.keyboard.press('Escape');
+    await botao(page, 'Mudar de espaço').click();
+    await folha(page).getByRole('radio').nth(1).check();
+    await expect(folha(page).getByText(/^Passa/)).toBeVisible();
     await medir();
     await page.keyboard.press('Escape');
     await elo(page, 'Compartilhar').click();

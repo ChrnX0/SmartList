@@ -317,7 +317,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
           )}
         </>
       )}
-      <AcoesDaLista lista={lista} eu={eu} aoArquivar={(botao) => arquivar(true, botao)} />
+      <AcoesDaLista lista={lista} atual={atual} aoArquivar={(botao) => arquivar(true, botao)} />
       <BotaoAvisos lista={lista} eu={eu} />
 
       <Folha aberta={!!naBaixa} titulo={naBaixa ? `Baixa de ${titulo(naBaixa)}` : ''} aoFechar={fechar}>

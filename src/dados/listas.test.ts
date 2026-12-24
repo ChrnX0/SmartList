@@ -48,7 +48,7 @@ vi.mock('firebase/firestore', async (original) => {
     },
   };
 });
-const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, renomearEspaco, renomearLista, repetidosNoBanco, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
+const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, mudarDeEspaco, renomearEspaco, renomearLista, repetidosNoBanco, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
 const { renderHook, act, cleanup } = await import('@testing-library/react');
 
 const empresa = (organizador: boolean, id = 'e1', uid = 'ana'): EmpresaAtual => {
@@ -350,6 +350,14 @@ test('mudar o nome da lista e do espaço grava só o nome, e o que não serve n�
     expect(() => renomearEspaco(espaco, nome)).toThrow(RangeError);
   }
   expect(gravadas).toHaveLength(2);
+});
+
+test('mudar a lista de espaço grava só o espaço; para o mesmo, não grava', () => {
+  const loja = { id: 's2', nome: 'Loja A', ordem: 1, papeis: { bia: 'leitor' as const }, criadores: [], arquivado: false };
+  mudarDeEspaco(lista(), loja);
+  mudarDeEspaco(lista({ espacoId: 's2' }), loja);
+  expect(gravadas).toEqual([{ caminho: 'empresas/e1/listas/l1', dados: { espacoId: 's2' } }]);
+  expect(falso.enviadas).toEqual([{ caminho: 'empresas/e1/listas/l1', descricao: 'Mudança da lista Pedido para o espaço Loja A', esperado: { espacoId: 's2' } }]);
 });
 
 test('arquivar e desarquivar', () => {

@@ -27,6 +27,22 @@ export const podeArquivar = (lista: Lista, eu: Membro): boolean =>
   eu.organizador || (lista.criadoPor === eu.uid && lista.leitores.includes(eu.uid));
 
 /**
+ * O que muda para a equipe se a lista passar do espaço que dá os papéis `de` para o que dá os papéis `para`. Quem organiza
+ * vê tudo, e o papel direto na lista continua: os dois só aparecem aqui se o papel que vale for outro.
+ */
+export function mudancaDeAcesso(lista: Lista, de: Espaco['papeis'], para: Espaco['papeis'], membros: Iterable<Membro>) {
+  const mudanca = { ganham: [] as { membro: Membro; papel: Papel }[], perdem: [] as Membro[], trocam: [] as { membro: Membro; antes: Papel; papel: Papel }[] };
+  for (const membro of membros) {
+    const [antes, papel] = [de, para].map((papeisEspaco) => papelNaLista({ ...lista, papeisEspaco }, membro)) as [Papel | null, Papel | null];
+    if (antes === papel) continue;
+    if (!antes) mudanca.ganham.push({ membro, papel: papel! });
+    else if (!papel) mudanca.perdem.push(membro);
+    else mudanca.trocam.push({ membro, antes, papel });
+  }
+  return mudanca;
+}
+
+/**
  * Papel sugerido nas listas de onde o espaço puxa dados, para quem passa a criar listas nele. É só o que a tela oferece
  * marcado; quem organiza decide. `null` desliga a oferta.
  */
