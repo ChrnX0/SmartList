@@ -9,6 +9,8 @@ interface Props {
   /** Ao lado do nome: quantos há dentro. Pode vir como texto, ou nada quando ainda não se sabe. */
   total?: number | string;
   nivel: number; // 1 é o de fora
+  /** O título para o leitor de tela, quando não segue o nível do desenho. */
+  titulo?: 'h2';
   /** Uma das cores das opções, para o nome virar etiqueta. */
   cor?: number;
   abertoNoInicio?: boolean;
@@ -17,10 +19,10 @@ interface Props {
 }
 
 /** Título que abre e fecha o que está embaixo, e fica preso no alto enquanto o grupo rola. */
-export function Grupo({ nome, total, nivel, cor, abertoNoInicio = true, aoMudar, children }: Props) {
+export function Grupo({ nome, total, nivel, titulo, cor, abertoNoInicio = true, aoMudar, children }: Props) {
   const [aberto, setAberto] = useState(abertoNoInicio);
   const id = useId();
-  const Titulo = `h${Math.min(nivel + 1, 6)}` as 'h2' | 'h3';
+  const Titulo = titulo ?? (`h${Math.min(nivel + 1, 6)}` as 'h2' | 'h3');
   // Só os dois primeiros ficam presos no alto: mais que isso tomaria a tela.
   const estilo = nivel === 1 ? estilos.tipo : `${estilos.subtipo} ${nivel > 2 ? estilos.solto : ''}`;
   const texto = typeof total === 'number' ? contar(total) : total;

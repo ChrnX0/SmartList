@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
 import { lista, membro } from './exemplos';
-import { mudancaDeAcesso, papelNaLista, podeArquivar, podeDuplicar, puxadasSemPapel } from './permissao';
+import { mudancaDeAcesso, papelNaLista, podeApagarVisao, podeArquivar, podeDuplicar, podeMudarVisao, puxadasSemPapel } from './permissao';
 import type { Espaco, Lista, Papel } from './tipos';
 
 describe('papelNaLista', () => {
@@ -75,4 +75,14 @@ describe('listas puxadas em que a pessoa não tem papel', () => {
     expect(achar([puxa('a', 'p', 'Produto', { arquivada: true }), puxa('b', 'p', 'Produto', { espacoId: 's3' }), puxa('c', 'sumida'),
       puxa('d', 'p', 'Produto', { campos: [{ id: 'x', nome: 'Produto', tipo: 'referencia', listaRef: 'p', removido: true }] }), produtos()])).toEqual([]);
   });
+});
+
+test('visões: cada um cuida da sua, e quem organiza, também das da equipe', () => {
+  const v = (dono: string, equipe: boolean) => ({ id: 'v', nome: 'V', dono, equipe, ver: { so: {}, ordem: null, esconde: [], grupos: null } });
+  const [ana, olga] = [membro(), membro({ uid: 'olga', organizador: true })];
+  // [quem, visão, edita a lista, muda, apaga]
+  for (const [eu, visao, edita, muda, apaga] of [
+    [ana, v('ana', false), false, true, true], [ana, v('ana', true), true, true, true], [ana, v('ana', true), false, false, true],
+    [ana, v('bia', true), true, false, false], [olga, v('bia', true), true, true, true], [olga, v('bia', false), true, false, false],
+  ] as const) expect([podeMudarVisao(visao, eu, edita), podeApagarVisao(visao, eu)]).toEqual([muda, apaga]);
 });

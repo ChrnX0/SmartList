@@ -8,14 +8,16 @@ import { arrumarLista } from '../../dominio/estrutura';
 import { historico, hora, item, lista, membro } from '../../dominio/exemplos';
 import { situacao } from '../../dominio/item';
 import { MODELOS } from '../../dominio/modelos';
-import type { Campo, Historico, Item, Lista } from '../../dominio/tipos';
+import { resumo, TUDO as INTEIRA } from '../../dominio/ver';
+import type { Campo, Historico, Item, Lista, Visao } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
-  situacaoListas: { confirmado: true, falhou: false }, itens: [] as unknown[], excluidos: [] as unknown[], extra: {} as object, historico: {} as object, listas: [] as unknown[], espacos: [] as unknown[], avisar: new Set<() => void>(), versao: 0,
+  situacaoListas: { confirmado: true, falhou: false }, itens: [] as unknown[], excluidos: [] as unknown[], visoes: { visoes: [] as unknown[], situacao: 'pronta' }, extra: {} as object, historico: {} as object, listas: [] as unknown[], espacos: [] as unknown[], avisar: new Set<() => void>(), versao: 0,
   gravou: [] as [string, ...unknown[]][], recebeu: [] as unknown[], fechados: new Set<string>(), ver: null as unknown, pediuExcluidos: [] as boolean[], pediuHistorico: [] as (string | null)[], refs: { listas: new Map(), negadas: new Set() } as unknown,
 }));
 const ATRASO = 20;
 const publicar = () => { banco.versao++; banco.avisar.forEach((f) => f()); };
+const porVisoes = (visoes: Visao[]) => { banco.visoes = { visoes, situacao: 'pronta' }; publicar(); };
 const mudarItem = (id: string, novo: (i: Item) => Partial<Item>) => {
   banco.itens = (banco.itens as Item[]).map((i) => (i.id === id ? { ...i, ...novo(i) } : i));
 };
@@ -71,6 +73,12 @@ vi.mock('../../dados/listas', () => ({
     publicar();
   },
 }));
+vi.mock('../../dados/visoes', () => ({
+  useVisoes: () => { useSyncExternalStore((f) => { banco.avisar.add(f); return () => banco.avisar.delete(f); }, () => banco.versao); return banco.visoes; },
+  criarVisao: (_: unknown, v: object) => { banco.gravou.push(['visao nova', v]); setTimeout(() => porVisoes([{ ...v, id: 'nova', dono: 'A' } as Visao, ...banco.visoes.visoes as Visao[]]), ATRASO); return 'nova'; },
+  mudarVisao: (_: unknown, v: Visao, m: object) => { banco.gravou.push(['visao', v.id, m]); porVisoes((banco.visoes.visoes as Visao[]).map((x) => (x.id === v.id ? { ...x, ...m } : x))); },
+  apagarVisao: (_: unknown, v: Visao) => { banco.gravou.push(['visao apagada', v.id]); porVisoes((banco.visoes.visoes as Visao[]).filter((x) => x.id !== v.id)); },
+}));
 vi.mock('../../dados/empresa', () => ({ useSituacao: () => ({ daCopia: false }) }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 vi.mock('../../dados/grupos', () => ({
@@ -79,7 +87,7 @@ vi.mock('../../dados/grupos', () => ({
 }));
 vi.mock('../../dados/ver', async () => {
   const { TUDO } = await import('../../dominio/ver');
-  return { lerVer: () => banco.ver ?? TUDO, lembrarVer: (_: string, v: unknown) => { banco.ver = v; } };
+  return { lerVer: () => banco.ver ?? { ver: TUDO, visao: null, mexida: false }, lembrarVer: (_: string, v: unknown) => { banco.ver = v; } };
 });
 const { TelaLista } = await import('./Lista');
 
@@ -139,7 +147,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(medir);
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
   HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
-  Object.assign(banco, { espacos: [], situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], recebeu: [], fechados: new Set(), pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
+  Object.assign(banco, { visoes: { visoes: [], situacao: 'pronta' }, espacos: [], situacaoListas: { confirmado: true, falhou: false }, extra: {}, historico: {}, gravou: [], recebeu: [], fechados: new Set(), pediuExcluidos: [], pediuHistorico: [], refs: { listas: new Map(), negadas: new Set() } });
   // Dentro do grupo, os itens ficam em ordem alfabética.
   banco.itens = [
     linhaDe('Picolé', 'Limão', 8, 5), linhaDe('Picolé', 'Chocolate', 6, 2), linhaDe('Picolé', 'Morango', 2, 0, 'caixa B'), linhaDe('Picolé', 'Coco', 1250),
@@ -1549,8 +1557,132 @@ test('sem dividir pelo tipo, ele aparece no item; escondido, não', () => {
   abrir();
   organizar();
   tocar(naVer().getByRole('button', { name: '1. Tipo' }));
-  expect(banco.ver).toMatchObject({ grupos: ['subtipo/'] });
+  expect(banco.ver).toMatchObject({ ver: { grupos: ['subtipo/'] } });
   expect(linha('Uva').getByText('Tipo: Picolé')).toBeTruthy();
   tocar(within(naVer().getByRole('group', { name: 'Mostrar no item' })).getByRole('button', { name: 'Tipo' }));
   expect(linha('Uva').queryByText('Tipo: Picolé')).toBeNull();
+});
+
+// ---------- Visões guardadas ----------
+
+const visaoDe = (mais: Partial<Visao> = {}): Visao => ({ id: 'v1', nome: 'Só picolé', dono: 'B', equipe: true, ver: { ...INTEIRA, so: { tipo: [resumo('Picolé')] } }, ...mais });
+const naVisao = (titulo: string) => within(screen.getByRole('dialog', { name: titulo }));
+const pilula = (nome: string) => screen.getByRole('button', { name: nome });
+const ligada = (nome: string) => pilula(nome).getAttribute('aria-pressed') === 'true';
+const doisTipos = () => { banco.itens = [linhaDe('Picolé', 'Uva', 6), linhaDe('Massa', 'Flocos', 2)]; };
+const filtrar = (o: string) => { organizar(); tocar(naVer().getByRole('button', { name: o })); tocar(naVer().getByRole('button', { name: /^Ver \d/ })); };
+
+test('sem visão guardada nada aparece a mais; com um filtro, dá para guardar com nome e dividir com a equipe', () => {
+  doisTipos();
+  abrir();
+  expect(screen.queryByRole('group', { name: 'Visões' })).toBeNull();
+  filtrar('Picolé');
+  tocar(pilula('Guardar visão'));
+  const nome = naVisao('Guardar visão').getByRole<HTMLInputElement>('textbox', { name: 'Nome da visão' });
+  expect(nome.value).toBe('Só Picolé');
+  fireEvent.change(nome, { target: { value: ' ' } });
+  tocar(naVisao('Guardar visão').getByRole('button', { name: 'Guardar visão' }));
+  expect(naVisao('Guardar visão').getByRole('alert').textContent).toBe('Digite o nome da visão.');
+  fireEvent.change(nome, { target: { value: 'Só urgentes' } });
+  fireEvent.click(naVisao('Guardar visão').getByRole('radio', { name: /^Todos que veem a lista/ }));
+  tocar(naVisao('Guardar visão').getByRole('button', { name: 'Guardar visão' }));
+  expect(banco.gravou).toEqual([['visao nova', { nome: 'Só urgentes', equipe: true, ver: { ...INTEIRA, so: { tipo: [resumo('Picolé')] } } }]]);
+  expect(aviso()).toContain('Visão Só urgentes guardada para todos que veem a lista.');
+  passar();
+  expect([ligada('Só urgentes'), ligada('Todos os itens')]).toEqual([true, false]);
+  expect(screen.queryByRole('button', { name: 'Tirar o filtro Picolé' })).toBeNull(); // o nome da visão já diz
+  expect(nomes()).toEqual(['Uva']);
+});
+
+test('troca de visão com um toque, e a mudança que outra pessoa faz nela aparece', () => {
+  doisTipos();
+  porVisoes([visaoDe()]);
+  abrir();
+  expect([ligada('Todos os itens'), nomes()]).toEqual([true, ['Flocos', 'Uva']]);
+  tocar(pilula('Só picolé'));
+  expect([ligada('Só picolé'), nomes()]).toEqual([true, ['Uva']]);
+  act(() => porVisoes([visaoDe({ ver: { ...INTEIRA, so: { tipo: [resumo('Massa')] } } })]));
+  expect(nomes()).toEqual(['Flocos']);
+  expect(banco.ver).toMatchObject({ visao: 'v1', mexida: false, ver: { so: { tipo: [resumo('Massa')] } } });
+  tocar(pilula('Todos os itens'));
+  expect(nomes()).toEqual(['Flocos', 'Uva']);
+});
+
+test('mudar uma visão aberta não a altera: desfaz, guarda nela ou guarda como nova', () => {
+  doisTipos();
+  porVisoes([visaoDe({ dono: 'A' })]);
+  abrir();
+  tocar(pilula('Só picolé'));
+  filtrar('Massa');
+  expect([ligada('Só picolé'), nomes(), banco.gravou]).toEqual([false, ['Flocos', 'Uva'], []]);
+  tocar(pilula('Desfazer'));
+  expect([ligada('Só picolé'), nomes()]).toEqual([true, ['Uva']]);
+  filtrar('Massa');
+  tocar(pilula('Salvar em Só picolé'));
+  expect(banco.gravou).toEqual([['visao', 'v1', { ver: { ...INTEIRA, so: { tipo: [resumo('Picolé'), resumo('Massa')] } } }]]);
+  expect([ligada('Só picolé'), nomes()]).toEqual([true, ['Flocos', 'Uva']]);
+});
+
+test('na visão da equipe que outra pessoa fez, o editor só pode guardar uma nova', () => {
+  doisTipos();
+  porVisoes([visaoDe()]);
+  abrir();
+  tocar(pilula('Só picolé'));
+  expect(screen.queryByRole('button', { name: /^Opções da visão/ })).toBeNull();
+  filtrar('Massa');
+  expect(screen.queryByRole('button', { name: /^Salvar em/ })).toBeNull();
+  tocar(pilula('Guardar como nova'));
+  const nome = naVisao('Guardar visão').getByRole('textbox', { name: 'Nome da visão' });
+  fireEvent.change(nome, { target: { value: 'SÓ PICOLE' } });
+  tocar(naVisao('Guardar visão').getByRole('button', { name: 'Guardar visão' }));
+  expect(naVisao('Guardar visão').getByRole('alert').textContent).toBe('Já há uma visão com esse nome. Use outro.');
+});
+
+test('quem não edita guarda só para si', () => {
+  doisTipos();
+  abrir({ papel: 'leitor' });
+  filtrar('Picolé');
+  tocar(pilula('Guardar visão'));
+  expect(naVisao('Guardar visão').queryByRole('radio')).toBeNull();
+  tocar(naVisao('Guardar visão').getByRole('button', { name: 'Guardar visão' }));
+  expect(banco.gravou[0]).toMatchObject(['visao nova', { equipe: false }]);
+});
+
+test('quem organiza muda o nome da visão da equipe; apagar pergunta antes', () => {
+  doisTipos();
+  porVisoes([visaoDe()]);
+  abrir({ papel: 'organizador' });
+  tocar(pilula('Só picolé'));
+  tocar(pilula('Opções da visão Só picolé'));
+  expect(naVisao('Opções da visão').getByText(/^Criada por Bia Nogueira\./)).toBeTruthy();
+  fireEvent.change(naVisao('Opções da visão').getByRole('textbox'), { target: { value: 'Picolés' } });
+  tocar(naVisao('Opções da visão').getByRole('button', { name: 'Salvar' }));
+  expect(banco.gravou).toEqual([['visao', 'v1', { nome: 'Picolés' }]]);
+  tocar(pilula('Opções da visão Picolés'));
+  tocar(naVisao('Opções da visão').getByRole('button', { name: 'Apagar visão…' }));
+  expect(banco.gravou).toHaveLength(1);
+  tocar(naVisao('Opções da visão').getByRole('button', { name: 'Apagar visão' }));
+  expect(banco.gravou[1]).toEqual(['visao apagada', 'v1']);
+  expect([nomes(), screen.queryByRole('group', { name: 'Visões' })]).toEqual([['Flocos', 'Uva'], null]);
+});
+
+test('se apagarem a visão aberta, o filtro continua à vista e dá para tirar', () => {
+  doisTipos();
+  porVisoes([visaoDe()]);
+  abrir();
+  tocar(pilula('Só picolé'));
+  act(() => porVisoes([]));
+  expect(nomes()).toEqual(['Uva']);
+  tocar(pilula('Ver tudo como antes'));
+  expect(nomes()).toEqual(['Flocos', 'Uva']);
+});
+
+test('ao reabrir, vale a última cópia da visão até o banco responder', () => {
+  doisTipos();
+  banco.ver = { ver: { ...INTEIRA, so: { tipo: [resumo('Picolé')] } }, visao: 'v1', mexida: false };
+  banco.visoes = { visoes: [], situacao: 'carregando' };
+  abrir();
+  expect([nomes(), screen.queryByRole('button', { name: /Tirar o filtro/ })]).toEqual([['Uva'], null]);
+  act(() => porVisoes([visaoDe()]));
+  expect(ligada('Só picolé')).toBe(true);
 });

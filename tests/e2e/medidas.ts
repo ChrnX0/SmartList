@@ -34,8 +34,10 @@ export const defeitos = (page: Page) => page.evaluate(() => {
   for (const e of visiveis) {
     const r = e.getBoundingClientRect();
     const nome = `${e.tagName} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').slice(0, 40)}"`;
-    if (r.width > 0 && (r.left < -0.5 || r.right > largura + 0.5)) lista.push(`fora da tela: ${nome}`);
-    if (e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) lista.push(`cortado: ${nome}`);
+    // A faixa das visões rola para o lado de propósito: nela, sair da beira não é defeito.
+    const rola = !!e.closest('[data-rola]');
+    if (!rola && r.width > 0 && (r.left < -0.5 || r.right > largura + 0.5)) lista.push(`fora da tela: ${nome}`);
+    if (!e.matches('[data-rola]') && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) lista.push(`cortado: ${nome}`);
     // Número que vaza do próprio botão: o começo some e ele parece outro número.
     const botao = e.parentElement?.closest('button')?.getBoundingClientRect();
     if (botao && (r.left < botao.left - 0.5 || r.right > botao.right + 0.5)) lista.push(`vaza do botão: ${nome}`);

@@ -33,3 +33,8 @@
   gap: var(--espaco-pequeno);
   margin-bottom: var(--espaco-pequeno);
 }
+
+/* Mais justos que na folha: no celular estreito, cabem dois por linha. */
+.faixa > button {
+  padding-inline: 14px;
+}

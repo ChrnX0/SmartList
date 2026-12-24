@@ -1,5 +1,5 @@
 import { ativos } from './estrutura';
-import type { Espaco, Lista, Membro, Papel } from './tipos';
+import type { Espaco, Lista, Membro, Papel, Visao } from './tipos';
 
 const FORCA: Record<Papel, number> = { leitor: 1, baixa: 2, editor: 3 };
 
@@ -25,6 +25,10 @@ export const podeDuplicar = (espaco: Espaco | undefined, eu: Membro): boolean =>
 /** Também vale para mudar o nome. Quem criou só pode enquanto ainda tem acesso: é o que as regras aceitam. */
 export const podeArquivar = (lista: Lista, eu: Membro): boolean =>
   eu.organizador || (lista.criadoPor === eu.uid && lista.leitores.includes(eu.uid));
+
+/** Mudar o nome, o conteúdo e para quem aparece. Editor não mexe na dos outros: um toque sem querer mudaria a tela de todos. */
+export const podeMudarVisao = (v: Visao, eu: Membro, edita: boolean): boolean => (v.dono === eu.uid ? edita || !v.equipe : eu.organizador && v.equipe);
+export const podeApagarVisao = (v: Visao, eu: Membro): boolean => v.dono === eu.uid || (eu.organizador && v.equipe);
 
 /**
  * O que muda para a equipe se a lista passar do espaço que dá os papéis `de` para o que dá os papéis `para`. Quem organiza
