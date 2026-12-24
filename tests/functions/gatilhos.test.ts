@@ -1,4 +1,6 @@
 // Os gatilhos de verdade, no emulador: o teste só grava e espera, sem chamar função nenhuma.
+// Ele conta toda chamada do emulador. Por isso app-e-servidor.test.ts, que também dispara gatilhos, roda antes e sozinho
+// ("test:functions", no package.json): ao mesmo tempo, as chamadas dele entrariam nesta conta.
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { Timestamp } from '../../servidor/src/banco';
 import { campoRef, comGatilhos as db, convite, item, lista, membro, novaEmpresa, type Empresa } from './apoio';
