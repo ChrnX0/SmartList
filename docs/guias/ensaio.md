@@ -42,6 +42,21 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 1. Nos três, instale o app: passo 13 do guia das contas. → O ícone do SmartList em cada um.
 2. Nos três, abra **pelo ícone** e toque em **Entrar com Google**. → O nome da pessoa aparece.
 3. No celular 1, digite o nome da sua empresa em **Nome da empresa** e toque em **Criar empresa**. → A tela da empresa. Errou o nome? No fim da tela, toque em **Mudar nome**.
+
+### Fechar a criação de empresas
+
+**Por quê:** sem isto, qualquer pessoa com conta Google pode criar uma empresa no seu projeto, e quem paga é você. Faça uma vez só; vale também no endereço novo. Página oficial: [Add data in the console](https://firebase.google.com/docs/firestore/using-console).
+
+1. No computador, abra o Firestore na aba **Data** e clique em **Add collection**, na primeira coluna (pode aparecer como **Start collection**). → Um campo para o nome da coleção.
+2. Digite `sistema` e clique em **Next**. → Os campos do primeiro documento.
+3. Em **Document ID**, digite `criacao`, sem acento. Em **Field**, `fechada`. Em **Type**, escolha **boolean**. Em **Value**, **true** (os nomes dos campos podem variar). → Os quatro preenchidos. Com `string` no lugar de `boolean`, não fecha.
+4. Clique em **Save**. → `sistema` > `criacao` > `fechada: true`.
+5. Para conferir, no celular 2, que ainda não tem empresa: digite um nome em **Nome da empresa** e toque em **Criar empresa**. → "A criação de empresas pode estar fechada." Se a empresa nascer, confira os nomes e o tipo do item 3 e conte no chat.
+
+**Para desfazer:** troque `fechada` para **false** ou apague o documento `criacao`, no menu dele > **Delete document**. → Qualquer conta volta a poder criar. Quem já está na empresa não sente diferença, com a criação aberta ou fechada.
+
+### Convidar as duas contas de teste
+
 4. Em **Pessoas**, digite o e-mail da Loja A e toque em **Convidar**. Repita com o da Fábrica. → Os dois em "Convidados que ainda não entraram".
 5. Nos celulares 2 e 3, toque em **Aceitar convite**. → "Nenhuma lista foi liberada para você ainda."
 
