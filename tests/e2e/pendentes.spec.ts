@@ -301,7 +301,8 @@ test('a sessão da Ana cai sem o botão Sair: Bia entra e não encontra a cópia
   const daBia = await montarLista([await uidDe(page)]);
   for (const aba of [page, outra]) {
     await uidDe(aba);
-    expect((await abrirItem(aba, daBia)).valores.produto).toBe('Morango'); // o banco funciona nas duas
+    // O banco funciona nas duas. Com as duas abas ouvindo a mesma lista, a primeira resposta pode ser a de antes de o item nascer.
+    await expect.poll(async () => (await abrirItem(aba, daBia)).valores?.produto).toBe('Morango');
   }
   await semInternet(context, page, true);
   for (const aba of [page, outra]) await expect(abrirItem(aba, ref)).rejects.toThrow(/offline/);

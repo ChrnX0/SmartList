@@ -24,6 +24,7 @@ import { Bloco } from './ui/Bloco';
 import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
 import { Escolha } from './ui/Campo';
+import { focarTitulo, titulo } from './ui/focarTitulo';
 import { irPara, noMeioDeAlgo, podeSair, useRota } from './ui/rota';
 import { useConectado } from './ui/useConectado';
 import { useFocoDeVolta } from './ui/useFocoDeVolta';
@@ -58,10 +59,6 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
     </>
   );
 }
-
-/** O título da tela. No celular, o índice das listas não tem título: vale o nome do app, no alto dele. */
-const titulo = () => document.getElementById('titulo') ?? document.querySelector<HTMLElement>('#lateral .casa');
-const focarTitulo = () => titulo()?.focus();
 
 const Titulo = () => <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>;
 

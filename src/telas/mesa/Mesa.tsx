@@ -73,7 +73,7 @@ export function Mesa({ atual, topo, equipe }: { atual: EmpresaAtual; topo?: Reac
   const tela = onde === 'equipe' ? <main className="tela simples"><div className="conteudo">{equipe}</div></main>
     : onde === 'lista' && parte === 'formulario' && lista ? <Formulario key={lista.id} lista={lista} />
     : onde === 'lista' ? (lista ? <Tela key={lista.id} lista={lista} /> : <SemLista key={id} id={id!} />)
-    : vazia ? (podeCriar && (confirmado || !conectado) ? <Comeco key={atual.empresa.id} /> : <main className="comeco"><p role="status">{confirmado ? 'Nenhuma lista foi liberada para você ainda. Peça acesso a quem organiza a empresa.' : conectado ? 'Carregando as listas…' : 'Sem internet, não dá para saber quais listas existem.'}</p></main>)
+    : vazia ? (podeCriar && (confirmado || !conectado) ? <Comeco key={atual.empresa.id} /> : <main className="comeco"><h1 id="titulo" tabIndex={-1}>Suas listas</h1><p role="status">{confirmado ? 'Nenhuma lista foi liberada para você ainda. Peça acesso a quem organiza a empresa.' : conectado ? 'Carregando as listas…' : 'Sem internet, não dá para saber quais listas existem.'}</p></main>)
     : onde !== 'quadro' && onde !== 'pasta' && cel ? null : <Quadro key={onde === 'pasta' ? id : atual.empresa.id} pasta={onde === 'pasta' ? id ?? null : null} />;
   return (
     <CtxMesa.Provider value={mesa}>
