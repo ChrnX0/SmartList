@@ -48,7 +48,7 @@ export function AcoesDaLista({ lista, atual, aberta, aoFechar, aoArquivar, botao
   // Uma folha por vez: o menu fecha quando a outra abre, e ao fechá-la o foco volta ao ⋯.
   const abrir = (qual: typeof folha) => () => { aoFechar(); setFolha(qual); };
   return (
-    <div {...toque}>
+    <div {...toque} style={{ display: 'contents' }}>{/* só guarda as folhas: não ocupa lugar na tela */}
       <Folha aberta={aberta} titulo="Opções da lista" aoFechar={aoFechar}>
         {(elos.length > 0 || arquiva) && <ul className={`${linhas.linhas} ${estilos.menu}`} aria-label="Ações da lista">
           {elos.map(([parte, nome]) => <li key={parte}><Elo para={`/lista/${lista.id}/${parte}`} onClickCapture={parte === 'campos' ? undefined : segurarToque} className={classe}><span>{nome}</span></Elo></li>)}
