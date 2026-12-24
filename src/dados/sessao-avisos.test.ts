@@ -3,7 +3,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const falso = vi.hoisted(() => ({
-  passos: [] as string[], dono: null as string | null, saindo: null as string | null,
+  passos: [] as string[], dono: null as string | null, saindo: null as string | null, outraSaindo: false,
   auth: { currentUser: null as { uid: string } | null, authStateReady: async () => {} }, aoMudarConta: async (_: unknown) => {},
 }));
 const passo = (nome: string, volta: unknown = true) => async () => { falso.passos.push(nome); return volta; };
@@ -19,7 +19,8 @@ vi.mock('./espera', () => ({ desligarEspera: () => {} }));
 vi.mock('./aparelho', () => ({ desligarAparelho: passo('desligou avisos') }));
 vi.mock('./limpeza', () => ({
   apagarChavesAntigas: () => {}, avisarOutrasAbas: () => {}, CHAVE_RECOMECAR: 'x', limparCopia: passo('limpou'),
-  comPrazo: async (p: Promise<unknown>) => (await p) !== false, umaPorVez: (f: () => unknown) => f(),
+  comPrazo: async (p: Promise<unknown>) => (await p) !== false, umaPorVez: (f: () => unknown) => f(), saindoNestaAba: (f: () => unknown) => f(),
+  seNinguemSai: async (f: () => Promise<unknown>) => { if (!falso.outraSaindo) await f(); },
   lerControle: async () => ({ dono: falso.dono, saindo: falso.saindo }),
   gravarControle: async (m: Partial<typeof falso>) => { Object.assign(falso, m); falso.passos.push(`gravou ${JSON.stringify(m)}`); return true; },
 }));
@@ -27,7 +28,7 @@ vi.stubGlobal('location', { ...window.location, replace: () => falso.passos.push
 
 beforeEach(() => {
   vi.resetModules(); // a sessão guarda se está saindo
-  Object.assign(falso, { passos: [], dono: null, saindo: null });
+  Object.assign(falso, { passos: [], dono: null, saindo: null, outraSaindo: false });
   falso.auth.currentUser = null;
 });
 async function abrir() {
@@ -77,4 +78,20 @@ test('a mesma pessoa abre o app de novo: continua ligado', async () => {
   const { entra } = await abrir();
   await entra('ana');
   expect(falso.passos).toEqual([]);
+});
+
+// A marca sobrou de uma saída que não terminou. Se ficasse, a próxima abertura tiraria da conta quem acabou de entrar.
+test.each(['ana', 'bia', null])('entrar com a marca de uma saída antiga (cópia de %s) apaga a marca', async (dono) => {
+  const { entra } = await abrir();
+  Object.assign(falso, { dono, saindo: 'bia' });
+  await entra('ana');
+  expect(falso).toMatchObject({ dono: 'ana', saindo: null });
+});
+
+test('outra aba está saindo neste instante: a marca é dela e fica', async () => {
+  const { result, entra } = await abrir();
+  Object.assign(falso, { dono: 'ana', saindo: 'ana', outraSaindo: true });
+  await entra('ana');
+  expect(falso.saindo).toBe('ana');
+  expect(result.current.estado).toBe('dentro');
 });

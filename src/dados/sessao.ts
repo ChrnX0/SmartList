@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 import { desligarAparelho } from './aparelho';
 import { esquecerCancelamentos, haCancelamentosPorVer } from './cancelamentos';
 import { copiaEmDia, copiaPronta, esperarCopia } from './copia-pendentes';
+import type { Controle } from './controle';
 import { desligarEspera } from './espera';
 import { auth, db } from './firebase';
 import {
-  apagarChavesAntigas, avisarOutrasAbas, CHAVE_RECOMECAR, comPrazo, gravarControle, lerControle, limparCopia, umaPorVez,
+  apagarChavesAntigas, avisarOutrasAbas, CHAVE_RECOMECAR, comPrazo, gravarControle, lerControle, limparCopia, saindoNestaAba, seNinguemSai, umaPorVez,
 } from './limpeza';
 import { contarPendentes, esquecerPessoa, haRecusas } from './pendentes';
 
@@ -97,13 +98,25 @@ const concluirSaida = async () => (await limparCopia()) && gravarControle({ dono
  */
 async function prepararPara(uid: string, aoLimpar: () => void): Promise<'pronto' | 'recarregando' | 'sobras' | 'falhou'> {
   const antes = await lerControle();
-  if (antes?.dono === uid) return 'pronto';
+  const jaEra = antes?.dono === uid;
+  if (jaEra && antes.saindo === null) return 'pronto';
+  /** Uma saída que não terminou deixou a marca. Se ela ficasse, a próxima abertura tiraria da conta quem entrou agora. */
+  const semMarca = () => seNinguemSai(() => gravarControle({ saindo: null }));
   const resultado = await umaPorVez(async () => {
     const agora = await lerControle();
+    const feito = await preparar(agora);
+    if (feito === 'pronto' && agora?.saindo != null) await semMarca().catch(console.error);
+    return feito;
+  }).catch(() => (jaEra ? 'pronto' as const : 'sobras' as const));
+  if (resultado !== 'pronto' || !encerrado) return resultado;
+  recomecar(); // o Firestore desta página foi encerrado; só uma nova carga o traz de volta
+  return 'recarregando';
+
+  async function preparar(agora: Controle | null): Promise<'pronto' | 'sobras' | 'falhou'> {
     if (!agora) return 'falhou';
     if (agora.dono === uid) {
       // Outra aba preparou enquanto esta esperava. Se apagou uma cópia, o Firestore daqui foi encerrado junto.
-      encerrado = !!antes?.dono;
+      encerrado = !!antes?.dono && !jaEra;
       return 'pronto';
     }
     await desligarAparelho(); // se estava ligado, era para outra pessoa
@@ -117,10 +130,7 @@ async function prepararPara(uid: string, aoLimpar: () => void): Promise<'pronto'
     if (!(await gravarControle({ dono: uid }))) return 'falhou';
     avisarOutrasAbas();
     return 'pronto';
-  }).catch(() => 'sobras' as const);
-  if (resultado !== 'pronto' || !encerrado) return resultado;
-  recomecar(); // o Firestore desta página foi encerrado; só uma nova carga o traz de volta
-  return 'recarregando';
+  }
 }
 let encerrado = false;
 
@@ -154,7 +164,7 @@ export async function sair(haAviso = false): Promise<'saiu' | 'ha-pendentes' | '
  * Sai e apaga a cópia do aparelho, inclusive o que não foi enviado e as recusas. No fim, a página recarrega.
  * Só chamar depois de mostrar à pessoa o que ela perde.
  */
-export async function sairMesmoAssim(): Promise<void> {
+export const sairMesmoAssim = (): Promise<void> => saindoNestaAba(async () => {
   const uid = auth.currentUser?.uid ?? '';
   saindo = true;
   // Se não der para marcar, segue: o dono continua registrado e a cópia some quando outra pessoa entrar.
@@ -177,7 +187,7 @@ export async function sairMesmoAssim(): Promise<void> {
     await concluirSaida();
   }).catch(console.error); // a marca ficou: a próxima abertura termina
   recomecar();
-}
+});
 
 export async function entrar(): Promise<void> {
   await signInWithPopup(auth, new GoogleAuthProvider());

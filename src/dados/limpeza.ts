@@ -41,6 +41,37 @@ export async function umaPorVez<T>(fazer: () => Promise<T>): Promise<T> {
   }
 }
 
+const SAINDO = 'smartlist:saindo';
+/**
+ * Segura uma trava do toque em Sair até o fim, para as outras abas saberem que a marca `saindo` é de agora. Se a aba
+ * fechar, o navegador solta. Não espera mais de 2 segundos por ela: a trava só protege a marca, e a saída é mais importante.
+ */
+export async function saindoNestaAba<T>(fazer: () => Promise<T>): Promise<T> {
+  const travas = navigator.locks as LockManager | undefined;
+  if (!travas) return fazer();
+  let comecou = false;
+  const espera = new AbortController();
+  const relogio = setTimeout(() => espera.abort(), 2000);
+  try {
+    return await (travas.request(SAINDO, { mode: 'shared', signal: espera.signal }, () => {
+      clearTimeout(relogio);
+      comecou = true;
+      return fazer();
+    }) as Promise<T>);
+  } catch (erro) {
+    if (comecou) throw erro;
+    return fazer();
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
+/** Faz só se nenhuma aba estiver saindo. Sem travas no navegador, não dá para saber, e não faz. */
+export async function seNinguemSai(fazer: () => Promise<unknown>): Promise<void> {
+  const travas = navigator.locks as LockManager | undefined;
+  await travas?.request(SAINDO, { ifAvailable: true }, async (trava) => { if (trava) await fazer(); });
+}
+
 // ---------- Apagar ----------
 
 /**
