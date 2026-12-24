@@ -30,7 +30,8 @@ describe('empresa', () => {
     await assertFails(criar(zeca, 'zeca', {}, { email: 'outra@teste.com' }));
     await assertFails(criar(zeca, 'zeca', { criadoPor: 'olga' }));
     await assertFails(criar(zeca, 'zeca', { criadoEm: new Date(0) }));
-    await assertFails(criar(zeca, 'zeca', { nome: 5 }));
+    for (const nome of [5, '', '   ', 'a'.repeat(81)]) await assertFails(criar(zeca, 'zeca', { nome }));
+    await assertSucceeds(criar(zeca, 'zeca', { nome: 'a'.repeat(80) }));
     await assertFails(criar(zeca, 'zeca', { plano: 'extra' }));
     await assertFails(criar(semConta(), 'zeca'));
   });
@@ -115,7 +116,8 @@ describe('empresa', () => {
   test('organizador muda só o nome; ninguém apaga', async () => {
     await assertSucceeds(updateDoc(doc(como('olga'), e), { nome: 'Outro nome' }));
     await assertFails(updateDoc(doc(como('ana'), e), { nome: 'Outro nome' }));
-    await assertFails(updateDoc(doc(como('olga'), e), { nome: 5 }));
+    for (const nome of [5, '', '   ', 'a'.repeat(81)]) await assertFails(updateDoc(doc(como('olga'), e), { nome }));
+    await assertSucceeds(updateDoc(doc(como('olga'), e), { nome: 'a'.repeat(80) }));
     await assertFails(updateDoc(doc(como('olga'), e), { criadoPor: 'otto' }));
     await assertFails(updateDoc(doc(como('olga'), e), { criadoEm: serverTimestamp() }));
     await assertFails(deleteDoc(doc(como('olga'), e)));
