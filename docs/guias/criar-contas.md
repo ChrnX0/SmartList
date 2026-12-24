@@ -283,9 +283,9 @@ Se aparecer que a criação de chaves está bloqueada pela organização, pare e
 ### Publicar as regras
 
 1. No repositório, abra **Actions** e clique em **CI**. → A lista de execuções.
-2. Abra a execução mais recente da `main`. → Os trabalhos `testes` e `publicar`.
+2. Abra a execução mais recente da `main`. → Os trabalhos `testes`, `versao` e `publicar`.
 3. Clique em **Re-run all jobs** e depois em **Re-run jobs**. → Os trabalhos recomeçam.
-4. Espere terminar. → `publicar` fica verde, e o aviso "Nada foi publicado no Firebase" não aparece. Se ele disser que a execução é de uma versão antiga, volte ao passo 2 e abra a mais recente.
+4. Espere terminar. → `publicar` fica verde, e o aviso "Nada foi publicado no Firebase" não aparece. Se `publicar` ficar cinza, abra `versao`: vermelho, repita o passo 3; com o aviso de versão antiga, volte ao passo 2 e abra a execução mais recente.
 5. No Firebase, abra o Firestore e a aba **Rules**. → O texto começa com "O porteiro do banco".
 
 Se `publicar` ficar vermelho em `firebase deploy --only functions`, as regras já foram publicadas. Falta só a parte abaixo.
