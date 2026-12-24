@@ -31,8 +31,8 @@
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
 }
 
-/* Com um aviso no pé, sobe para os dois ficarem à vista. */
-:global(body):has(:global(#avisos) button) .tela .novo {
+/* Os avisos param acima do botão, tenham quantas linhas tiverem: cobriam "Novo item" de quem acabou de entrar por um convite. */
+:global(body):has(.tela .novo) :global(#avisos) {
   bottom: calc(5.5rem + env(safe-area-inset-bottom));
 }
 

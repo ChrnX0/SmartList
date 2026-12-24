@@ -465,3 +465,13 @@ test('nomes que vêm de outra lista: a cada abertura, nenhum item aparece antes 
     await page.goBack();
   }
 });
+
+test('no celular, um aviso de várias linhas não cobre "Novo item"', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await comLista(page, { i1: produto('Morango com um nome bem comprido, para o aviso ocupar várias linhas no pé da tela', 1) });
+  await concluir(page, 'Morango').click();
+  await expect(aviso(page)).toContainText('concluído');
+  await page.waitForTimeout(1000);
+  await botao(page, 'Novo item').click(); // o Playwright recusa tocar no que está coberto
+  await expect(page.getByRole('dialog', { name: 'Novo item' })).toBeVisible();
+});
