@@ -959,6 +959,35 @@ test.describe('criação fechada pelo dono do projeto', () => {
     await botao(page, 'Aceitar convite').click();
     await expect(linha(page, 'Olga')).toBeVisible();
   });
+
+  test('a mensagem da recusa acompanha o convite que chega, é escondido, volta e é cancelado', async ({ page }) => {
+    const bia = pessoa('Bia');
+    const e = await montarEmpresa('Sorvetes Teste', [olga]);
+    const alerta = page.getByRole('alert').filter({ hasText: 'pode estar fechada' });
+    const pede = `Para entrar numa empresa que já existe, peça a quem organiza um convite para ${bia.email}.`;
+    const aceite = 'Você ainda pode aceitar o convite desta tela.';
+    await abrir(page, bia);
+    await campoNome(page).fill('Outra');
+    await botao(page, 'Criar empresa').click();
+    await expect(alerta).toContainText(pede);
+
+    await convidarDireto(e, bia.email);
+    await expect(convitesNaTela(page)).toBeVisible();
+    await expect(alerta).toContainText(aceite);
+    await expect(alerta).not.toContainText('peça');
+
+    await botao(page, 'Esconder convite').click();
+    await expect(convitesNaTela(page)).toBeHidden();
+    await expect(alerta).toContainText('Você escondeu um convite: toque em "Mostrar convites escondidos" para aceitar.');
+    await expect(alerta).not.toContainText(/peça|desta tela/);
+
+    await botao(page, 'Mostrar convites escondidos').click();
+    await expect(alerta).toContainText(aceite);
+    await apagarConvite(e, bia);
+    await expect(convitesNaTela(page)).toBeHidden();
+    await expect(alerta).toContainText(pede);
+    await expect(alerta).not.toContainText(aceite);
+  });
 });
 
 test('a resposta se perde depois de a empresa nascer: o app percebe, sem erro e sem criar outra', async ({ page }) => {
