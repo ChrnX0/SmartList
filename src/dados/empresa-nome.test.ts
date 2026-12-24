@@ -24,7 +24,7 @@ vi.mock('firebase/firestore', async (original) => ({
   updateDoc: async (caminho: string, dados: unknown) => { falso.gravadas.push({ caminho, dados }); },
   onSnapshot: (alvo: string, _: unknown, dados: Escuta['dados']) => { falso.escutas.push({ alvo, dados }); return () => {}; },
 }));
-const { criarEmpresa, renomearEmpresa, vigiarEmpresa } = await import('./empresa');
+const { abrirEmpresa, criarEmpresa, renomearEmpresa, vigiarEmpresa } = await import('./empresa');
 
 const chegam = (alvo: string, dados: unknown) => (falso.escutas as Escuta[]).findLast((e) => e.alvo === alvo)!.dados(dados);
 const cadastro = { id: 'ana', ref: { parent: { parent: { id: 'e1' } } }, data: () => ({ uid: 'ana', nome: 'Ana', email: 'ana@teste.com', organizador: true }) };
@@ -44,7 +44,18 @@ test('mudar o nome grava só o nome, sem espaços em volta, e deixa um registro 
   expect(falso.enviadas).toEqual([{ caminho: 'empresas/e1', descricao: 'Mudança do nome da empresa para Sorvetes da Ana', esperado: { nome: 'Sorvetes da Ana' } }]);
 });
 
-test.each(['', '   ', 'a'.repeat(81)])('nome que não serve não sai do aparelho, ao mudar nem ao criar ("%s")', async (nome) => {
+test('com duas empresas, muda a que está aberta, e não a primeira', () => {
+  const outro = { ...cadastro, ref: { parent: { parent: { id: 'e2' } } } };
+  chegam('grupo:membros', { ...lista, docs: [cadastro, outro], size: 2 });
+  abrirEmpresa('e2');
+  chegam('empresas/e2', { id: 'e2', exists: () => true, data: () => ({ nome: 'Loja' }), metadata: { fromCache: false } });
+  chegam('empresas/e2/membros', { ...lista, docs: [outro], size: 1 });
+  renomearEmpresa('Loja nova');
+  expect(falso.gravadas).toEqual([{ caminho: 'empresas/e2', dados: { nome: 'Loja nova' } }]);
+  expect(falso.enviadas).toMatchObject([{ caminho: 'empresas/e2' }]);
+});
+
+test.each(['', '   ', '\u200B', 'a'.repeat(81)])('nome que não serve não sai do aparelho, ao mudar nem ao criar ("%s")', async (nome) => {
   expect(() => renomearEmpresa(nome)).toThrow(RangeError);
   await expect(criarEmpresa(nome)).rejects.toThrow(RangeError);
   expect([falso.enviadas, falso.gravadas]).toEqual([[], []]);

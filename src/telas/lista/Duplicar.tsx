@@ -5,6 +5,7 @@ import { buscarItens, itensDoAparelho } from '../../dados/itens';
 import { duplicarLista, NOME_MAXIMO, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
 import { ativos, referenciasDe } from '../../dominio/estrutura';
 import { tituloItem } from '../../dominio/item';
+import { erroNoNome } from '../../dominio/nome';
 import { podeDuplicar } from '../../dominio/permissao';
 import type { Item, Lista } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
@@ -58,8 +59,9 @@ function Formulario({ lista, atual }: { lista: Lista; atual: EmpresaAtual }) {
   async function duplicar(e: FormEvent) {
     e.preventDefault();
     if (duplicando.current) return;
-    if (!nome.trim()) {
-      setErro('Digite o nome da lista.');
+    const problema = erroNoNome(nome, 'da lista');
+    if (problema) {
+      setErro(problema);
       campo.current?.focus();
       return;
     }
