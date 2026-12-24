@@ -86,7 +86,7 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 7. Toque em **Uva**, digite `5` e confirme. → Uva sai da lista. Em **Concluídos**, ela mostra "+1 a mais".
 8. Celular 1: em Produtos, toque em **Coco**, troque por `Coco queimado` e **Salvar**. → O nome muda no pedido dos outros dois.
 9. Celular 3: toque no ✓ de Morango e de Coco queimado. → "Tudo concluído."
-10. No computador, abra o Firestore na aba **Data** e siga `empresas` > a sua > `listas` > o pedido. → O campo `concluidaEm` tem data e hora. Se estiver `null`, espere um minuto. O app ainda não mostra essa data na tela.
+10. No computador, abra o Firestore na aba **Data** e siga `empresas` > a sua > `listas` > o pedido. → O campo `concluidaEm` tem data e hora. Se estiver `null`, espere um minuto. No celular, a lista mostra a mesma data embaixo de "Tudo concluído.", e cada item, a dele em **Concluídos**.
 
 **Se falhar:** algo ficou pendente com internet? Deixe o app aberto por um minuto. Apareceu "alteração não foi aceita"? Copie o texto inteiro e anote o que você fez antes.
 

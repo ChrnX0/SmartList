@@ -21,7 +21,7 @@ Para quem vai usar o app. Leia **Para todos** e depois só a parte do seu trabal
 | Nome do item | Toque para dar baixa em parte |
 | **−** e **+** | Mudam a quantidade **pedida**. Só aparecem para Editor e organizador |
 | ✓ | Dá baixa em tudo o que falta |
-| **Concluídos** | O que já foi entregue. Toque para abrir |
+| **Concluídos** | O que já foi entregue, com o dia e a hora de cada item. Toque para abrir |
 
 **Baixa** é avisar que saiu, chegou ou foi feito. O item fica na lista até a baixa cobrir o pedido.
 
@@ -42,6 +42,11 @@ Para quem vai usar o app. Leia **Para todos** e depois só a parte do seu trabal
 1. Abra uma lista e vá até **Avisos**. → A explicação e o botão.
 2. Toque em **Receber avisos** e em **Permitir**. → "Avisos ligados". O celular avisa quando alguém incluir um item ou der baixa nas suas listas.
 3. Para calar uma lista só, toque em **Parar avisos desta lista**. → As outras continuam avisando.
+
+### Mudar o seu nome
+
+1. No início, em **Pessoas**, toque em **Mudar meu nome**. → O nome que a equipe vê hoje.
+2. Corrija e toque em **Salvar**. → O nome novo para todos, só nesta empresa.
 
 ### Celular emprestado
 
@@ -68,7 +73,7 @@ Você precisa de **Só dá baixa** ou **Editor**.
 2. Saiu tudo de um item? Toque no ✓. → O item vai para **Concluídos**.
 3. Saiu só uma parte? Toque no nome, digite em **Quanto está saindo agora?** e toque em **Dar baixa**. → A linha mostra quanto falta, como "faltam 6 de 10".
 4. Saiu a mais? Digite o número real. → O item é concluído e mostra "+1 a mais".
-5. Acabou tudo? → "Tudo concluído."
+5. Acabou tudo? → "Tudo concluído.", com o dia e a hora.
 
 ## Para quem organiza
 
@@ -82,8 +87,9 @@ Você precisa de **Só dá baixa** ou **Editor**.
 
 1. No início, em **Pessoas**, digite o **E-mail Google da pessoa**. → O e-mail no campo.
 2. Marque **Organizador** só para quem deve ver tudo e convidar outros. → Na dúvida, deixe desmarcado.
-3. Toque em **Convidar**. → A pessoa em "Convidados que ainda não entraram".
-4. Toque em **Compartilhar link** e mande para ela. → Ela entra com aquele e-mail e aceita.
+3. Confira o endereço: tem de ser o exato da conta Google da pessoa, com os mesmos pontos. → Com um ponto a mais, ela não vê o convite.
+4. Toque em **Convidar**. → A pessoa em "Convidados que ainda não entraram".
+5. Toque em **Compartilhar link** e mande para ela. → Ela entra com aquele e-mail e aceita.
 
 ### Lista de produtos e pedido
 
@@ -104,6 +110,13 @@ Você precisa de **Só dá baixa** ou **Editor**.
 | **Sem acesso** | Não vê a lista |
 
 **Compartilhar no espaço** vale para todas as listas dele, também as futuras. Ali fica **Pode criar listas neste espaço**, que libera a pessoa para duplicar o próprio pedido.
+
+### Corrigir nomes e mudar de espaço
+
+1. Nome da lista errado? Na lista, toque em **Mudar nome da lista**, corrija e toque em **Salvar**. → O nome novo para todos. Quem criou a lista também pode.
+2. Nome do espaço errado? No início, toque em **Compartilhar**, ao lado do nome do espaço, e em **Mudar nome do espaço**. → O nome novo no início de todos.
+3. Lista no espaço errado? Na lista, toque em **Mudar de espaço** e escolha o certo. → A tela diz quem passa a ver e quem deixa de ver a lista.
+4. Confira e toque em **Salvar**. → A lista no espaço novo. O acesso muda em alguns segundos. Quem tinha acesso direto na lista continua.
 
 ### Encerrar
 
