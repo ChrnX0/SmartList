@@ -320,6 +320,22 @@ export function definirCriador(espaco: Espaco, uid: string, pode: boolean): void
     () => updateDoc(doc(db, caminho), { criadores: pode ? arrayUnion(uid) : arrayRemove(uid) }));
 }
 
+// ---------- Nome e arquivamento ----------
+
+/** Organizador ou quem criou a lista. O nome guardado nos campos que puxam dela fica: as telas mostram o atual a quem a lê. */
+export function renomearLista(lista: Lista, nome: string): void {
+  const caminho = `${exigirEmpresa().e}/listas/${lista.id}`;
+  const limpo = exigirNome(nome);
+  enviar({ caminho, descricao: `Mudança do nome da lista ${lista.nome} para ${limpo}`, esperado: { nome: limpo } }, () => updateDoc(doc(db, caminho), { nome: limpo }));
+}
+
+/** Só organizador pode. */
+export function renomearEspaco(espaco: Espaco, nome: string): void {
+  const caminho = `${exigirEmpresa().e}/espacos/${espaco.id}`;
+  const limpo = exigirNome(nome);
+  enviar({ caminho, descricao: `Mudança do nome do espaço ${espaco.nome} para ${limpo}`, esperado: { nome: limpo } }, () => updateDoc(doc(db, caminho), { nome: limpo }));
+}
+
 const verbo = (valor: boolean) => (valor ? 'Arquivar' : 'Desarquivar');
 
 /** Organizador ou quem criou a lista. */

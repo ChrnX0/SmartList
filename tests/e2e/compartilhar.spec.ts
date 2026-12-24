@@ -481,6 +481,7 @@ test('espaço vazio arquivado sai do início e volta por Arquivadas', async ({ p
   const uid = await abrir(page, pessoa('Ana'));
   const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'espacos/s2': espaco('Loja B', { ordem: 2 }), 'listas/l1': lista([]) });
   await elo(page, 'Compartilhar o espaço Loja B').click();
+  await respirar(page); // o botão aparece no lugar do toque anterior
   await botao(page, 'Arquivar espaço').click();
   await expect(botao(page, 'Desarquivar espaço')).toBeVisible();
   await tudoEnviado(page);
@@ -496,6 +497,76 @@ test('espaço vazio arquivado sai do início e volta por Arquivadas', async ({ p
   await expect(titulo(page, 'Arquivadas')).toBeFocused();
   await botao(page, 'Voltar').click();
   await expect(titulo(page, 'Loja B')).toBeVisible();
+});
+
+// ---------- Mudar o nome da lista e do espaço ----------
+
+const trocarNome = async (page: Page, de: string, nome: string) => {
+  await botao(page, `Mudar nome ${de}`).click();
+  await folha(page).getByRole('textbox', { name: `Nome ${de}` }).fill(nome);
+  await botao(page, 'Salvar').click();
+  await expect(folha(page)).toBeHidden();
+  await expect(botao(page, `Mudar nome ${de}`)).toBeFocused();
+};
+
+test('nome novo da lista e do espaço, sem internet: aparece no topo, no início, no campo puxado e em Arquivadas, sem recarregar', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Ana'));
+  const e = await montar([membro(uid, 'Ana', true)], {
+    'espacos/s1': espaco('Loja A'), 'espacos/s2': espaco('Fábrica', { ordem: 2 }), 'listas/l1': lista([], PUXA), 'listas/p1': lista([], { nome: 'Produtos', espacoId: 's2' }),
+  });
+  // Abre o pedido uma vez, para a lista puxada já estar no aparelho.
+  await elo(page, 'Pedido da semana').click();
+  await elo(page, 'Editar campos').click();
+  await expect(page.getByText('Itens da lista Produtos')).toBeVisible();
+  await botao(page, 'Voltar').click();
+  await botao(page, 'Voltar').click();
+  await semInternet(page, true);
+
+  await elo(page, 'Produtos').click();
+  await trocarNome(page, 'da lista', '  Sabores ');
+  await expect(titulo(page, 'Sabores')).toBeVisible();
+  await botao(page, 'Voltar').click();
+  await expect(elo(page, 'Sabores')).toBeVisible();
+  await elo(page, 'Pedido da semana').click();
+  await elo(page, 'Editar campos').click();
+  await expect(page.getByText('Itens da lista Sabores')).toBeVisible();
+  await botao(page, 'Voltar').click();
+  await botao(page, 'Voltar').click();
+
+  await elo(page, 'Compartilhar o espaço Fábrica').click();
+  await trocarNome(page, 'do espaço', 'Cozinha');
+  await expect(page.getByText('Espaço Cozinha', { exact: true })).toBeVisible();
+  await botao(page, 'Voltar').click();
+  await expect(titulo(page, 'Cozinha')).toBeVisible();
+  await elo(page, 'Sabores').click();
+  await botao(page, 'Arquivar lista').click();
+  await expect(botao(page, 'Desarquivar')).toBeVisible();
+  await expect(botao(page, 'Mudar nome da lista')).toHaveCount(0);
+  await botao(page, 'Voltar').click();
+  await respirar(page);
+  await elo(page, 'Arquivadas').click();
+  await expect(page.getByRole('link', { name: /^Sabores/ })).toContainText('Cozinha');
+
+  await semInternet(page, false);
+  await tudoEnviado(page);
+  await expect(page.getByText(/não foi aceita|não foram aceitas/)).toBeHidden();
+  expect(await ler(`${e}/listas/p1`)).toMatchObject({ nome: 'Sabores', espacoId: 's2', arquivada: true });
+  expect(await ler(`${e}/espacos/s2`)).toMatchObject({ nome: 'Cozinha', arquivado: false });
+});
+
+test('quem criou e não organiza muda o nome da lista; sem o acesso, a mudança é recusada e avisada', async ({ page }) => {
+  const uid = await abrir(page, pessoa('Loja'));
+  const e = await montar([membro(uid, 'Loja A')], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid], { criadoPor: uid }) });
+  await elo(page, 'Pedido da semana').click();
+  await trocarNome(page, 'da lista', 'Pedido de quinta');
+  await tudoEnviado(page);
+  expect((await ler(`${e}/listas/l1`))!.nome).toBe('Pedido de quinta');
+  await semInternet(page, true);
+  await trocarNome(page, 'da lista', 'Pedido de sexta');
+  await mudar(`${e}/listas/l1`, { papeis: {}, leitores: [] });
+  await semInternet(page, false);
+  await expect(page.getByText('1 alteração não foi aceita: Mudança do nome da lista Pedido de quinta para Pedido de sexta')).toBeVisible({ timeout: 20_000 });
+  expect((await ler(`${e}/listas/l1`))!.nome).toBe('Pedido de quinta');
 });
 
 // ---------- Logo depois de sair da lista (as buscas dela seguem ligadas por 60 s) ----------
@@ -636,10 +707,16 @@ test('toque duplo em qualquer botão destas telas não aciona o que aparece deba
     await duplo(botao(page, i % 2 ? 'Salvar' : 'Fechar'));
     await expect(folha(page)).toBeHidden();
   }
+  await duplo(botao(page, 'Mudar nome do espaço'));
+  await duplo(botao(page, 'Salvar'));
+  await expect(folha(page)).toBeHidden();
   await duplo(botao(page, 'Arquivar espaço'));
   await expect(botao(page, 'Desarquivar espaço')).toBeVisible();
   await page.goto('/lista/l1');
   await expect(morango(page)).toBeVisible();
+  await duplo(botao(page, 'Mudar nome da lista'));
+  await duplo(botao(page, 'Salvar'));
+  await expect(folha(page)).toBeHidden();
   await duplo(botao(page, 'Arquivar lista'));
   await expect(page.getByText('Lista arquivada: só para leitura.')).toBeVisible();
   await duplo(botao(page, 'Desarquivar'));
@@ -674,7 +751,7 @@ test('histórico: toque duplo em "Desfazer" desfaz só aquela baixa', async ({ p
 });
 
 const COMPRIDO = 'Distribuidora Interestadual de Sorvetes Artesanais Supercalifragilisticoespialido';
-for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
+for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as const) {
   test(`tudo cabe com nomes compridos: ${largura}px, tamanho ${fonte}px`, async ({ page, context }) => {
     await page.setViewportSize({ width: largura, height: 740 });
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
@@ -691,6 +768,13 @@ for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
     await elo(page, COMPRIDO).click();
     await expect(botao(page, 'Arquivar lista')).toBeVisible();
     await medir();
+    await botao(page, 'Mudar nome da lista').click();
+    await folha(page).getByRole('textbox').fill('');
+    await respirar(page);
+    await botao(page, 'Salvar').click();
+    await expect(page.getByText('Digite o nome da lista.')).toBeVisible();
+    await medir();
+    await page.keyboard.press('Escape');
     await elo(page, 'Compartilhar').click();
     await alterar(page, `Bia ${COMPRIDO}`).click();
     await medir();
@@ -709,6 +793,10 @@ for (const [largura, fonte] of [[360, 16], [320, 16], [320, 32]] as const) {
     await botao(page, 'Voltar').click();
     await respirar(page);
     await page.getByRole('link', { name: /^Compartilhar o espaço/ }).first().click();
+    await botao(page, 'Mudar nome do espaço').click();
+    await expect(folha(page).getByRole('textbox')).toBeVisible();
+    await medir();
+    await page.keyboard.press('Escape');
     await alterar(page, COMPRIDO.replaceAll(' ', '')).click();
     await respirar(page);
     await mudar(`${e}/listas/l1`, { arquivada: false });

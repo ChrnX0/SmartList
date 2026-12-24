@@ -62,6 +62,7 @@ vi.mock('../../dados/useItens', () => ({
 vi.mock('../../dados/listas', () => ({
   useListas: () => { useSyncExternalStore((f) => { banco.avisar.add(f); return () => banco.avisar.delete(f); }, () => banco.versao); return banco.listas; },
   useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => banco.espacos,
+  renomearLista: (l: Lista, nome: string) => banco.gravou.push(['nome', l.id, nome]),
   arquivarLista: (l: Lista, valor: boolean) => {
     banco.gravou.push(['arquivar', l.id, valor]);
     banco.listas = (banco.listas as Lista[]).map((x) => ({ ...x, arquivada: valor }));
@@ -1279,7 +1280,7 @@ test('as ações da lista: cada um vê só o que pode', () => {
   const fabrica = { id: 's9', nome: 'Fábrica', ordem: 1, papeis: {}, criadores: ['A'], arquivado: false };
   const l = { ...PEDIDO, espacoId: 's9' };
   abrir({ papel: 'organizador', l });
-  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Arquivar lista']);
+  expect(acoes()).toEqual(['Compartilhar', 'Duplicar lista', 'Editar campos', 'Mudar nome da lista', 'Arquivar lista']);
   cleanup();
   abrir({ l });
   expect(acoes()).toEqual([]);
@@ -1290,11 +1291,36 @@ test('as ações da lista: cada um vê só o que pode', () => {
   cleanup();
   banco.espacos = [{ ...fabrica, arquivado: true }];
   abrir({ l: { ...l, criadoPor: 'A', leitores: ['A'] } });
-  expect(acoes()).toEqual(['Arquivar lista']);
+  expect(acoes()).toEqual(['Mudar nome da lista', 'Arquivar lista']);
   cleanup();
   // Criou, mas quem organiza tirou o acesso direto: as regras não aceitariam.
   abrir({ l: { ...l, criadoPor: 'A', leitores: [] } });
   expect(acoes()).toEqual([]);
+});
+
+test('mudar o nome da lista: grava uma vez, o segundo toque não abre de novo, e arquivada por outra pessoa a folha fecha', () => {
+  abrir({ papel: 'organizador' });
+  const botao = () => screen.getByRole('button', { name: 'Mudar nome da lista' });
+  const campo = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome da lista' });
+  tocar(botao(), 1, 60);
+  expect(campo().value).toBe('Pedido Loja A');
+  fireEvent.change(campo(), { target: { value: '' } });
+  fireEvent.submit(campo());
+  expect(screen.getByText('Digite o nome da lista.')).toBeTruthy();
+  fireEvent.change(campo(), { target: { value: 'Pedido Loja B' } });
+  passar(600);
+  tocar(screen.getByRole('button', { name: 'Salvar' }), 1, 60);
+  tocar(botao(), 1, 60);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(banco.gravou).toEqual([['nome', 'l1', 'Pedido Loja B']]);
+
+  passar(600);
+  tocar(botao(), 1, 60);
+  arquivarPorFora();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement!.id).toBe('titulo');
+  arquivarPorFora(false);
+  expect(screen.queryByRole('dialog')).toBeNull(); // não reabre sozinha
 });
 
 test.each(['organizador', 'editor', 'baixa', 'leitor'] as const)('arquivada só se lê, também para %s', (papel) => {

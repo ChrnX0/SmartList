@@ -4,21 +4,19 @@ import { gruposFechados, lembrarGrupo } from '../../dados/grupos';
 import {
   baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, recuperarItem, restaurar, somarPedido, type Baixa, type Ref,
 } from '../../dados/itens';
-import { arquivarLista, useEspacos } from '../../dados/listas';
+import { arquivarLista } from '../../dados/listas';
 import { useItens, type Itens } from '../../dados/useItens';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
 import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
-import { papelNaLista, podeArquivar, podeDuplicar } from '../../dominio/permissao';
+import { papelNaLista, podeArquivar } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
 import type { Item, Lista } from '../../dominio/tipos';
 import { Aviso } from '../../ui/Aviso';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
-import { Elo } from '../../ui/Elo';
 import { Folha } from '../../ui/Folha';
 import { Icone } from '../../ui/Icone';
-import linhas from '../../ui/Linhas.module.css';
 import { ignorarSegundoToque, pontoDe, segurarToque, type Ponto } from '../../ui/toqueDuplo';
 import { Topo } from '../../ui/Topo';
 import { useConectado } from '../../ui/useConectado';
@@ -26,6 +24,7 @@ import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { useHoje } from '../../ui/useHoje';
 import { useSaida } from '../../ui/useSaida';
 import simples from '../inicio/Inicio.module.css';
+import { AcoesDaLista } from './AcoesDaLista';
 import { BotaoAvisos } from './BotaoAvisos';
 import { Concluidos } from './Concluidos';
 import { EditorItem, mudou, type DadosItem, type RascunhoItem } from './EditorItem';
@@ -78,26 +77,6 @@ function porQueFaltam({ semAcesso, faltando, listasRef, situacao: s, esperandoNo
     }
     return faltando.has(id) ? [`Os itens ${nome ? `da lista ${nome}` : 'da outra lista'} ainda não chegaram a este aparelho. Enquanto isso, ${c.nome} não aparece.`] : [];
   });
-}
-
-/** O que dá para fazer com a lista inteira. Só entra o que esta pessoa pode. No editor de campos nada vale antes de "Salvar": ali o toque duplo não precisa de proteção. */
-function AcoesDaLista({ lista, eu, aoArquivar }: { lista: Lista; eu: EmpresaAtual['eu']; aoArquivar: (botao: Element) => void }) {
-  const espaco = useEspacos().find((e) => e.id === lista.espacoId);
-  const muda = eu.organizador && !lista.arquivada;
-  const elos = [
-    ...(muda ? [['compartilhar', 'Compartilhar']] : []), ...(podeDuplicar(espaco, eu) ? [['duplicar', 'Duplicar lista']] : []), ...(muda ? [['campos', 'Editar campos']] : []),
-  ];
-  const arquiva = !lista.arquivada && podeArquivar(lista, eu);
-  if (elos.length === 0 && !arquiva) return null;
-  const classe = `${linhas.linha} ${linhas.acao}`;
-  return (
-    <Bloco className={simples.criarEspaco}>
-      <ul className={linhas.linhas} aria-label="Ações da lista">
-        {elos.map(([parte, nome]) => <li key={parte}><Elo para={`/lista/${lista.id}/${parte}`} onClickCapture={parte === 'campos' ? undefined : segurarToque} className={classe}><span>{nome}</span></Elo></li>)}
-        {arquiva && <li><button type="button" className={classe} onClick={(e) => { segurarToque(e); aoArquivar(e.currentTarget); }}><span>Arquivar lista</span></button></li>}
-      </ul>
-    </Bloco>
-  );
 }
 
 function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtual; guardado: RefObject<RascunhoItem | null> }) {

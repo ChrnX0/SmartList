@@ -22,7 +22,7 @@ export const nomeDoPapel = (papel: Papel): string => PAPEIS.find((p) => p.id ===
 export const podeDuplicar = (espaco: Espaco | undefined, eu: Membro): boolean =>
   eu.organizador || (!!espaco && !espaco.arquivado && espaco.criadores.includes(eu.uid));
 
-/** Quem criou só arquiva enquanto ainda tem acesso: é o que as regras aceitam. */
+/** Também vale para mudar o nome. Quem criou só pode enquanto ainda tem acesso: é o que as regras aceitam. */
 export const podeArquivar = (lista: Lista, eu: Membro): boolean =>
   eu.organizador || (lista.criadoPor === eu.uid && lista.leitores.includes(eu.uid));
 

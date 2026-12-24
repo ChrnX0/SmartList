@@ -48,7 +48,7 @@ vi.mock('firebase/firestore', async (original) => {
     },
   };
 });
-const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, repetidosNoBanco, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
+const { arquivarEspaco, arquivarLista, criarEspaco, criarLista, renomearEspaco, renomearLista, repetidosNoBanco, salvarEstrutura, useEspacos, useListas, useListasRef, useSituacaoListas, vigiarListas } = await import('./listas');
 const { renderHook, act, cleanup } = await import('@testing-library/react');
 
 const empresa = (organizador: boolean, id = 'e1', uid = 'ana'): EmpresaAtual => {
@@ -334,6 +334,22 @@ test('campo gravado em duas versões conta duas vezes, como na regra do banco: o
   expect(gravadas).toHaveLength(2);
   doBanco(l);
   expect([repetidosNoBanco('l1'), repetidosNoBanco('outra')]).toEqual([0, 0]);
+});
+
+test('mudar o nome da lista e do espaço grava só o nome, e o que não serve não sai do aparelho', () => {
+  const espaco = { id: 's1', nome: 'Fábrica', ordem: 1, papeis: {}, criadores: [], arquivado: false };
+  renomearLista(lista(), '  Pedido · Loja A ');
+  renomearEspaco(espaco, ' Loja A ');
+  expect(gravadas).toEqual([{ caminho: 'empresas/e1/listas/l1', dados: { nome: 'Pedido · Loja A' } }, { caminho: 'empresas/e1/espacos/s1', dados: { nome: 'Loja A' } }]);
+  expect(falso.enviadas).toEqual([
+    { caminho: 'empresas/e1/listas/l1', descricao: 'Mudança do nome da lista Pedido para Pedido · Loja A', esperado: { nome: 'Pedido · Loja A' } },
+    { caminho: 'empresas/e1/espacos/s1', descricao: 'Mudança do nome do espaço Fábrica para Loja A', esperado: { nome: 'Loja A' } },
+  ]);
+  for (const nome of ['', ' ', '\u200b', 'a'.repeat(81)]) {
+    expect(() => renomearLista(lista(), nome)).toThrow(RangeError);
+    expect(() => renomearEspaco(espaco, nome)).toThrow(RangeError);
+  }
+  expect(gravadas).toHaveLength(2);
 });
 
 test('arquivar e desarquivar', () => {

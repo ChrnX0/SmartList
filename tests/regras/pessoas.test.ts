@@ -394,6 +394,8 @@ describe('espaço', () => {
     await assertFails(getDocs(collection(como('estranho'), `${e}/espacos`)));
     await assertSucceeds(setDoc(doc(como('olga'), `${e}/espacos/s3`), espaco()));
     await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s3`), { 'papeis.bia': 'editor', criadores: ['ana'], arquivado: true }));
+    await assertSucceeds(updateDoc(doc(como('olga'), `${e}/espacos/s1`), { nome: 'Loja Centro' }));
+    await assertFails(updateDoc(doc(como('caio'), `${e}/espacos/s1`), { nome: 'Outro' })); // cria listas nele, e não organiza
     await assertFails(setDoc(doc(como('ana'), `${e}/espacos/s4`), espaco()));
     await assertFails(updateDoc(doc(como('caio'), `${e}/espacos/s1`), { criadores: ['caio', 'ana'] }));
     await assertFails(updateDoc(doc(como('ana'), `${e}/espacos/s1`), { 'papeis.ana': 'editor' }));

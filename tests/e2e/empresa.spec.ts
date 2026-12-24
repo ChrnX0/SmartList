@@ -140,8 +140,8 @@ test('Ana não pode remover a si mesma; remove Bia, que tinha outro convite, e B
   const uidBia = await uidDe(daBia);
   await convidarDireto(e, bia.email, { organizador: true, papeisLista: { l1: 'editor' } });
 
-  await expect(linha(page, 'Ana').getByRole('button')).toHaveCount(0);
-  await expect(daBia.getByRole('list', { name: 'Pessoas' }).getByRole('button')).toHaveCount(0); // quem não organiza não vê ações
+  await expect(linha(page, 'Ana').getByRole('button')).toHaveText(['Mudar meu nome']);
+  await expect(daBia.getByRole('list', { name: 'Pessoas' }).getByRole('button')).toHaveText(['Mudar meu nome']); // quem não organiza não vê ações
 
   await botao(page, 'Alterar Bia').click();
   const folha = page.getByRole('dialog', { name: 'Bia' });
@@ -336,7 +336,7 @@ test('Ana torna Bia organizadora com o app dela aberto, e as ações aparecem e 
   await expect(botao(page, 'Alterar Bia')).toBeFocused();
   await expect(botao(daBia, 'Alterar Ana')).toBeVisible();
   await expect(campoEmail(daBia)).toBeVisible();
-  await expect(linha(daBia, 'Bia').getByRole('button')).toHaveCount(0);
+  await expect(linha(daBia, 'Bia').getByRole('button')).toHaveText(['Mudar meu nome']);
 
   await botao(page, 'Alterar Bia').click();
   await botao(page, 'Deixar de ser organizador').click();
