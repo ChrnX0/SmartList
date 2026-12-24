@@ -86,6 +86,7 @@ test('com alteração não enviada, avisa antes de sair; ao reconectar, envia', 
   const aviso = page.getByRole('dialog');
   await expect(aviso).toContainText('1 alteração ainda não foi enviada');
   for (const botao of await aviso.getByRole('button').all()) expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await page.waitForTimeout(550); // o app ignora um segundo toque logo que a pergunta abre
   await aviso.getByRole('button', { name: 'Continuar aqui' }).click();
   await expect(aviso).toBeHidden();
   await expect(page.getByText('Ana', { exact: true })).toBeVisible();

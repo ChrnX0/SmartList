@@ -368,7 +368,8 @@ test('toque no aviso de uma empresa de que a pessoa saiu: explica, e nada salta 
   // Com o app fechado: espera saber de quais empresas ela participa, e aí explica, no início.
   await semRegras((b) => deleteDoc(doc(b, `${outra}/membros/${uid}`)));
   await page.goto(`/lista/l9?empresa=${outraId}`);
-  await expect(page.getByText(NAO_PARTICIPA)).toBeAttached();
+  // Se a cópia do aparelho ainda tinha a empresa, ela aparece por um instante, e a explicação traz o nome dela.
+  await expect(page.getByText(NAO_PARTICIPA).or(page.getByText('Você não faz mais parte de Outra Empresa.'))).toBeAttached();
   await expect(page).toHaveURL('/');
 });
 

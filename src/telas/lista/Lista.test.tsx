@@ -12,7 +12,7 @@ import type { Campo, Historico, Item, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
   situacaoListas: { confirmado: true, falhou: false }, itens: [] as unknown[], excluidos: [] as unknown[], extra: {} as object, historico: {} as object, listas: [] as unknown[], espacos: [] as unknown[], avisar: new Set<() => void>(), versao: 0,
-  gravou: [] as [string, ...unknown[]][], recebeu: [] as unknown[], fechados: new Set<string>(), pediuExcluidos: [] as boolean[], pediuHistorico: [] as (string | null)[], refs: { listas: new Map(), negadas: new Set() } as unknown,
+  gravou: [] as [string, ...unknown[]][], recebeu: [] as unknown[], fechados: new Set<string>(), ver: null as unknown, pediuExcluidos: [] as boolean[], pediuHistorico: [] as (string | null)[], refs: { listas: new Map(), negadas: new Set() } as unknown,
 }));
 const ATRASO = 20;
 const publicar = () => { banco.versao++; banco.avisar.forEach((f) => f()); };
@@ -77,6 +77,10 @@ vi.mock('../../dados/grupos', () => ({
   gruposFechados: () => { const eram = new Set(banco.fechados); return (chave: string) => eram.has(chave); },
   lembrarGrupo: (_: string, chave: string, aberto: boolean) => { if (aberto) banco.fechados.delete(chave); else banco.fechados.add(chave); },
 }));
+vi.mock('../../dados/ver', async () => {
+  const { TUDO } = await import('../../dominio/ver');
+  return { lerVer: () => banco.ver ?? TUDO, lembrarVer: (_: string, v: unknown) => { banco.ver = v; } };
+});
 const { TelaLista } = await import('./Lista');
 
 const PEDIDO = arrumarLista(lista({ ...(structuredClone(MODELOS.pedidoLoja) as unknown as Lista), id: 'l1', nome: 'Pedido Loja A' }));
@@ -130,6 +134,7 @@ const gravou = () => banco.gravou.map((g) => g.slice(0, 2).join(' '));
 
 let agora = Date.now();
 beforeEach(() => {
+  banco.ver = null;
   vi.useFakeTimers({ now: agora += 3_600_000 }); // cada teste começa depois do fim do anterior
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(medir);
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
@@ -1037,6 +1042,20 @@ test('"Incluir em" no fim do grupo já começa com o tipo dele, e fechar sem esc
   expect(screen.queryByRole('button', { name: /^Incluir em/ })).toBeNull();
 });
 
+test('campo com valor que já vem e campo obrigatório: o item nasce preenchido, e sem o obrigatório não entra', () => {
+  const l = { ...PEDIDO, campos: PEDIDO.campos.map((c) => (c.id === 'tipo' ? { ...c, padrao: 'Picolé' } : c.id === 'subtipo' ? { ...c, obrigatorio: true } : c)) };
+  abrir({ l });
+  fireEvent.click(botao('Novo item'));
+  expect(botao('Picolé').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'Uva' } });
+  const gravou = banco.gravou.length;
+  fireEvent.click(botao('Incluir item'));
+  expect(banco.gravou.length).toBe(gravou);
+  const falta = screen.getByRole('group', { name: 'Subtipo (obrigatório)' });
+  expect(within(falta).getByRole('alert').textContent).toBe('Preencha Subtipo.');
+  expect(falta.contains(document.activeElement)).toBe(true);
+});
+
 test('toque duplo em "Incluir item" inclui um só; [−] e [+] mudam a quantidade e não passam de 1', () => {
   abrir();
   fireEvent.click(botao('Novo item'));
@@ -1184,7 +1203,7 @@ test('leitor só lê', () => {
   abrir({ papel: 'leitor' });
   fireEvent.click(grupo(/^Concluídos/));
   const nomes = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent!);
-  expect(nomes.filter((n) => !/Ver histórico$|^Voltar$|^(Picolé|Sorvete|Sem Subtipo|Concluídos)/.test(n))).toEqual([]);
+  expect(nomes.filter((n) => !/Ver histórico$|^(Voltar|Filtrar e organizar)$|^(Picolé|Sorvete|Sem Subtipo|Concluídos)/.test(n))).toEqual([]);
 });
 
 test('só quem organiza vê o caminho para os campos', () => {
@@ -1506,4 +1525,32 @@ test('arquivada com uma folha aberta: a baixa fecha, o editor avisa que não sal
   arquivarPorFora();
   expect(folha.queryByRole('button', { name: /^Desfazer:/ })).toBeNull();
   expect(folha.getByText('Ana deu baixa de 1')).toBeTruthy();
+});
+
+const organizar = () => tocar(screen.getByRole('button', { name: 'Filtrar e organizar' }));
+const naVer = () => within(screen.getByRole('dialog', { name: 'Filtrar e organizar' }));
+
+test('filtrar mostra só a opção tocada, diz qual é acima dos itens, e o item novo já vem nela', () => {
+  banco.itens = [linhaDe('Picolé', 'Uva', 6), linhaDe('Massa', 'Flocos', 2)];
+  abrir();
+  organizar();
+  tocar(naVer().getByRole('button', { name: 'Picolé' }));
+  tocar(naVer().getByRole('button', { name: 'Ver 1 item' }));
+  expect(nomes()).toEqual(['Uva']);
+  tocar(screen.getByRole('button', { name: 'Novo item' }));
+  expect(within(screen.getByRole('dialog', { name: 'Novo item' })).getByRole('button', { name: 'Picolé', pressed: true })).toBeTruthy();
+  fireEvent(screen.getByRole('dialog', { name: 'Novo item' }), new Event('cancel', { cancelable: true }));
+  tocar(screen.getByRole('button', { name: 'Tirar o filtro Picolé' }));
+  expect(nomes()).toEqual(['Flocos', 'Uva']);
+});
+
+test('sem dividir pelo tipo, ele aparece no item; escondido, não', () => {
+  banco.itens = [linhaDe('Picolé', 'Uva', 6)];
+  abrir();
+  organizar();
+  tocar(naVer().getByRole('button', { name: '1. Tipo' }));
+  expect(banco.ver).toMatchObject({ grupos: ['subtipo/'] });
+  expect(linha('Uva').getByText('Tipo: Picolé')).toBeTruthy();
+  tocar(within(naVer().getByRole('group', { name: 'Mostrar no item' })).getByRole('button', { name: 'Tipo' }));
+  expect(linha('Uva').queryByText('Tipo: Picolé')).toBeNull();
 });

@@ -87,3 +87,8 @@
   color: var(--cor-texto-suave);
   opacity: 1;
 }
+
+.erro {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

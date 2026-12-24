@@ -31,14 +31,32 @@
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
 }
 
-/* Os avisos param acima do botão, tenham quantas linhas tiverem: cobriam "Novo item" de quem acabou de entrar por um convite. */
-:global(body):has(.tela .novo) :global(#avisos) {
-  bottom: calc(5.5rem + env(safe-area-inset-bottom));
+/* Onde há largura, fica no alto, ao lado do nome da lista: o mouse não precisa ir ao pé da tela, e nada fica embaixo dele. */
+@media (min-width: 43.75em) {
+  .tela .novo {
+    position: static;
+    min-height: var(--toque-minimo);
+    margin-inline: var(--espaco-medio) var(--espaco-minimo);
+    box-shadow: none;
+  }
+}
+
+@media not all and (min-width: 43.75em) {
+  /* Os avisos param acima do botão, tenham quantas linhas tiverem: cobriam "Novo item" de quem acabou de entrar por um convite. */
+  :global(body):has(.tela .novo) :global(#avisos) {
+    bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
 }
 
 /* O último item também rola até sair de baixo do botão. */
 .tela:has(.novo) {
   padding-bottom: 5.5rem;
+}
+
+@media (min-width: 43.75em) {
+  .tela:has(.novo) {
+    padding-bottom: 0;
+  }
 }
 
 .incluir > span {
@@ -492,4 +510,44 @@ span.nome {
 
 .frase {
   display: block;
+}
+
+/* ---- Colunas, no computador: ver Tabela.tsx ---- */
+
+.emColunas {
+  --cabecalho: 3rem;
+  --botoes: 11.5rem;
+}
+
+.emColunas .tipo {
+  top: var(--cabecalho);
+}
+
+.emColunas .subtipo {
+  top: calc(var(--cabecalho) + var(--altura-tipo));
+}
+
+/* O cabeçalho já é o que fica perto do nome da lista. */
+.emColunas > header ~ .grupo:first-of-type > .tipo {
+  margin-top: 0;
+}
+
+.emColunas .item[data-item] {
+  flex-wrap: nowrap;
+}
+
+.emColunas .item[data-item] > .nome {
+  flex: 1.7 1 0;
+  max-width: none;
+  margin-inline-end: 6px;
+}
+
+.emColunas .item[data-item] > .controles {
+  justify-content: flex-end;
+  min-width: var(--botoes);
+  margin-inline-start: 0;
+}
+
+.emColunas .item button {
+  scroll-margin-block-start: calc(var(--cabecalho) + 2 * max(var(--toque-minimo), var(--altura-tipo)) + 8px);
 }

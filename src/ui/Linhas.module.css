@@ -53,7 +53,8 @@
   outline-offset: -3px;
 }
 
-.linha > span {
+/* A marca colorida da lista tem tamanho próprio e não estica. */
+.linha > span:not([data-letra]) {
   flex: 1 1 8rem;
   min-width: 0;
   max-width: 100%;

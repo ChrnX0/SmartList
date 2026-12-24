@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import type { EmpresaAtual } from '../../dados/empresa';
+import { useEmpresa, type EmpresaAtual } from '../../dados/empresa';
 import { NOME_MAXIMO, repetidosNoBanco, salvarEstrutura, useListas, type ListasRef } from '../../dados/listas';
+import { useItens } from '../../dados/useItens';
 import {
-  ativos, cabeOutroCampo, conferirEstrutura, igual, incluirCampo, juntarEstrutura, LISTA_CHEIA, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel,
-  podePuxarProdutos, puxarProdutos, referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura,
+  ativos, cabeOutroCampo, configurarCampo, conferirEstrutura, igual, incluirCampo, juntarEstrutura, LISTA_CHEIA, moverCampo, mudarCampos, niveisPossiveis, nomeDoNivel,
+  podePuxarProdutos, puxarProdutos, referenciaSuspensa, removerCampo, servemDeOrigem, trazerDeVolta, type Estrutura, type MudancaCampo,
 } from '../../dominio/estrutura';
 import { estaVazio } from '../../dominio/nome';
+import { corDaOpcao, coresFirmes, opcoesDe } from '../../dominio/opcoes';
+import { lerNumero } from '../../dominio/quantidade';
 import type { Campo as CampoLista, Lista, NivelGrupo, TipoCampo } from '../../dominio/tipos';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -18,7 +21,9 @@ import { Topo } from '../../ui/Topo';
 import { useRascunho } from '../../ui/useRascunho';
 import estilos from '../inicio/Inicio.module.css';
 import { EsperarLista, SairSemSalvar, useLista } from '../lista/SemLista';
-import { descreverCampo, emPalavras, NOMES_TIPOS } from '../lista/textos';
+import { descreverCampo, emPalavras, NOMES_TIPOS, NUMERO_INVALIDO } from '../lista/textos';
+import pessoas from '../pessoas/Pessoas.module.css';
+import { CoresDasOpcoes } from './CoresDasOpcoes';
 import meus from './EditorLista.module.css';
 
 const estruturaDe = ({ campos, agrupamento, unidades, temQuantidade }: Lista): Estrutura => ({ campos, agrupamento, unidades, temQuantidade });
@@ -46,33 +51,83 @@ function Opcoes({ valor, aoMudar }: { valor: string; aoMudar: (v: string) => voi
   return <CampoLongo rotulo="Opções, uma em cada linha" value={valor} onChange={(e) => aoMudar(e.target.value)} />;
 }
 
-type MudancaCampo = Partial<Pick<CampoLista, 'nome' | 'opcoes'>>;
+const PADROES_MARCACAO = [{ id: 'sim', nome: 'Sim' }, { id: 'nao', nome: 'Não' }];
+
+interface PropsMudarCampo {
+  campo: CampoLista;
+  /** Sem ele, o item não entra de jeito nenhum: não há o que configurar. */
+  daNome: boolean;
+  /** As opções da lista e as criadas ao incluir itens. */
+  opcoesEmUso: string[];
+  aoMudar: (m: MudancaCampo) => void;
+  aoRemover: () => void;
+}
 
 /** `aoMudar` recebe só o que a pessoa mudou nesta folha. */
-function MudarCampo({ campo, aoMudar, aoRemover }: { campo: CampoLista; aoMudar: (m: MudancaCampo) => void; aoRemover: () => void }) {
+function MudarCampo({ campo, daNome, opcoesEmUso, aoMudar, aoRemover }: PropsMudarCampo) {
   const nome = useRascunho(campo.nome);
-  const opcoes = useRascunho((campo.opcoes ?? []).join('\n'));
-  const [erro, setErro] = useState<string | null>(null);
-  const entrada = useRef<HTMLInputElement>(null);
+  const opcoes = useRascunho(opcoesEmUso.join('\n'));
+  const padrao = useRascunho(campo.padrao ?? '');
+  const obrigatorio = useRascunho(campo.obrigatorio ? 'sim' : '');
+  const [pintadas, setPintadas] = useState<Record<string, number>>({});
+  const [erro, setErro] = useState<{ onde: 'nome' | 'padrao'; texto: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (erro) form.current!.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [erro]);
+
+  const todas = opcoes.mudou ? separar(opcoes.texto) : opcoesEmUso;
+  const cores = { ...(opcoes.mudou ? coresFirmes(campo, todas, opcoesEmUso) : campo.cores), ...pintadas };
+  const corDe = (o: string) => corDaOpcao({ opcoes: opcoes.mudou ? todas : campo.opcoes ?? [], cores }, o);
+  /** A opção que já vinha preenchida saiu da lista: deixar de vir, em vez de voltar em cada item novo. */
+  const jaVem = campo.tipo === 'escolha' && opcoes.mudou && !todas.includes(padrao.texto) ? '' : padrao.texto;
+
   function pronto(e: FormEvent) {
     e.preventDefault();
-    if (estaVazio(nome.texto)) {
-      setErro('Digite o nome do campo.');
-      entrada.current?.focus();
-      return;
-    }
-    aoMudar({ ...(nome.mudou && { nome: nome.texto.trim() }), ...(opcoes.mudou && { opcoes: separar(opcoes.texto) }) });
+    if (estaVazio(nome.texto)) return setErro({ onde: 'nome', texto: 'Digite o nome do campo.' });
+    if (campo.tipo === 'numero' && !estaVazio(jaVem) && lerNumero(jaVem) === null) return setErro({ onde: 'padrao', texto: NUMERO_INVALIDO });
+    const limpo = estaVazio(jaVem) ? null : jaVem.trim();
+    aoMudar({
+      ...(nome.mudou && { nome: nome.texto.trim() }), ...(opcoes.mudou && { opcoes: todas }),
+      ...((opcoes.mudou || Object.keys(pintadas).length > 0) && !igual(cores, campo.cores ?? {}) && { cores }),
+      ...((padrao.mudou || jaVem !== padrao.texto) && { padrao: limpo }), ...(obrigatorio.mudou && { obrigatorio: obrigatorio.texto !== '' }),
+    });
   }
+
+  const configura = !daNome && campo.tipo !== 'quantidade';
+  const escolhas = campo.tipo === 'escolha' ? (jaVem && !todas.includes(jaVem) ? [...todas, jaVem] : todas).map((o) => ({ id: o, nome: o })) : campo.tipo === 'marcacao' ? PADROES_MARCACAO : null;
   return (
-    <form className={estilos.semBorda} onSubmit={pronto} noValidate>
-      <Campo rotulo="Nome do campo" ref={entrada} data-foco-inicial value={nome.texto} maxLength={NOME_MAXIMO} erro={erro} onChange={(e) => { nome.escrever(e.target.value); setErro(null); }} />
+    <form ref={form} className={estilos.semBorda} onSubmit={pronto} noValidate>
+      <Campo rotulo="Nome do campo" data-foco-inicial value={nome.texto} maxLength={NOME_MAXIMO} erro={erro?.onde === 'nome' ? erro.texto : null} onChange={(e) => { nome.escrever(e.target.value); setErro(null); }} />
       <p className={estilos.apoio}>Tipo: {NOMES_TIPOS[campo.tipo]}. O tipo não muda depois de criado: para outro tipo, crie um campo novo.</p>
-      {campo.tipo === 'escolha' && <Opcoes valor={opcoes.texto} aoMudar={opcoes.escrever} />}
+      {campo.tipo === 'escolha' && (
+        <>
+          <Opcoes valor={opcoes.texto} aoMudar={opcoes.escrever} />
+          <CoresDasOpcoes todas={todas} corDe={corDe} aoPintar={(o, cor) => setPintadas({ ...pintadas, [o]: cor })} />
+        </>
+      )}
+      {configura && escolhas && (
+        <Escolha rotulo="Já vem preenchido com" valor={jaVem} opcoes={[{ id: '', nome: 'Nada' }, ...escolhas]} aoEscolher={padrao.escrever} />
+      )}
+      {configura && (campo.tipo === 'texto' || campo.tipo === 'numero') && (
+        <Campo rotulo="Já vem preenchido com" inputMode={campo.tipo === 'numero' ? 'decimal' : 'text'} value={padrao.texto} erro={erro?.onde === 'padrao' ? erro.texto : null}
+          onChange={(e) => { padrao.escrever(e.target.value); setErro(null); }} />
+      )}
+      {configura && (
+        <label className={pessoas.marcar}>
+          <input type="checkbox" checked={obrigatorio.texto !== ''} onChange={(e) => obrigatorio.escrever(e.target.checked ? 'sim' : '')} />
+          <span>Obrigatório<small>O item só entra na lista com este campo preenchido.</small></span>
+        </label>
+      )}
       <Botao type="submit" principal>Pronto</Botao>
       <Botao onClick={aoRemover}>Remover campo</Botao>
       <p className={estilos.apoio}>O campo removido vai para "Campos removidos". O que já foi preenchido nele não se perde.</p>
     </form>
   );
+}
+
+/** A folha de um campo de escolha busca os itens, para mostrar também as opções criadas ao incluir um item. */
+function MudarEscolha({ lista, ...resto }: Omit<PropsMudarCampo, 'opcoesEmUso'> & { lista: Lista }) {
+  const { abertos, concluidos } = useItens({ empresaId: useEmpresa()!.empresa.id, listaId: lista.id });
+  return <MudarCampo {...resto} opcoesEmUso={opcoesDe(resto.campo, { agrupamento: [] }, [...abertos, ...concluidos], {})} />;
 }
 
 function NovoCampo({ e, origens, aoIncluir }: { e: Estrutura; origens: Lista[]; aoIncluir: (c: CampoLista) => void }) {
@@ -218,6 +273,11 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
   }
 
   const campoAberto = aberta?.qual === 'campo' ? mostrar.find((c) => c.id === aberta.id) : undefined;
+  const doCampo = (campo: CampoLista) => ({
+    campo, daNome: campo === daNome,
+    aoMudar: (m: MudancaCampo) => mudar(mudarCampos(e, (c) => (c.id === campo.id ? configurarCampo(c, m) : c))),
+    aoRemover: () => { mudar(removerCampo(e, campo.id), `${campo.nome} foi para "Campos removidos".`); focarTitulo(); },
+  });
   const fechar = () => setAberta(null);
   return (
     <>
@@ -230,7 +290,7 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
             <ul className={linhas.linhas} aria-labelledby={id}>
               {mostrar.map((c, i) => (
                 <li key={c.id} className={linhas.linha}>
-                  <span>{c.nome}<small>{descreverCampo(c, suspensos.includes(c) ? base : { referencias: c.listaRef ? [c.listaRef] : [] }, refs)}</small>{c === daNome && <small>Dá nome aos itens</small>}</span>
+                  <span>{c.nome}<small>{descreverCampo(c, suspensos.includes(c) ? base : { referencias: c.listaRef ? [c.listaRef] : [] }, refs)}</small>{c === daNome ? <small>Dá nome aos itens</small> : c.obrigatorio && <small>Obrigatório</small>}{c.padrao && <small>Já vem com {c.tipo === 'marcacao' ? PADROES_MARCACAO.find((p) => p.id === c.padrao)?.nome : c.padrao}</small>}</span>
                   <div className={meus.acoes}>
                     <SubirDescer nome={c.nome} primeiro={i === 0} ultimo={i === mostrar.length - 1}
                       aoMover={(passo) => mudar(moverCampo(e, c.id, passo), `${c.nome}: lugar ${i + passo + 1} de ${mostrar.length}`)} />
@@ -312,8 +372,7 @@ function Editor({ lista, refs, origens, guardado }: { lista: Lista; refs: Listas
 
       <Folha aberta={!!campoAberto} titulo={`Alterar ${campoAberto?.nome ?? 'campo'}`} aoFechar={fechar}>
         {campoAberto && (
-          <MudarCampo key={campoAberto.id} campo={campoAberto} aoMudar={(mudanca) => mudar(mudarCampos(e, (c) => (c.id === campoAberto.id ? { ...c, ...mudanca } : c)))}
-            aoRemover={() => { mudar(removerCampo(e, campoAberto.id), `${campoAberto.nome} foi para "Campos removidos".`); focarTitulo(); }} />
+          campoAberto.tipo === 'escolha' ? <MudarEscolha key={campoAberto.id} lista={lista} {...doCampo(campoAberto)} /> : <MudarCampo key={campoAberto.id} opcoesEmUso={[]} {...doCampo(campoAberto)} />
         )}
       </Folha>
       <Folha aberta={aberta?.qual === 'novo'} titulo="Novo campo" aoFechar={fechar}>

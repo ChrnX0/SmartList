@@ -109,6 +109,7 @@ test('excluir mostra "Desfazer", o item fica em Excluídos e volta de lá', asyn
     await expect(linha(page, 'Morango')).toBeHidden();
   };
   await excluir();
+  await page.waitForTimeout(500); // "Desfazer" aparece onde estava "Excluir item": o segundo toque sem querer não vale
   await botao(page, 'Desfazer').click();
   await expect(botao(page, /^Morango(, [^:]+)?: faltam 4 de 6/)).toBeVisible();
   await excluir();

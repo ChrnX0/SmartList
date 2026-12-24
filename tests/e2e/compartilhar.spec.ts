@@ -898,6 +898,7 @@ for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as c
     await botao(page, 'Voltar').click();
     await respirar(page);
     await page.getByRole('link', { name: /^Compartilhar o espaço/ }).first().click();
+    await respirar(page);
     await botao(page, 'Mudar nome do espaço').click();
     await expect(folha(page).getByRole('textbox')).toBeVisible();
     await medir();

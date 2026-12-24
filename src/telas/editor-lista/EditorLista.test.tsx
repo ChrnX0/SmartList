@@ -7,13 +7,15 @@ import { lista, membro } from '../../dominio/exemplos';
 import type { Espaco, Lista } from '../../dominio/tipos';
 
 const banco = vi.hoisted(() => ({
-  listas: [] as unknown[], espacos: [] as unknown[], situacao: { confirmado: true, falhou: false }, salvar: vi.fn(), criarEspaco: vi.fn(), criarLista: vi.fn(), repetidos: 0,
+  listas: [] as unknown[], espacos: [] as unknown[], situacao: { confirmado: true, falhou: false }, salvar: vi.fn(), criarEspaco: vi.fn(), criarLista: vi.fn(), repetidos: 0, itens: [] as unknown[],
 }));
 vi.mock('../../dados/listas', () => ({
   NOME_MAXIMO: 80, repetidosNoBanco: () => banco.repetidos, salvarEstrutura: banco.salvar, criarEspaco: banco.criarEspaco, criarLista: banco.criarLista,
   useListas: () => banco.listas, useEspacos: () => banco.espacos, useSituacaoListas: () => banco.situacao,
   useListasRef: () => ({ listas: new Map(), negadas: new Set() }),
 }));
+vi.mock('../../dados/useItens', () => ({ useItens: () => ({ abertos: banco.itens, concluidos: [] }) }));
+vi.mock('../../dados/empresa', () => ({ useEmpresa: () => ({ empresa: { id: 'e1' } }) }));
 vi.mock('../../dados/pendentes', () => ({ useRecusas: () => [] }));
 const { EditorLista } = await import('./EditorLista');
 const { NovaLista } = await import('./NovaLista');
@@ -45,7 +47,7 @@ beforeEach(() => {
   // O jsdom não abre janelas `dialog` sozinho.
   HTMLDialogElement.prototype.showModal = function abre() { this.open = true; };
   HTMLDialogElement.prototype.close = function fecha() { this.open = false; };
-  Object.assign(banco, { listas: [PEDIDO, PRODUTOS], espacos: [FABRICA], situacao: { confirmado: true, falhou: false }, repetidos: 0 });
+  Object.assign(banco, { listas: [PEDIDO, PRODUTOS], espacos: [FABRICA], situacao: { confirmado: true, falhou: false }, repetidos: 0, itens: [] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
@@ -112,6 +114,53 @@ test('nome de campo, opção e unidade só com invisíveis não valem; no meio d
   escrever('Opções, uma em cada linha', '\u200B\nMas\u200Bsa\n\u3164');
   tocar('Pronto');
   expect(tipoSalvo()).toMatchObject({ nome: 'Li\u200Bnha', opcoes: ['Mas\u200Bsa'] });
+});
+
+test('folha do campo: cor, o que já vem preenchido e obrigatório são gravados; tirar volta ao que era', () => {
+  abrirEditor();
+  tocar('Alterar Tipo');
+  tocar('Trocar a cor de Massa');
+  tocar('Roxo');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Já vem preenchido com' }), { target: { value: 'Massa' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Obrigatório/ }));
+  tocar('Pronto');
+  screen.getByText('Já vem com Massa');
+  expect(tipoSalvo()).toMatchObject({ opcoes: ['Massa'], cores: { Massa: 3 }, padrao: 'Massa', obrigatorio: true });
+  cleanup();
+  banco.listas = [comTipo({ cores: { Massa: 3 }, padrao: 'Massa', obrigatorio: true }), PRODUTOS];
+  abrirEditor();
+  tocar('Alterar Tipo');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Já vem preenchido com' }), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Obrigatório/ }));
+  tocar('Pronto');
+  expect(Object.keys(tipoSalvo()!).filter((c) => c === 'padrao' || c === 'obrigatorio')).toEqual([]); // o banco recusa `undefined`
+});
+
+test('folha do campo: aparecem as opções criadas ao incluir um item, e mudar a lista não troca a cor de nenhuma', () => {
+  banco.itens = [{ valores: { t: 'Skimos' } }];
+  abrirEditor();
+  tocar('Alterar Tipo');
+  const cor = (o: string) => screen.getByRole('button', { name: `Trocar a cor de ${o}` }).className;
+  expect(caixa('Opções, uma em cada linha').value).toBe('Massa\nSkimos');
+  const antes = [cor('Massa'), cor('Skimos')];
+  escrever('Opções, uma em cada linha', 'Picolé\nSkimos\nMassa');
+  expect([cor('Massa'), cor('Skimos')]).toEqual(antes);
+  tocar('Pronto');
+  expect(tipoSalvo()).toMatchObject({ opcoes: ['Picolé', 'Skimos', 'Massa'], cores: { Massa: 0 } });
+});
+
+test('folha do campo: a opção que já vinha preenchida saiu da lista, então deixa de vir; quem dá nome aos itens não se configura', () => {
+  banco.listas = [comTipo({ opcoes: ['Massa', 'Pote'], padrao: 'Massa' }), PRODUTOS];
+  abrirEditor();
+  tocar('Alterar Tipo');
+  escrever('Opções, uma em cada linha', 'Pote');
+  tocar('Pronto');
+  expect(tipoSalvo()!.padrao).toBeUndefined();
+  cleanup();
+  abrirEditor();
+  tocar('Alterar Produto');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByLabelText('Já vem preenchido com')).toBeNull();
 });
 
 test('folha das unidades: sem mudar nada, "Pronto" não desfaz as da outra pessoa', () => {

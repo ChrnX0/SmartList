@@ -1,14 +1,8 @@
 // Quais grupos de cada lista a pessoa deixou fechados neste aparelho.
+import { resumo } from '../dominio/ver'; // o que é da empresa não fica no aparelho depois que a pessoa sai
 import { auth } from './firebase';
 
 const chaveDe = (listaId: string) => `smartlist:grupos:${auth.currentUser?.uid ?? ''}:${listaId}`;
-
-/** Um número curto no lugar do nome do grupo: o que é da empresa não fica no aparelho depois que a pessoa sai. */
-function resumo(texto: string): string {
-  let n = 5381;
-  for (const letra of texto) n = (Math.imul(n, 33) ^ letra.codePointAt(0)!) >>> 0;
-  return n.toString(36);
-}
 
 function ler(listaId: string): string[] {
   try {

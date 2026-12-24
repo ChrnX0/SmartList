@@ -1,0 +1,35 @@
+.folha {
+  display: grid;
+  gap: var(--espaco);
+}
+
+.apoio {
+  margin: 0;
+  color: var(--cor-texto-suave);
+}
+
+/* Fica à vista enquanto as opções rolam: é por aqui que se volta para a lista. */
+.pe {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: var(--espaco-pequeno);
+  padding-block: var(--espaco-pequeno);
+  background: var(--cor-superficie);
+}
+
+.pe > :last-child {
+  flex: 1;
+}
+
+/* Várias ligadas lado a lado: por fora, uma moldura encostaria na outra. */
+.folha button[aria-pressed='true']:not(:focus-visible) {
+  outline-offset: -2px;
+}
+
+.faixa {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-pequeno);
+  margin-bottom: var(--espaco-pequeno);
+}

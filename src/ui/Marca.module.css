@@ -1,0 +1,14 @@
+.marca {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  font-weight: var(--peso-forte);
+  line-height: 1;
+  border-radius: 28%;
+}
+
+.marca::before {
+  content: attr(data-letra);
+}

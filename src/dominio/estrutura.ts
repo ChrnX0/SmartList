@@ -61,6 +61,15 @@ function trocarCampos<T extends Estrutura>(e: T, campos: Campo[]): T {
   return { ...e, campos: emOrdem(campos), agrupamento: (e.agrupamento ?? []).filter((n) => valem.has(n.campoId)), temQuantidade: temQuantidade(campos) };
 }
 
+/** O que se configura num campo. `null` tira a configuração: o banco não aceita `undefined`. */
+export interface MudancaCampo { nome?: string; opcoes?: string[]; cores?: Record<string, number>; padrao?: string | null; obrigatorio?: boolean }
+export function configurarCampo(campo: Campo, { padrao, obrigatorio, ...resto }: MudancaCampo): Campo {
+  const novo: Campo = { ...campo, ...resto };
+  if (padrao) novo.padrao = padrao; else if (padrao === null) delete novo.padrao;
+  if (obrigatorio) novo.obrigatorio = true; else if (obrigatorio === false) delete novo.obrigatorio;
+  return novo;
+}
+
 /** Aplica uma mudança nos campos e acerta o que depende deles. */
 export const mudarCampos = (e: Estrutura, mudar: (c: Campo) => Campo): Estrutura => trocarCampos(e, e.campos.map(mudar));
 /** O campo novo entra depois do último, contando os removidos. */
@@ -119,6 +128,10 @@ export function juntarEstrutura(base: Estrutura, minha: Estrutura, atual: Estrut
     if (meu.nome !== era.nome) junto.nome = meu.nome;
     if (meu.opcoes && !igual(meu.opcoes, era.opcoes)) junto.opcoes = meu.opcoes;
     if (meu.ordem !== era.ordem) junto.ordem = meu.ordem;
+    for (const chave of ['cores', 'obrigatorio', 'padrao'] as const) {
+      if (igual(meu[chave], era[chave])) continue;
+      if (meu[chave] === undefined) delete junto[chave]; else Object.assign(junto, { [chave]: meu[chave] });
+    }
     return junto;
   });
   const dela = atual.campos.filter((c) => !meus.some((m) => m.id === c.id));

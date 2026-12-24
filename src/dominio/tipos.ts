@@ -15,6 +15,12 @@ export interface Campo {
   nome: string;
   tipo: TipoCampo;
   opcoes?: string[];
+  /** De 0 a 7, por opção. Sem escolha aqui, a cor sai do lugar da opção: ver `corDaOpcao`. */
+  cores?: Record<string, number>;
+  /** O item não entra sem este campo preenchido. */
+  obrigatorio?: boolean;
+  /** Como o item novo já vem preenchido, no texto que a pessoa escreveria. */
+  padrao?: string;
   listaRef?: string;
   listaRefNome?: string; // o nome da outra lista quando foi escolhida, para explicar a quem não pode mais lê-la
   removido?: boolean;

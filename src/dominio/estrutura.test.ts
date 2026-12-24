@@ -82,6 +82,13 @@ test('juntar: a referência que o servidor apagou no meio continua apagada, com 
   expect(juntarEstrutura(base, est([texto('t'), ref('a', 'l1', { nome: 'Produto' })]), atual).campos[1]).toEqual({ id: 'a', nome: 'Produto', tipo: 'referencia', ordem: 1, removido: true });
 });
 
+test('juntar: cor, valor que já vem e obrigatório valem de quem mexeu, também quando a mudança foi tirar', () => {
+  const base = est([texto('a', { padrao: 'x', obrigatorio: true })]);
+  const minha = est([texto('a', { obrigatorio: true })]);
+  const dela = est([texto('a', { padrao: 'x', cores: { M: 2 } })]);
+  expect(juntarEstrutura(base, minha, dela).campos).toEqual([texto('a', { ordem: 0, cores: { M: 2 } })]);
+});
+
 test('juntar: agrupamento e unidades só mudam se eu mexi, e nível de campo removido sai', () => {
   const base = est([texto('a'), texto('b')], { agrupamento: [{ campoId: 'a' }], unidades: ['kg'] });
   const atual = { ...base, agrupamento: [{ campoId: 'b' }], unidades: ['caixa'] };

@@ -28,9 +28,18 @@ export function opcoesDe(campo: Campo, lista: Pick<Lista, 'agrupamento'>, itens:
 }
 
 /** Uma das oito cores de `tokens.css`. A mesma opção tem sempre a mesma cor, em qualquer tela e aparelho. */
-export function corDaOpcao(campo: Pick<Campo, 'opcoes'> | undefined, opcao: string): number {
+export function corDaOpcao(campo: Pick<Campo, 'opcoes' | 'cores'> | undefined, opcao: string): number {
+  const escolhida = campo?.cores?.[opcao];
+  if (Number.isInteger(escolhida) && escolhida! >= 0 && escolhida! < 8) return escolhida!;
   const onde = (campo?.opcoes ?? []).indexOf(opcao);
   return (onde >= 0 ? onde : [...opcao].reduce((soma, letra) => soma * 31 + letra.codePointAt(0)! >>> 0, 7)) % 8;
+}
+
+/** As cores a guardar para que mudar a lista de opções não troque a cor de nenhuma que já existia. */
+export function coresFirmes(campo: Pick<Campo, 'opcoes' | 'cores'>, opcoes: string[], jaExistiam: string[]): Record<string, number> {
+  const cores = Object.fromEntries(Object.entries(campo.cores ?? {}).filter(([o]) => opcoes.includes(o)));
+  for (const o of opcoes) if (jaExistiam.includes(o) && corDaOpcao({ opcoes, cores }, o) !== corDaOpcao(campo, o)) cores[o] = corDaOpcao(campo, o);
+  return cores;
 }
 
 /** Os campos na ordem em que se preenche: os que dividem a lista, de fora para dentro, e depois os outros. */
