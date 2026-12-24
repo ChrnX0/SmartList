@@ -1,0 +1,146 @@
+/* O resto da página abre espaço para ela em App.module.css. */
+.lateral {
+  position: fixed;
+  z-index: 2;
+  inset-block: 0;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espaco-minimo);
+  width: var(--lateral);
+  padding: var(--espaco-medio) var(--espaco-pequeno);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--cor-superficie);
+}
+
+.lateral ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lateral section {
+  padding-top: var(--espaco-pequeno);
+  border-top: 1px solid var(--cor-linha);
+}
+
+.empresa,
+.lateral h2 {
+  display: none;
+}
+
+/* Na janela estreita: a letra da lista em cima, o nome curto embaixo. O nome inteiro está na tela da lista. */
+.linha {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espaco-minimo);
+  min-height: 62px;
+  padding: 6px 2px;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  border-radius: 14px;
+  touch-action: manipulation;
+}
+
+.linha > span:last-child {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.linha:focus-visible {
+  outline-offset: -3px;
+}
+
+.linha[aria-current] {
+  font-weight: var(--peso-forte);
+  background: var(--cor-pilula);
+}
+
+.simbolo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.acao {
+  font-weight: var(--peso-forte);
+  color: var(--cor-destaque);
+}
+
+@media (hover: hover) {
+  .linha:hover {
+    background: var(--cor-pilula);
+  }
+}
+
+/* Só aparece para quem chega pelo teclado. */
+.pular {
+  position: absolute;
+  z-index: 1;
+  inset: var(--espaco-pequeno) var(--espaco-pequeno) auto;
+  min-height: var(--toque-minimo);
+  font: inherit;
+  font-size: var(--letra-pequena);
+  color: var(--cor-fundo);
+  background: var(--cor-texto);
+  border: 0;
+  border-radius: 14px;
+}
+
+.pular:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+/* No notebook cabe o nome inteiro ao lado, e os espaços ganham título. */
+@media (min-width: 64em) {
+  .lateral {
+    padding: var(--espaco) var(--espaco-medio);
+  }
+
+  .empresa {
+    display: block;
+    margin: 0 var(--espaco-pequeno) var(--espaco-pequeno);
+    font-size: var(--letra-titulo);
+    font-weight: var(--peso-forte);
+    overflow-wrap: anywhere;
+  }
+
+  .lateral section {
+    padding-top: 0;
+    border: 0;
+  }
+
+  .lateral h2 {
+    display: block;
+    margin: var(--espaco-medio) var(--espaco-pequeno) var(--espaco-minimo);
+    font-size: var(--letra-pequena);
+    font-weight: var(--peso-forte);
+    color: var(--cor-texto-suave);
+    overflow-wrap: anywhere;
+  }
+
+  .linha {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--espaco-medio);
+    min-height: var(--toque-minimo);
+    padding: 6px var(--espaco-pequeno);
+    font-size: 0.9375rem;
+    text-align: start;
+  }
+}

@@ -330,7 +330,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const negada = dados.situacao === 'negada';
   const sumiu = rascunho?.id && !editando;
   return (
-    <div ref={raiz} className={estilos.tela} onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar} onKeyDownCapture={() => { tocando.current = false; }}
+    <div ref={raiz} className={estilos.tela} data-largo onFocus={foco.aoFocar} onPointerDownCapture={parada.aoEncostar} onKeyDownCapture={() => { tocando.current = false; }}
       onClickCapture={(e) => {
         dedo.current = pontoDe(e);
         tocando.current = true;

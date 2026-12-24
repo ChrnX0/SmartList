@@ -15,17 +15,22 @@ import estilos from '../inicio/Inicio.module.css';
 import { ehBase, NOMES_MODELOS, type Base } from '../inicio/modelos';
 
 const PRIMEIRO_ESPACO = 'Geral';
+const camposDe = (base: Base) => (base === 'vazia' ? ['Nome'] : MODELOS[base].campos.map((c) => c.nome));
 const nomeDoModelo = (base: string | null) => NOMES_MODELOS.find((m) => m.base === base)?.nome ?? '';
 
 function EscolherModelo({ aoEscolher }: { aoEscolher: (base: Base) => void }) {
   const id = useId();
   return (
-    <section>
+    <section data-largo>
       <h2 id={id} className={linhas.titulo}>Escolha um modelo</h2>
-      <Bloco>
-        <ul className={linhas.linhas} aria-labelledby={id}>
+      <Bloco className={estilos.semCaixa}>
+        <ul className={`${linhas.linhas} ${estilos.galeria}`} aria-labelledby={id}>
           {[...NOMES_MODELOS, { base: 'vazia' as const, nome: 'Lista vazia', serve: 'Só com o nome do item, para montar do seu jeito' }].map((m) => (
-            <li key={m.base}><button type="button" className={linhas.linha} onClick={() => aoEscolher(m.base)}><span>{m.nome}<small>{m.serve}</small></span></button></li>
+            <li key={m.base}><button type="button" className={linhas.linha} onClick={() => aoEscolher(m.base)}>
+              <span>{m.nome}<small>{m.serve}</small></span>
+              {/* O que a lista já traz: só onde há largura para mostrar. */}
+              <span className={estilos.previa} aria-hidden="true">{camposDe(m.base).map((c) => <i key={c}>{c}</i>)}</span>
+            </button></li>
           ))}
         </ul>
       </Bloco>
@@ -95,7 +100,7 @@ export function NovaLista({ eu, busca }: { eu: EmpresaAtual['eu']; busca: string
               {espaco && espacos.length > 1 && <Escolha rotulo="Espaço" valor={espaco.id} opcoes={espacos} aoEscolher={setEspacoId} />}
               {espaco && espacos.length === 1 && <p>Espaço: {espaco.nome}</p>}
               <p className={estilos.apoio}>
-                Campos: {base === 'vazia' ? 'Nome' : MODELOS[base].campos.map((c) => c.nome).join(', ')}. No começo, só você e quem organiza a empresa veem a lista.
+                Campos: {camposDe(base).join(', ')}. No começo, só você e quem organiza a empresa veem a lista.
               </p>
               <Botao type="submit" principal>Criar lista</Botao>
               <Botao onClick={() => escolher(null)}>Escolher outro modelo</Botao>

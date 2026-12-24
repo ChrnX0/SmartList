@@ -8,6 +8,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'off',
+    // O celular é onde o app mais é usado. Os outros arranjos são conferidos em larguras.spec.ts.
+    viewport: { width: 390, height: 844 },
     // CHROMIUM_PATH aponta para um navegador já instalado; sem ela, usa o do Playwright.
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },

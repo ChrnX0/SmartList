@@ -10,6 +10,11 @@
   font-weight: var(--peso-forte);
 }
 
+/* O foco vai ao título para o leitor de tela começar por ele; não é um botão, então não leva moldura. */
+.titulo:focus-visible {
+  outline: none;
+}
+
 .conteudo {
   padding: var(--espaco);
 }
@@ -51,4 +56,38 @@
   margin-top: 2px;
   font-size: var(--letra-pequena);
   color: var(--cor-texto-suave);
+}
+
+/* ---- Um arranjo por largura: ver ui/useFaixa.ts ---- */
+
+@media (min-width: 43.75em) {
+  :global(body):has(:global(#lateral)) {
+    --lateral: 6rem;
+    padding-inline: calc(var(--lateral) + var(--espaco)) var(--espaco);
+  }
+
+  .tela:has([data-largo]) {
+    max-width: 60rem;
+  }
+}
+
+@media (min-width: 64em) {
+  :global(body):has(:global(#lateral)) {
+    --lateral: 16rem;
+    padding-inline: calc(var(--lateral) + 1.75rem) 1.75rem;
+  }
+
+  .tela:has(.colunas) {
+    max-width: 100rem;
+  }
+}
+
+/* As pessoas vão para a direita só quando os cartões das listas continuam com espaço. */
+@media (min-width: 75em) {
+  .colunas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+    gap: 1.75rem;
+    align-items: start;
+  }
 }

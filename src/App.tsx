@@ -12,6 +12,7 @@ import { nomeOuEmail } from './dominio/convite';
 import { estaVazio } from './dominio/nome';
 import { EditorLista } from './telas/editor-lista/EditorLista';
 import { NovaLista } from './telas/editor-lista/NovaLista';
+import { Lateral } from './telas/casca/Lateral';
 import { Entrar } from './telas/entrar/Entrar';
 import { AceitarConvite, NAO_VALE } from './telas/inicio/AceitarConvite';
 import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
@@ -61,8 +62,11 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
       {atual && (
         <>
           <h2 className={estilos.empresa}>{atual.empresa.nome}</h2>
-          <Inicio key={`listas ${atual.empresa.id}`} eu={atual.eu} />
-          <Pessoas key={atual.empresa.id} atual={atual} convidados={convidados} incompleta={!conectado && daCopia} />
+          {/* Lado a lado no notebook; uma embaixo da outra onde não cabem as duas. */}
+          <div className={estilos.colunas} data-largo>
+            <div><Inicio key={`listas ${atual.empresa.id}`} eu={atual.eu} /></div>
+            <div><Pessoas key={atual.empresa.id} atual={atual} convidados={convidados} incompleta={!conectado && daCopia} /></div>
+          </div>
         </>
       )}
       {estado === 'procurando' && (
@@ -268,9 +272,10 @@ function Conteudo({ sessao }: { sessao: Exclude<Sessao, { estado: 'dentro' }> })
   }
 }
 
-function Casca({ pendentes, children }: { pendentes: number; children: ReactNode }) {
+function Casca({ pendentes, lateral, children }: { pendentes: number; lateral?: ReactNode; children: ReactNode }) {
   return (
     <>
+      {lateral}
       <BarraConexao pendentes={pendentes} />
       <main className={estilos.tela}>
         {children}
@@ -294,7 +299,7 @@ function AppConfigurado() {
     if (sessao.estado === 'fora') esquecerToque(); // o aviso era de quem saiu
   }, [sessao.estado]);
   return (
-    <Casca pendentes={pendentes}>
+    <Casca pendentes={pendentes} lateral={sessao.estado === 'dentro' && <Lateral />}>
       {sessao.estado === 'dentro'
         ? <Dentro usuario={sessao.usuario} pendentes={pendentes} />
         : <><Titulo /><Bloco className={estilos.conteudo}><Conteudo sessao={sessao} /></Bloco></>}
