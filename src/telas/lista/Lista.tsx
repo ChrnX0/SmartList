@@ -4,14 +4,15 @@ import { gruposFechados, lembrarGrupo } from '../../dados/grupos';
 import {
   baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, recuperarItem, restaurar, somarPedido, type Baixa, type Ref,
 } from '../../dados/itens';
-import { arquivarLista } from '../../dados/listas';
+import { arquivarLista, salvarEstrutura, useEspacos } from '../../dados/listas';
 import { useItens, type Itens } from '../../dados/useItens';
 import { agrupar, type Grupo as GrupoDeItens } from '../../dominio/agrupamento';
-import { ativos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
+import { corDaOpcao } from '../../dominio/opcoes';
+import { ativos, mudarCampos, referenciaSuspensa, textoSemAcesso } from '../../dominio/estrutura';
 import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
 import { papelNaLista, podeArquivar } from '../../dominio/permissao';
 import { mostrarQuantidade } from '../../dominio/quantidade';
-import type { Item, Lista } from '../../dominio/tipos';
+import type { Item, Lista, NivelGrupo, Valor } from '../../dominio/tipos';
 import { Aviso } from '../../ui/Aviso';
 import { Bloco } from '../../ui/Bloco';
 import { Botao } from '../../ui/Botao';
@@ -23,11 +24,12 @@ import { useConectado } from '../../ui/useConectado';
 import { useFocoDeVolta } from '../../ui/useFocoDeVolta';
 import { useHoje } from '../../ui/useHoje';
 import { useSaida } from '../../ui/useSaida';
+import linhas from '../../ui/Linhas.module.css';
 import simples from '../inicio/Inicio.module.css';
-import { AcoesDaLista } from './AcoesDaLista';
-import { BotaoAvisos } from './BotaoAvisos';
+import { AcoesDaLista, temAcoes } from './AcoesDaLista';
+import { BotaoAvisos, useTemAvisos } from './BotaoAvisos';
 import { Concluidos } from './Concluidos';
-import { EditorItem, mudou, type DadosItem, type RascunhoItem } from './EditorItem';
+import { comecarCom, EditorItem, mudou, proximo, type DadosItem, type RascunhoItem } from './EditorItem';
 import { Excluidos } from './Excluidos';
 import { FolhaBaixa } from './FolhaBaixa';
 import { FolhaHistorico } from './FolhaHistorico';
@@ -35,7 +37,7 @@ import { Grupo } from './Grupo';
 import { LinhaItem, podeBaixar, podeEditar, type Acoes, type PropsLinha } from './LinhaItem';
 import estilos from './Lista.module.css';
 import { EsperarLista, useLista } from './SemLista';
-import { detalhes, mostrarQuando, SEM_PESSOA, type Nomes } from './textos';
+import { detalhes, emPalavras, mostrarQuando, SEM_PESSOA, type Nomes } from './textos';
 import { useFocoNaLista } from './useFocoNaLista';
 import { useListaParada } from './useListaParada';
 import { usePedidos } from './usePedidos';
@@ -51,8 +53,33 @@ type Volta = { tipo: 'baixa'; baixa: Baixa } | { tipo: 'pedido'; soma: number } 
 interface Recado { texto: string; vez: number; volta?: Volta; item?: Item }
 type Aberta = { qual: 'baixa' | 'historico'; id: string } | null;
 
+/** Para a lista vazia: o primeiro passo, e que as opções não precisam ser criadas antes. */
+function comoComecar(lista: Lista): string {
+  const criaNaHora = ativos(lista.campos).filter((c) => c.tipo === 'escolha' && lista.agrupamento.some((n) => n.campoId === c.id)).map((c) => c.nome);
+  return ` Toque em Novo item para incluir o primeiro.${criaNaHora.length > 0 ? ` ${emPalavras(criaNaHora)} você cria ali mesmo, escrevendo.` : ''}`;
+}
+
+/** Os grupos em que um item está, para incluir outro igual. Nulo se algum não dá para preencher daqui, como o Tipo que vem de outra lista. */
+function valoresDoGrupo(chave: string, lista: Lista): Record<string, string> | null {
+  const valores: Record<string, string> = {};
+  for (const [campoId, campoRefId, valor] of JSON.parse(chave) as [string, string, string | null][]) {
+    const tipo = lista.campos.find((c) => c.id === campoId)?.tipo;
+    if (valor === null) continue; // "Sem Subtipo": o de cima ainda ajuda
+    if (campoRefId || (tipo !== 'escolha' && tipo !== 'texto')) return null;
+    valores[campoId] = valor;
+  }
+  return Object.keys(valores).length > 0 ? valores : null;
+}
+
+/** A cor do título de um grupo, se ele é uma opção de um campo de escolha: a mesma da opção no formulário. */
+function corDoGrupo(titulo: string, nivel: NivelGrupo, semValor: boolean, lista: Lista, listasRef: Itens['listasRef']): number | undefined {
+  const daqui = lista.campos.find((c) => c.id === nivel.campoId);
+  const campo = nivel.campoRefId ? listasRef.get(daqui?.listaRef ?? '')?.campos.find((c) => c.id === nivel.campoRefId) : daqui;
+  return campo?.tipo === 'escolha' && !semValor ? corDaOpcao(campo, titulo) : undefined;
+}
+
 /** O que dizer no lugar dos itens, ou acima deles. Nulo: nada a dizer. */
-function recadoDaBusca({ abertos, concluidos, situacao: s, esperandoNomes }: Itens, conectado: boolean, edita: boolean): string | null {
+function recadoDaBusca(lista: Lista, { abertos, concluidos, situacao: s, esperandoNomes }: Itens, conectado: boolean, edita: boolean): string | null {
   const vazia = abertos.length + concluidos.length === 0;
   if (s === 'negada') return 'Você não tem acesso aos itens desta lista.';
   if (s === 'falhou') return `Não foi possível ${vazia ? 'carregar' : 'atualizar'} os itens. O app continua tentando.`;
@@ -62,7 +89,7 @@ function recadoDaBusca({ abertos, concluidos, situacao: s, esperandoNomes }: Ite
     if (vazia) return 'Os itens desta lista ainda não estão neste aparelho. Eles aparecem quando a internet voltar.';
     if (s === 'carregando') return null;
   }
-  if (vazia) return `Esta lista ainda não tem itens.${edita ? ' Toque em + no alto da tela para incluir o primeiro.' : ''}`;
+  if (vazia) return `Esta lista ainda não tem itens.${edita ? comoComecar(lista) : ''}`;
   return abertos.length === 0 ? CONCLUIDA : null;
 }
 
@@ -176,17 +203,30 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
   const editando = rascunho?.id ? porId.get(rascunho.id) ?? null : null;
   const suja = !!rascunho && mudou(rascunho);
   useSaida(suja, () => setPerguntando('fechar'));
-  function abrirEditor(id: string | null) {
+  function abrirEditor(id: string | null, comeca: Record<string, string> = {}) {
     if (id) pedidos.gravar(id);
     setAberta(null);
-    mudarRascunho({ id, campos: {} });
+    mudarRascunho({ ...comecarCom(comeca), id });
+  }
+  /**
+   * A opção criada no item entra também no campo, para aparecer em "Editar campos" e continuar aqui quando nenhum item a
+   * usar mais. As regras só deixam quem organiza mudar os campos; para os outros, vale o que está nos itens.
+   */
+  function guardarOpcoes(valores: Record<string, Valor>) {
+    if (!eu.organizador) return;
+    const falta = (id: string, opcoes: string[] = []) => typeof valores[id] === 'string' && !opcoes.includes(valores[id]);
+    if (!lista.campos.some((c) => c.tipo === 'escolha' && falta(c.id, c.opcoes))) return;
+    try {
+      salvarEstrutura(lista, mudarCampos(lista, (c) => (c.tipo === 'escolha' && falta(c.id, c.opcoes) ? { ...c, opcoes: [...(c.opcoes ?? []), valores[c.id] as string] } : c)));
+    } catch (erro) { console.error(erro); } // o item vale do mesmo jeito
   }
   function salvar(mudancas: Partial<DadosItem>) {
-    mudarRascunho(null);
+    if (mudancas.valores) guardarOpcoes(mudancas.valores);
     if (!editando) {
       criarItem(ref, mudancas as DadosItem);
-      return avisar(`${titulo({ valores: mudancas.valores! })} incluído`);
+      return mudarRascunho(proximo(rascunho!, lista, titulo({ valores: mudancas.valores! })));
     }
+    mudarRascunho(null);
     editarItem(ref, editando, mudancas);
     const { pedida } = mudancas;
     if (pedida === undefined || situacao(editando).concluido || !situacao({ ...editando, pedida }).concluido) return;
@@ -199,8 +239,16 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     avisar(`${titulo(i)} excluído`, i, { tipo: 'exclusao' });
   }
 
+  // ---- Opções da lista ----
+  const [menu, setMenu] = useState(false);
+  const pontos = useRef<HTMLButtonElement>(null);
+  const temMenu = [temAcoes(lista, atual, useEspacos()), useTemAvisos(lista)].some(Boolean);
+  useEffect(() => { if (!temMenu) setMenu(false); }, [temMenu]);
+
   // ---- Arquivar ----
   const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
+  // Outra pessoa arquivou: o que estava aberto no menu já não vale, e o próprio ⋯ pode sair com o foco.
+  useEffect(() => { if (menu) { sumindo.current ??= pontos.current; setMenu(false); } }, [lista.arquivada]);
   function arquivar(valor: boolean, botao: Element) {
     sumindo.current = botao;
     arquivarLista(lista, valor);
@@ -241,11 +289,14 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     item: i, ...textos.get(i.id)!, quem: quem(i.ultimo.uid), papel, comQuantidade: lista.temQuantidade, desligada: pedidas.has(i.id), acoes,
   });
   const desenhar = (g: GrupoDeItens, nivel: number) => {
-    const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} parada={paradas.get(i.id)} item={paradas.has(i.id) ? i : pedidos.comAjuste(i)} />)}</ul></Bloco>;
+    const doGrupo = edita && lista.agrupamento.length > 0 && g.itens.length > 0 ? valoresDoGrupo(g.chave, lista) : null;
+    const itens = g.itens.length > 0 && <Bloco><ul>{g.itens.map((i) => <LinhaItem key={i.id} {...props(i)} parada={paradas.get(i.id)} item={paradas.has(i.id) ? i : pedidos.comAjuste(i)} />)}</ul>
+      {doGrupo && <button type="button" className={`${linhas.linha} ${linhas.acao} ${estilos.incluir}`} aria-label={`Incluir em ${Object.values(doGrupo).reverse().join(', de ')}`} onClick={() => abrirEditor(null, doGrupo)}><Icone nome="mais" /><span>Incluir em {Object.values(doGrupo).at(-1)}</span></button>}
+    </Bloco>;
     // Lista sem grupos: um só, sem título.
     if (lista.agrupamento.length === 0) return <div key={g.chave}>{itens}</div>;
     return (
-      <Grupo key={g.chave} nome={g.titulo} total={g.total} nivel={nivel} abertoNoInicio={!fechado(g.chave)} aoMudar={(a) => lembrarGrupo(lista.id, g.chave, a)}>
+      <Grupo key={g.chave} nome={g.titulo} total={g.total} nivel={nivel} cor={nivel === 1 ? corDoGrupo(g.titulo, lista.agrupamento[0]!, JSON.parse(g.chave)[0][2] === null, lista, listasRef) : undefined} abertoNoInicio={!fechado(g.chave)} aoMudar={(a) => lembrarGrupo(lista.id, g.chave, a)}>
         {g.grupos.map((sub) => desenhar(sub, nivel + 1))}
         {itens}
       </Grupo>
@@ -264,14 +315,14 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
     return () => clearTimeout(marcado);
   }, [semFolha]);
   // Um toque abriu, trocou ou fechou uma folha: o segundo, de um toque duplo, cairia no que apareceu ali, como "Excluir item".
-  const folha = rascunho ? `editor ${rascunho.id} ${perguntando}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : '';
+  const folha = rascunho ? `editor ${rascunho.id} ${perguntando} ${rascunho.incluidos?.length}` : naBaixa ? 'baixa' : aberta?.qual === 'historico' ? 'historico' : menu ? 'menu' : '';
   useLayoutEffect(() => {
     // A folha também muda sem toque: pelo Esc, pelo Voltar do aparelho ou por outra pessoa. Aí não há segundo toque, e o de antes já não importa.
     if (!dedo.current || !tocando.current) return;
     tocando.current = false; // um toque, uma troca
     return ignorarSegundoToque(dedo.current);
   }, [folha]);
-  const texto = recadoDaBusca({ ...dados, abertos, concluidos }, conectado, edita);
+  const texto = recadoDaBusca(lista, { ...dados, abertos, concluidos }, conectado, edita);
   // Só com todos os itens da tela já datados pelo servidor: antes disso, a data da lista pode ser a de uma conclusão anterior.
   const concluiu = texto === CONCLUIDA && concluidos.every(concluidoPeloServidor) ? lista.concluidaEm?.toDate() : undefined;
   const hoje = useHoje();
@@ -287,7 +338,8 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
         parada.aoTocar(e);
       }}>
       <Topo titulo={lista.nome}>
-        {edita && !negada && <button type="button" aria-label="Novo item" onClick={() => abrirEditor(null)}><Icone nome="mais" /></button>}
+        {edita && !negada && <button type="button" className={estilos.novo} onClick={() => abrirEditor(null)}><Icone nome="mais" />Novo item</button>}
+        {temMenu && <button ref={pontos} type="button" aria-label="Opções da lista" onClick={() => setMenu(true)}><Icone nome="pontos" /></button>}
       </Topo>
       {arquivada && (
         <Bloco className={simples.pilha}>
@@ -317,8 +369,9 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
           )}
         </>
       )}
-      <AcoesDaLista lista={lista} atual={atual} aoArquivar={(botao) => arquivar(true, botao)} />
-      <BotaoAvisos lista={lista} eu={eu} />
+      <AcoesDaLista lista={lista} atual={atual} aberta={menu && temMenu} aoFechar={() => setMenu(false)} botao={pontos} aoArquivar={(botao) => { setMenu(false); arquivar(true, botao); }}>
+        <BotaoAvisos lista={lista} eu={eu} />
+      </AcoesDaLista>
 
       <Folha aberta={!!naBaixa} titulo={naBaixa ? `Baixa de ${titulo(naBaixa)}` : ''} aoFechar={fechar}>
         {naBaixa && (
@@ -342,7 +395,7 @@ function Conteudo({ lista, atual, guardado }: { lista: Lista; atual: EmpresaAtua
           </div>
         ) : sumiu ? <p role="status">{dados.situacao === 'carregando' ? 'Carregando o item…' : 'Este item não está mais na lista. Outra pessoa pode ter excluído.'}</p>
         : rascunho && (
-          <EditorItem item={editando} rascunho={rascunho} nomes={nomes} membros={[...membros.values()]} semAcesso={dados.semAcesso} faltando={dados.faltando}
+          <EditorItem item={editando} rascunho={rascunho} nomes={nomes} itens={[...porId.values()]} membros={[...membros.values()]} semAcesso={dados.semAcesso} faltando={dados.faltando}
             aoMudar={mudarRascunho} aoSalvar={salvar} aoExcluir={() => (suja ? setPerguntando('excluir') : excluir())} />
         )}
       </Folha>

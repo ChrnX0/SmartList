@@ -3,7 +3,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { collection, deleteDoc, doc, getDocs, setDoc, writeBatch, type DocumentData } from 'firebase/firestore';
 import {
-  abrir, botao, elo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, titulo, tudoEnviado,
+  abrir, abrirMenu, botao, elo, espaco, fecharFolha, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, titulo, tudoEnviado,
 } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 import { ligarServidor } from './servidor';
@@ -37,6 +37,7 @@ test('dar, trocar e tirar o papel; quem perde o acesso com a lista aberta para d
     'espacos/s1': espaco('Loja A'), 'listas/l1': lista(['caio']), ...MORANGO,
   });
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await elo(page, 'Compartilhar').click();
   await expect(quem(page, 'Ana (você)')).toContainText('Organizador: tem acesso a tudo');
   await expect(quem(page, 'Ana (você)').getByRole('button')).toHaveCount(0);
@@ -56,7 +57,9 @@ test('dar, trocar e tirar o papel; quem perde o acesso com a lista aberta para d
 
   await elo(daBia, 'Pedido da semana').click();
   await expect(morango(daBia)).toBeVisible();
+  await abrirMenu(daBia);
   await expect(elo(daBia, 'Compartilhar')).toBeHidden();
+  await fecharFolha(daBia);
   await respirar(page);
   await alterar(page, 'Bia').click();
   await respirar(page);
@@ -143,6 +146,7 @@ test('recusado pelo servidor, o acesso aparece no aviso com o nome da pessoa e d
   const uid = await abrir(page, pessoa('Ana'));
   const e = await montar([membro(uid, 'Ana', true), membro('bia', 'Bia')], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]) });
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await elo(page, 'Compartilhar').click();
   await expect(quem(page, 'Bia')).toBeVisible();
   await semInternet(page, true);
@@ -250,10 +254,12 @@ test('Loja A, em criadores, cria lista e duplica no espaço liberado, e não em 
   await expect(elo(page, 'Criar lista em Fábrica')).toHaveCount(0);
   await elo(page, 'Produção').click();
   await expect(titulo(page, 'Produção')).toBeVisible();
+  await abrirMenu(page);
   await expect(elo(page, 'Duplicar lista')).toHaveCount(0);
   await page.goto('/lista/l2/duplicar');
   await expect(page.getByText('Você não pode criar listas neste espaço. Peça a quem organiza a empresa.')).toBeVisible();
   await page.goto('/lista/l1');
+  await abrirMenu(page);
   await expect(elo(page, 'Duplicar lista')).toBeVisible();
 });
 
@@ -270,6 +276,7 @@ test('duplicar leva todos os itens, também os concluídos além dos 50 primeiro
   });
   await elo(page, 'Pedido da semana').click();
   await expect(morango(page)).toBeVisible();
+  await abrirMenu(page);
   await elo(page, 'Duplicar lista').click();
   await expect(page.getByRole('textbox', { name: 'Nome da lista nova' })).toHaveValue('Pedido da semana (cópia)');
   await page.getByRole('textbox', { name: 'Nome da lista nova' }).fill('Pedido de janeiro');
@@ -328,6 +335,7 @@ test('sem internet, a tela avisa que os itens não vão, e a cópia dos campos �
   const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([]), ...MORANGO });
   await elo(page, 'Pedido da semana').click();
   await expect(morango(page)).toBeVisible();
+  await abrirMenu(page);
   await elo(page, 'Duplicar lista').click();
   await semInternet(page, true);
   const levar = page.getByRole('checkbox', { name: /^Levar os itens/ });
@@ -373,6 +381,7 @@ test('a cópia recusada diz o nome dos itens, também o que vem de outra lista',
   });
   await elo(page, 'Pedido da semana').click();
   await expect(morango(page)).toBeVisible();
+  await abrirMenu(page);
   await elo(page, 'Duplicar lista').click();
   // Os itens chegam, mas a gravação fica presa no aparelho até Bia não poder mais criar listas.
   await page.route(/\/Write\/channel/, (r) => r.abort());
@@ -412,13 +421,16 @@ test('arquivar: sai do início, fica em Arquivadas, abre só para leitura, e des
   await expect(elo(page, 'Arquivadas')).toHaveCount(0);
   await elo(page, 'Pedido da semana').click();
   await expect(morango(page)).toBeVisible();
+  await abrirMenu(page);
   await botao(page, 'Arquivar lista').click();
   await expect(page.getByText('Lista arquivada: só para leitura.')).toBeVisible();
-  await expect(titulo(page, 'Pedido da semana')).toBeFocused();
+  await expect(botao(page, 'Opções da lista')).toBeFocused(); // quem abriu o menu
   await expect(morango(page)).toBeVisible();
+  await abrirMenu(page);
   for (const nome of ['Novo item', /^Baixa de tudo/, /^Aumentar/, 'Arquivar lista']) await expect(botao(page, nome)).toHaveCount(0);
   for (const nome of ['Compartilhar', 'Editar campos']) await expect(elo(page, nome)).toHaveCount(0);
   await expect(elo(page, 'Duplicar lista')).toBeVisible();
+  await fecharFolha(page);
   await tudoEnviado(page);
   expect((await ler(`${e}/listas/l1`))!.arquivada).toBe(true);
 
@@ -467,12 +479,14 @@ test('quem criou e não organiza também arquiva e desarquiva', async ({ page })
   const uid = await abrir(page, pessoa('Loja'));
   const e = await montar([membro(uid, 'Loja A')], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid], { criadoPor: uid }) });
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await botao(page, 'Arquivar lista').click();
   await expect(botao(page, 'Desarquivar')).toBeVisible();
   await tudoEnviado(page);
   expect((await ler(`${e}/listas/l1`))!.arquivada).toBe(true);
   await respirar(page);
   await botao(page, 'Desarquivar').click();
+  await abrirMenu(page);
   await expect(botao(page, 'Arquivar lista')).toBeVisible();
   await tudoEnviado(page);
   await expect(page.getByText(/não foi aceita/)).toBeHidden();
@@ -503,11 +517,12 @@ test('espaço vazio arquivado sai do início e volta por Arquivadas', async ({ p
 // ---------- Mudar o nome da lista e do espaço ----------
 
 const trocarNome = async (page: Page, de: string, nome: string) => {
+  if (de === 'da lista') await abrirMenu(page);
   await botao(page, `Mudar nome ${de}`).click();
   await folha(page).getByRole('textbox', { name: `Nome ${de}` }).fill(nome);
   await botao(page, 'Salvar').click();
   await expect(folha(page)).toBeHidden();
-  await expect(botao(page, `Mudar nome ${de}`)).toBeFocused();
+  await expect(botao(page, de === 'da lista' ? 'Opções da lista' : `Mudar nome ${de}`)).toBeFocused();
 };
 
 test('nome novo da lista e do espaço, sem internet: aparece no topo, no início, no campo puxado e em Arquivadas, sem recarregar', async ({ page }) => {
@@ -517,6 +532,7 @@ test('nome novo da lista e do espaço, sem internet: aparece no topo, no início
   });
   // Abre o pedido uma vez, para a lista puxada já estar no aparelho.
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await elo(page, 'Editar campos').click();
   await expect(page.getByText('Itens da lista Produtos')).toBeVisible();
   await botao(page, 'Voltar').click();
@@ -529,6 +545,7 @@ test('nome novo da lista e do espaço, sem internet: aparece no topo, no início
   await botao(page, 'Voltar').click();
   await expect(elo(page, 'Sabores')).toBeVisible();
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await elo(page, 'Editar campos').click();
   await expect(page.getByText('Itens da lista Sabores')).toBeVisible();
   await botao(page, 'Voltar').click();
@@ -541,9 +558,12 @@ test('nome novo da lista e do espaço, sem internet: aparece no topo, no início
   await expect(titulo(page, 'Cozinha')).toBeVisible();
   await elo(page, 'Sabores').click();
   await respirar(page); // o botão aparece no lugar do toque anterior
+  await abrirMenu(page);
   await botao(page, 'Arquivar lista').click();
   await expect(botao(page, 'Desarquivar')).toBeVisible();
+  await abrirMenu(page);
   await expect(botao(page, 'Mudar nome da lista')).toHaveCount(0);
+  await fecharFolha(page);
   await botao(page, 'Voltar').click();
   await respirar(page);
   await elo(page, 'Arquivadas').click();
@@ -589,6 +609,7 @@ test('mudar a lista de espaço, com o servidor de verdade: a tela diz quem ganha
   await expect(caio.page.getByText('Nenhuma lista foi liberada para você ainda.')).toBeVisible();
 
   await elo(page, 'Pedido da semana').click();
+  await abrirMenu(page);
   await botao(page, 'Mudar de espaço').click();
   await expect(folha(page).getByRole('radio')).toHaveCount(3);
   await expect(papel(page, 'Loja A')).toBeChecked();
@@ -598,7 +619,7 @@ test('mudar a lista de espaço, com o servidor de verdade: a tela diz quem ganha
   await respirar(page);
   await botao(page, 'Salvar').click();
   await expect(folha(page)).toBeHidden();
-  await expect(botao(page, 'Mudar de espaço')).toBeFocused();
+  await expect(botao(page, 'Opções da lista')).toBeFocused();
 
   await expect(bia.page.getByText('Você não tem mais acesso a esta lista.')).toBeVisible({ timeout: 20_000 });
   await expect(bia.page.getByText('Morango')).toHaveCount(0);
@@ -620,6 +641,7 @@ test('mudar de espaço sem internet: o início acompanha na hora, e a mudança r
   const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'espacos/s2': espaco('Fábrica', { ordem: 2 }), 'listas/l1': lista([]) });
   await elo(page, 'Pedido da semana').click();
   await semInternet(page, true);
+  await abrirMenu(page);
   await botao(page, 'Mudar de espaço').click();
   await papel(page, 'Fábrica').check();
   await expect(folha(page).getByText('Ninguém passa a ver nem deixa de ver a lista.')).toBeVisible();
@@ -679,7 +701,7 @@ for (const via of ['direto', 'pelo espaço'] as const) {
     });
     // Ana já deixa a tela pronta, para tudo caber nos 60 segundos.
     await elo(page, direto ? 'Pedido da semana' : 'Compartilhar o espaço Loja A').click();
-    if (direto) await elo(page, 'Compartilhar').click();
+    if (direto) { await abrirMenu(page); await elo(page, 'Compartilhar').click(); }
     await alterar(page, 'Bia').click();
     await respirar(page);
     await papel(page, novo).check();
@@ -778,15 +800,19 @@ test('toque duplo em qualquer botão destas telas não aciona o que aparece deba
   await expect(botao(page, 'Desarquivar espaço')).toBeVisible();
   await page.goto('/lista/l1');
   await expect(morango(page)).toBeVisible();
+  await abrirMenu(page);
   await duplo(botao(page, 'Mudar nome da lista'));
   await duplo(botao(page, 'Salvar'));
   await expect(folha(page)).toBeHidden();
+  await abrirMenu(page);
   await duplo(botao(page, 'Mudar de espaço'));
   await duplo(botao(page, 'Salvar'));
   await expect(folha(page)).toBeHidden();
+  await abrirMenu(page);
   await duplo(botao(page, 'Arquivar lista'));
   await expect(page.getByText('Lista arquivada: só para leitura.')).toBeVisible();
   await duplo(botao(page, 'Desarquivar'));
+  await abrirMenu(page);
   await expect(botao(page, 'Arquivar lista')).toBeVisible();
   await tudoEnviado(page);
   expect(await ler(`${e}/listas/l1`)).toMatchObject({ arquivada: false, papeis: {} });
@@ -834,8 +860,10 @@ for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as c
     await expect(elo(page, 'Arquivadas')).toBeVisible();
     await medir();
     await elo(page, COMPRIDO).click();
+    await abrirMenu(page);
     await expect(botao(page, 'Arquivar lista')).toBeVisible();
     await medir();
+    await abrirMenu(page);
     await botao(page, 'Mudar nome da lista').click();
     await folha(page).getByRole('textbox').fill('');
     await respirar(page);
@@ -843,11 +871,13 @@ for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as c
     await expect(page.getByText('Digite o nome da lista.')).toBeVisible();
     await medir();
     await page.keyboard.press('Escape');
+    await abrirMenu(page);
     await botao(page, 'Mudar de espaço').click();
     await folha(page).getByRole('radio').nth(1).check();
     await expect(folha(page).getByText(/^Passa/)).toBeVisible();
     await medir();
     await page.keyboard.press('Escape');
+    await abrirMenu(page);
     await elo(page, 'Compartilhar').click();
     await alterar(page, `Bia ${COMPRIDO}`).click();
     await medir();
@@ -855,11 +885,13 @@ for (const [largura, fonte] of [[390, 16], [360, 16], [320, 16], [320, 32]] as c
     await expect(alterar(page, `Bia ${COMPRIDO}`)).toBeFocused();
     await medir();
     await botao(page, 'Voltar').click();
+    await abrirMenu(page);
     await elo(page, 'Duplicar lista').click();
     await expect(botao(page, 'Duplicar')).toBeVisible();
     await medir();
     await botao(page, 'Voltar').click();
     await respirar(page);
+    await abrirMenu(page);
     await botao(page, 'Arquivar lista').click();
     await expect(botao(page, 'Desarquivar')).toBeVisible();
     await medir();

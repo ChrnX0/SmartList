@@ -87,7 +87,7 @@ Faça em **cada celular** que já usou o app, um por um. **Não pule: o que não
 1. No Chrome do celular, abra o endereço novo. → O **SmartList**.
 2. Toque nos três pontos > **Install and create shortcut** > **Install**. → O ícone novo.
 3. Abra pelo ícone e toque em **Entrar com Google**. → As mesmas listas: elas ficam no servidor.
-4. Abra uma lista e toque em **Receber avisos**, se quiser. → "Avisos ligados".
+4. Abra uma lista e toque em **⋯** > **Receber avisos**, se quiser. → "Avisos ligados".
 
 ## 7. Mandar o endereço antigo para o novo (opcional)
 

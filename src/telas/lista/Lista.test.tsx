@@ -62,6 +62,7 @@ vi.mock('../../dados/useItens', () => ({
 vi.mock('../../dados/listas', () => ({
   useListas: () => { useSyncExternalStore((f) => { banco.avisar.add(f); return () => banco.avisar.delete(f); }, () => banco.versao); return banco.listas; },
   useListasRef: () => banco.refs, useSituacaoListas: () => banco.situacaoListas, useEspacos: () => banco.espacos,
+  salvarEstrutura: (l: Lista, novo: Pick<Lista, 'campos'>) => banco.gravou.push(['campos', l.id, novo.campos.filter((c) => c.opcoes?.length).map((c) => [c.id, c.opcoes])]),
   mudarDeEspaco: (l: Lista, e: { id: string }) => banco.gravou.push(['espaco', l.id, e.id]),
   renomearLista: (l: Lista, nome: string) => banco.gravou.push(['nome', l.id, nome]),
   arquivarLista: (l: Lista, valor: boolean) => {
@@ -978,10 +979,79 @@ test('incluir item: exige o nome, recusa quantidade inválida e grava o que foi 
   expect(screen.getByText('Digite um número, como 2 ou 2,5.')).toBeTruthy();
   expect(banco.gravou).toEqual([]);
   escrever('Quantidade', '2,5');
-  escrever('Unidade', 'caixa B');
+  fireEvent.click(botao('caixa B'));
   fireEvent.click(botao('Incluir item'));
   expect(banco.gravou).toEqual([['criacao', { valores: { produto: 'Uva' }, pedida: 2500, unidade: 'caixa B', dataPedido: '2026-12-23' }]]);
-  expect(aviso()).toContain('Uva incluído');
+  // A folha continua aberta para o próximo, com a mesma unidade.
+  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe('Uva entrou na lista');
+  expect([campo('Produto').value, campo('Quantidade').value]).toEqual(['', '1']);
+  expect(botao('caixa B').getAttribute('aria-pressed')).toBe('true');
+  expect(document.activeElement).toBe(campo('Produto'));
+  fireEvent.click(botao('Fechar')); // nada por salvar: fecha sem perguntar
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('tipo e subtipo são criados ali mesmo, por quem edita e sem opção nenhuma na lista, e ficam para o próximo item', () => {
+  banco.itens = [];
+  abrir();
+  fireEvent.click(botao('Novo item'));
+  expect(document.activeElement).toBe(campo('Novo em Tipo'));
+  escrever('Novo em Tipo', ' Picolé ');
+  fireEvent.keyDown(campo('Novo em Tipo'), { key: 'Enter' });
+  expect(botao('Picolé').getAttribute('aria-pressed')).toBe('true');
+  escrever('Novo em Subtipo', 'Skimos');
+  fireEvent.blur(campo('Novo em Subtipo')); // foi direto para o nome, sem tocar em "Criar"
+  escrever('Produto', 'Coco');
+  fireEvent.click(botao('Incluir item'));
+  escrever('Produto', 'Uva');
+  passar(600);
+  fireEvent.click(botao('Incluir item'));
+  expect(banco.gravou.map((g) => (g[1] as Item).valores)).toEqual([{ tipo: 'Picolé', subtipo: 'Skimos', produto: 'Coco' }, { tipo: 'Picolé', subtipo: 'Skimos', produto: 'Uva' }]);
+  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe('Uva entrou na lista (2 até agora)');
+});
+
+test('quem organiza guarda também na lista a opção que criou; a que já existe não se repete', () => {
+  abrir({ papel: 'organizador' });
+  fireEvent.click(botao('Novo item'));
+  fireEvent.click(botao('Criar em Tipo'));
+  escrever('Novo em Tipo', 'picole'); // já existe, escrito de outro jeito
+  fireEvent.click(botao('Criar em Tipo'));
+  expect(botao('Picolé').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(botao('Criar em Tipo'));
+  escrever('Novo em Tipo', 'Açaí');
+  fireEvent.click(botao('Criar em Tipo'));
+  escrever('Produto', 'Puro');
+  fireEvent.click(botao('Incluir item'));
+  expect(banco.gravou.map((g) => g[0])).toEqual(['campos', 'criacao']);
+  expect(banco.gravou[0]).toEqual(['campos', 'l1', [['tipo', ['Açaí']]]]);
+});
+
+test('"Incluir em" no fim do grupo já começa com o tipo dele, e fechar sem escrever não pergunta nada', () => {
+  abrir();
+  fireEvent.click(screen.getAllByRole('button', { name: /^Incluir em/ })[0]!);
+  expect(botao('Picolé').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(botao('Fechar'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  cleanup();
+  abrir({ papel: 'baixa' });
+  expect(screen.queryByRole('button', { name: /^Incluir em/ })).toBeNull();
+});
+
+test('toque duplo em "Incluir item" inclui um só; [−] e [+] mudam a quantidade e não passam de 1', () => {
+  abrir();
+  fireEvent.click(botao('Novo item'));
+  escrever('Produto', 'Uva');
+  fireEvent.click(botao('Mais um'));
+  fireEvent.click(botao('Mais um'));
+  fireEvent.click(botao('Menos um'));
+  expect(campo('Quantidade').value).toBe('2');
+  passar(600);
+  tocar(botao('Incluir item'), 1, 700);
+  fireEvent.click(botao('Menos um'));
+  expect(campo('Quantidade').value).toBe('1');
+  tocar(botao('Incluir item'), 2, 700);
+  expect(banco.gravou).toHaveLength(1);
+  expect(screen.queryByText(/^Preencha Produto/)).toBeNull();
 });
 
 const abrirEditor = (nome: string) => { fireEvent.click(falta(nome)); fireEvent.click(botao('Editar item')); };
@@ -1073,7 +1143,7 @@ test('cada tipo de campo grava o valor certo, e número inválido nunca vira zer
   fireEvent.click(botao('Incluir item'));
   expect(screen.getByText('Digite um número, como 2 ou 2,5.')).toBeTruthy();
   escrever('Código', '0');
-  escrever('Local', 'Loja');
+  fireEvent.click(botao('Loja'));
   escrever('Entrega', '2027-01-12');
   escrever('Responsável', 'C');
   escrever('Urgente', 'nao');
@@ -1119,10 +1189,11 @@ test('leitor só lê', () => {
 
 test('só quem organiza vê o caminho para os campos', () => {
   abrir({ papel: 'organizador' });
+  abrirMenu();
   expect(screen.getByRole('link', { name: 'Editar campos' }).getAttribute('href')).toBe('/lista/l1/campos');
   cleanup();
   abrir();
-  expect(screen.queryByRole('link', { name: 'Editar campos' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Opções da lista' })).toBeNull();
 });
 
 test('excluídos e histórico só são buscados quando a pessoa abre', () => {
@@ -1160,10 +1231,10 @@ test('histórico: conta quem fez o quê, e "baixa" desfaz só a própria', () =>
 test('sem itens, explica como incluir o primeiro; quem não pode incluir não recebe essa instrução', () => {
   banco.itens = [];
   abrir();
-  expect(screen.getByText(/Toque em \+/)).toBeTruthy();
+  expect(screen.getByText(/Toque em Novo item/)).toBeTruthy();
   cleanup();
   abrir({ papel: 'baixa' });
-  expect(screen.queryByText(/Toque em \+/)).toBeNull();
+  expect(screen.queryByText(/Toque em Novo item/)).toBeNull();
   expect(screen.getByText(/ainda não tem itens/)).toBeTruthy();
 });
 
@@ -1277,9 +1348,11 @@ test('histórico: o segundo toque de um toque duplo em "Desfazer" não cai no "D
 
 // ---------- Compartilhar, duplicar e arquivar ----------
 
-const acoes = () => screen.queryAllByRole('list', { name: 'Ações da lista' }).flatMap((l) => within(l).getAllByRole('listitem')).map((l) => l.textContent);
+/** As ações ficam atrás do ⋯, que só aparece para quem pode alguma. */
+function abrirMenu() { const b = screen.queryByRole('button', { name: 'Opções da lista' }); if (b) fireEvent.click(b); }
+const acoes = () => (abrirMenu(), screen.queryAllByRole('list', { name: 'Ações da lista' }).flatMap((l) => within(l).getAllByRole('listitem')).map((l) => l.textContent));
 const arquivarPorFora = (valor = true) => act(() => { banco.listas = (banco.listas as Lista[]).map((l) => ({ ...l, arquivada: valor })); publicar(); });
-const MUDAM = /^(Baixa de tudo|Diminuir|Aumentar|Restaurar|Novo item|Desfazer|Excluídos|Recuperar)|Dar baixa em parte|Editar$/;
+const MUDAM = /^(Baixa de tudo|Diminuir|Aumentar|Restaurar|Novo item|Incluir em|Desfazer|Excluídos|Recuperar)|Dar baixa em parte|Editar$/;
 const queMudam = () => screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent!).filter((n) => MUDAM.test(n));
 
 test('as ações da lista: cada um vê só o que pode', () => {
@@ -1306,7 +1379,7 @@ test('as ações da lista: cada um vê só o que pode', () => {
 
 test('mudar o nome da lista: grava uma vez, o segundo toque não abre de novo, e arquivada por outra pessoa a folha fecha', () => {
   abrir({ papel: 'organizador' });
-  const botao = () => screen.getByRole('button', { name: 'Mudar nome da lista' });
+  const botao = () => { abrirMenu(); return screen.getByRole('button', { name: 'Mudar nome da lista' }); };
   const campo = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Nome da lista' });
   tocar(botao(), 1, 60);
   expect(campo().value).toBe('Pedido Loja A');
@@ -1316,7 +1389,7 @@ test('mudar o nome da lista: grava uma vez, o segundo toque não abre de novo, e
   fireEvent.change(campo(), { target: { value: 'Pedido Loja B' } });
   passar(600);
   tocar(screen.getByRole('button', { name: 'Salvar' }), 1, 60);
-  tocar(botao(), 1, 60);
+  tocar(screen.getByRole('button', { name: 'Opções da lista' }), 2, 60);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(banco.gravou).toEqual([['nome', 'l1', 'Pedido Loja B']]);
 
@@ -1333,7 +1406,7 @@ test('mudar de espaço: diz quem ganha e quem perde antes de gravar, e o segundo
   const espaco = (id: string, nome: string, papeis: object, arquivado = false) => ({ id, nome, ordem: 1, papeis, criadores: [], arquivado });
   banco.espacos = [espaco('s1', 'Loja A', { B: 'editor' }), espaco('s2', 'Fábrica', { C: 'leitor' }), espaco('s3', 'Antigo', {}, true), espaco('s4', 'Vazio', { B: 'leitor' })];
   abrir({ papel: 'organizador', l: { ...PEDIDO, espacoId: 's1', papeisEspaco: { B: 'editor' } } });
-  const botao = () => screen.getByRole('button', { name: 'Mudar de espaço' });
+  const botao = () => { abrirMenu(); return screen.getByRole('button', { name: 'Mudar de espaço' }); };
   const folha = () => within(screen.getByRole('dialog', { name: 'Mudar de espaço' }));
   tocar(botao(), 1, 60);
   expect(folha().getAllByRole('radio').map((r) => [r.closest('label')!.textContent, (r as HTMLInputElement).checked])).toEqual([['Loja AEspaço atual', true], ['Fábrica', false], ['Vazio', false]]);
@@ -1346,7 +1419,7 @@ test('mudar de espaço: diz quem ganha e quem perde antes de gravar, e o segundo
   expect(folha().queryByText(/^Deixa de ver/)).toBeNull();
   fireEvent.click(folha().getByRole('radio', { name: 'Fábrica' }));
   tocar(folha().getByRole('button', { name: 'Salvar' }), 1, 60);
-  tocar(botao(), 1, 60);
+  tocar(screen.getByRole('button', { name: 'Opções da lista' }), 2, 60);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(banco.gravou).toEqual([['espaco', 'l1', 's2']]);
 
@@ -1362,6 +1435,7 @@ test('mudar de espaço: diz quem ganha e quem perde antes de gravar, e o segundo
 test('sem outro espaço para onde ir, a folha diz o que fazer', () => {
   banco.espacos = [{ id: 's1', nome: 'Loja A', ordem: 1, papeis: {}, criadores: [], arquivado: false }];
   abrir({ papel: 'organizador', l: { ...PEDIDO, espacoId: 's1' } });
+  abrirMenu();
   fireEvent.click(screen.getByRole('button', { name: 'Mudar de espaço' }));
   expect(screen.getByText('Não há outro espaço em uso. Crie um no início e volte aqui.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
@@ -1379,6 +1453,7 @@ test.each(['organizador', 'editor', 'baixa', 'leitor'] as const)('arquivada só 
 
 test('arquivar e desarquivar: a tela muda na hora, o foco vai para o título e o toque duplo não desfaz', () => {
   abrir({ papel: 'organizador' });
+  abrirMenu();
   tocar(screen.getByRole('button', { name: 'Arquivar lista' }), 1, 60);
   expect(queMudam()).toEqual([]);
   expect(document.activeElement!.id).toBe('titulo');

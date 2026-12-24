@@ -17,7 +17,7 @@ export function Excluidos({ itens, aberto, situacao, conectado, nome, quem, aoAb
     : chegou ? (itens.length === 0 ? 'Nenhum item excluído.' : null)
     : conectado ? 'Carregando os itens excluídos…' : 'Sem internet, não dá para ver os itens excluídos que ainda não estão neste aparelho.';
   return (
-    <Grupo nome="Excluídos" total={aberto && chegou ? itens.length : undefined} nivel={1} abertoNoInicio={false} aoMudar={aoAbrir}>
+    <Grupo nome="Excluídos" total={aberto && chegou ? itens.length : undefined} nivel={2} abertoNoInicio={false} aoMudar={aoAbrir}>
       <Bloco>
         {aberto && texto && <p role="status" className={linhas.linha}>{texto}</p>}
         {aberto && itens.length > 0 && (

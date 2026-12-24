@@ -1,7 +1,7 @@
 // A tela da lista com o banco de verdade (emulador): o que é gravado, o que volta e o que acontece sem internet.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { collection, doc, getDocs, query, setDoc, where, type DocumentData } from 'firebase/firestore';
-import { abrir, botao, elo, espaco, itemDe, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, TEXTO, titulo, tudoEnviado } from './apoio';
+import { abrir, botao, elo, espaco, itemDe, incluirEFechar, ler, lista, membro, montar, mudar, PEDIDO, pessoa, semInternet, semRegras, TEXTO, titulo, tudoEnviado } from './apoio';
 
 const linha = (page: Page, nome: string) => page.getByRole('listitem', { name: nome, exact: true });
 const numero = (page: Page, nome: string) => page.getByRole('button', { name: new RegExp(`^${nome}[,:.].*falta`) });
@@ -260,6 +260,7 @@ test.describe('com o dedo', () => {
     await numero(page, 'Produto 00').tap();
     await botao(page, 'Editar item').tap();
     await page.getByRole('textbox', { name: 'Quantidade' }).fill('7');
+    await page.waitForTimeout(500); // "Salvar" fica preso no pé, onde estava "Editar item"
     await duplo('Salvar');
     await expect(botao(page, /^Produto 00(, [^:]+)?: faltam 7/)).toBeVisible();
     await page.waitForTimeout(500);
@@ -297,25 +298,25 @@ test.describe('com o dedo', () => {
 test('lista sem agrupamento não mostra cabeçalho vazio', async ({ page }) => {
   await comLista(page, { i1: itemDe('B', { produto: 'Morango' }, 2), i2: itemDe('B', { produto: 'Uva' }) }, { mais: { agrupamento: [] } });
   await expect(linha(page, 'Morango')).toBeVisible();
-  await expect(page.locator('main').getByRole('heading')).toHaveText(['Pedido da semana', 'Excluídos', 'Avisos']);
+  await expect(page.locator('main').getByRole('heading')).toHaveText(['Pedido da semana', 'Excluídos']);
 });
 
 test('lista sem itens explica como incluir; o primeiro item criado sem internet fica depois de recarregar e é aceito', async ({ page }) => {
   const { e } = await comLista(page, {}, { mais: { campos: PEDIDO.map((c) => (c.id === 'tipo' ? { ...c, opcoes: ['Picolé', 'Massa'] } : c)) } });
-  await expect(page.getByText('Esta lista ainda não tem itens. Toque em + no alto da tela para incluir o primeiro.')).toBeVisible();
+  await expect(page.getByText('Esta lista ainda não tem itens. Toque em Novo item para incluir o primeiro. Tipo e Subtipo você cria ali mesmo, escrevendo.')).toBeVisible();
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await expect(page.getByText(/^Esta lista ainda não tem itens/)).toBeVisible();
   await semInternet(page, true);
   await botao(page, 'Novo item').click();
-  await expect(page.getByRole('textbox', { name: 'Produto' })).toBeFocused();
   await botao(page, 'Incluir item').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Preencha Produto' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Produto' }).fill('Morango');
-  await page.getByRole('combobox', { name: 'Tipo', exact: true }).selectOption('Picolé');
+  await botao(page, 'Picolé').click();
+  await page.getByRole('textbox', { name: 'Novo em Subtipo' }).fill('Tradicionais'); // criado na hora, sem apertar "Criar"
   await page.getByRole('textbox', { name: 'Quantidade' }).fill('2,5');
-  await page.getByRole('combobox', { name: 'Unidade' }).selectOption('caixa A');
-  await botao(page, 'Incluir item').click();
+  await botao(page, 'caixa A').click();
+  await incluirEFechar(page);
   await expect(botao(page, /^Morango(, [^:]+)?: faltam 2,5\./)).toBeVisible();
   await page.reload();
   await expect(botao(page, /^Morango(, [^:]+)?: faltam 2,5/)).toBeVisible();
@@ -323,7 +324,7 @@ test('lista sem itens explica como incluir; o primeiro item criado sem internet 
   await tudoEnviado(page);
   await expect(page.getByText(/não foi aceita/)).toBeHidden();
   const itens = await semRegras(async (b) => (await getDocs(collection(b, `${e}/listas/l1/itens`))).docs.map((d) => d.data()));
-  expect(itens).toEqual([expect.objectContaining({ valores: { produto: 'Morango', tipo: 'Picolé' }, pedida: 2500, baixada: 0, unidade: 'caixa A' })]);
+  expect(itens).toEqual([expect.objectContaining({ valores: { produto: 'Morango', tipo: 'Picolé', subtipo: 'Tradicionais' }, pedida: 2500, baixada: 0, unidade: 'caixa A' })]);
 });
 
 test('editar a data grava só esse campo, e o histórico conta com dia e mês', async ({ page }) => {

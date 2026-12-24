@@ -2,7 +2,7 @@
 // O servidor também é o de verdade: ver servidor.ts.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { abrir, botao, elo, ler, pessoa, semInternet, semRegras, titulo, tudoEnviado } from './apoio';
+import { abrir, abrirMenu, botao, elo, fecharFolha, incluirEFechar, ler, pessoa, semInternet, semRegras, titulo, tudoEnviado } from './apoio';
 import { ligarServidor } from './servidor';
 
 const folha = (page: Page) => page.getByRole('dialog');
@@ -75,14 +75,19 @@ test('um dia real: do cadastro ao pedido seguinte', async ({ page: ana, browser 
   await criarEspaco(ana, 'Fábrica');
   await criarEspaco(ana, 'Loja A');
   await criarLista(ana, 'Fábrica', 'Lista vazia', 'Produtos');
+  await botao(ana, 'Novo item').click();
   for (const sabor of ['Morango', 'Uva', 'Coco']) {
-    await botao(ana, 'Novo item').click();
     await caixa(ana, 'Nome').fill(sabor);
-    await botao(ana, 'Incluir item').click();
-    await expect(linha(ana, sabor)).toBeVisible();
+    await botao(ana, 'Incluir item').click(); // a folha continua aberta para o próximo
+    await expect(folha(ana).getByRole('status')).toContainText(sabor);
+    await expect(caixa(ana, 'Nome')).toBeFocused();
+    await respirar(ana);
   }
+  await fecharFolha(ana);
+  for (const sabor of ['Morango', 'Uva', 'Coco']) await expect(linha(ana, sabor)).toBeVisible();
   await botao(ana, 'Voltar').click();
   await criarLista(ana, 'Loja A', 'Pedido de loja', PEDIDO);
+  await abrirMenu(ana);
   await elo(ana, 'Editar campos').click();
   await botao(ana, 'Puxar produtos de outra lista').click();
   await botao(ana, 'Produtos').click();
@@ -90,6 +95,7 @@ test('um dia real: do cadastro ao pedido seguinte', async ({ page: ana, browser 
   await expect(titulo(ana, PEDIDO)).toBeVisible();
 
   // ---------- Quem vê o quê ----------
+  await abrirMenu(ana);
   await elo(ana, 'Compartilhar').click();
   await darPapel(ana, 'Loja', 'Editor');
   await darPapel(ana, 'Fábrica', 'Só dá baixa');
@@ -108,7 +114,7 @@ test('um dia real: do cadastro ao pedido seguinte', async ({ page: ana, browser 
     await botao(loja.page, 'Novo item').click();
     await loja.page.getByRole('combobox', { name: 'Produto' }).selectOption(sabor);
     await caixa(loja.page, 'Quantidade').fill(quanto);
-    await botao(loja.page, 'Incluir item').click();
+    await incluirEFechar(loja.page);
     await expect(linha(loja.page, sabor)).toBeVisible();
   }
   await elo(fabrica.page, PEDIDO).click();
@@ -155,6 +161,7 @@ test('um dia real: do cadastro ao pedido seguinte', async ({ page: ana, browser 
   // ---------- O pedido seguinte ----------
   await botao(ana, 'Voltar').click();
   await elo(ana, PEDIDO).click();
+  await abrirMenu(ana);
   await elo(ana, 'Duplicar lista').click();
   await caixa(ana, 'Nome da lista nova').fill('Pedido seguinte');
   await respirar(ana);

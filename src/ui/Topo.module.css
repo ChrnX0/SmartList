@@ -15,6 +15,11 @@
   overflow-wrap: anywhere;
 }
 
+/* O foco começa aqui para o leitor de tela; não é um botão, então não leva a moldura. */
+.topo h1:focus {
+  outline: none;
+}
+
 .topo button {
   flex: none;
   box-sizing: border-box;
@@ -30,8 +35,7 @@
   cursor: pointer;
 }
 
-/* O botão do canto: o ícone termina junto da beira dos blocos. */
-.topo h1 + button {
+/* Os botões do canto: o ícone termina junto da beira dos blocos. */
+.topo h1 ~ button {
   padding: 0;
-  color: var(--cor-destaque);
 }

@@ -39,7 +39,7 @@ Para quem vai usar o app. Leia **Para todos** e depois só a parte do seu trabal
 
 ### Receber avisos
 
-1. Abra uma lista e vá até **Avisos**. → A explicação e o botão.
+1. Abra uma lista, toque no **⋯** do alto e vá até **Avisos**. → A explicação e o botão.
 2. Toque em **Receber avisos** e em **Permitir**. → "Avisos ligados". O celular avisa quando alguém incluir um item ou der baixa nas suas listas.
 3. Para calar uma lista só, toque em **Parar avisos desta lista**. → As outras continuam avisando.
 
@@ -57,13 +57,13 @@ Ao terminar, volte ao início e toque em **Sair**. → As suas listas saem do ap
 Você precisa ser **Editor** da lista.
 
 1. Abra a lista do pedido. → Os itens que ainda faltam.
-2. Toque no **+** do alto. → A folha **Novo item**.
-3. Escolha o produto, digite a **Quantidade** e toque em **Incluir item**. → O item na lista.
+2. Toque em **Novo item**, no pé da tela. → A folha **Novo item**.
+3. Toque no tipo e no subtipo, ou em **Criar** para escrever um que ainda não existe. Preencha o produto e a **Quantidade** e toque em **Incluir item**. → O item na lista, e a folha pronta para o próximo, com o mesmo tipo. Terminou? Toque em **Fechar**.
 4. Para mudar a quantidade, toque em **−** ou **+** na linha. → O número muda.
 5. Para mudar outra coisa, toque no nome do item e em **Editar item**. Troque e toque em **Salvar**. → O item corrigido.
 6. Para tirar um item, faça o mesmo e toque em **Excluir item**. → Ele vai para **Excluídos**, de onde volta em **Recuperar**.
 
-**O próximo pedido igual:** se você tiver a opção **Duplicar lista**, toque nela, dê um nome, deixe **Levar os itens** marcado e toque em **Duplicar**. → Uma lista nova, com tudo por entregar. Se a opção não aparecer, peça a quem organiza.
+**O próximo pedido igual:** se o **⋯** do alto tiver **Duplicar lista**, toque nela, dê um nome, deixe **Levar os itens** marcado e toque em **Duplicar**. → Uma lista nova, com tudo por entregar. Se a opção não aparecer, peça a quem organiza.
 
 ## Para a fábrica: dar baixa
 
@@ -93,13 +93,13 @@ Você precisa de **Só dá baixa** ou **Editor**.
 
 ### Lista de produtos e pedido
 
-1. No espaço, toque em **Criar lista** > **Lista vazia**, dê o nome `Produtos` e toque em **Criar lista**. → A lista aberta. Inclua os produtos com o **+**.
+1. No espaço, toque em **Criar lista** > **Lista vazia**, dê o nome `Produtos` e toque em **Criar lista**. → A lista aberta. Inclua os produtos em **Novo item**.
 2. Volte. No espaço da loja, toque em **Criar lista** > **Pedido de loja**, dê o nome e toque em **Criar lista**. → O pedido aberto.
-3. Toque em **Editar campos** > **Puxar produtos de outra lista**, escolha `Produtos` e toque em **Salvar campos**. → O pedido passa a oferecer os seus produtos. Mudar um nome em Produtos muda em todos os pedidos.
+3. Toque em **⋯** > **Editar campos** > **Puxar produtos de outra lista**, escolha `Produtos` e toque em **Salvar campos**. → O pedido passa a oferecer os seus produtos. Mudar um nome em Produtos muda em todos os pedidos.
 
 ### Dar acesso
 
-1. Na lista, toque em **Compartilhar**. → **Quem tem acesso**, com todas as pessoas.
+1. Na lista, toque em **⋯** > **Compartilhar**. → **Quem tem acesso**, com todas as pessoas.
 2. Na pessoa, toque em **Alterar**, escolha e toque em **Salvar**. → O acesso embaixo do nome.
 
 | Opção | O que a pessoa faz |
@@ -120,5 +120,5 @@ Você precisa de **Só dá baixa** ou **Editor**.
 
 ### Encerrar
 
-1. Pedido terminado? Na lista, toque em **Arquivar lista**. → Ela sai do início e fica em **Arquivadas**, só para leitura. **Desarquivar** traz de volta.
+1. Pedido terminado? Na lista, toque em **⋯** > **Arquivar lista**. → Ela sai do início e fica em **Arquivadas**, só para leitura. **Desarquivar** traz de volta.
 2. Alguém saiu da equipe? Em **Pessoas**, toque em **Alterar** > **Remover da empresa** > **Remover**. → A pessoa perde o acesso a tudo.

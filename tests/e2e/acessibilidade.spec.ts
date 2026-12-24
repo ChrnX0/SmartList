@@ -1,7 +1,7 @@
 // O app para quem não vê bem ou não usa o toque: conferência automática (axe) e a lista inteira só com o teclado.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { abrir, abrirPedido, botao, elo, espaco, itemDe, ler, lista, membro, montar, pessoa, titulo, tudoEnviado } from './apoio';
+import { abrir, abrirMenu, abrirPedido, botao, elo, espaco, fecharFolha, itemDe, ler, lista, membro, montar, pessoa, titulo, tudoEnviado } from './apoio';
 
 const folha = (page: Page) => page.getByRole('dialog');
 const respirar = (page: Page) => page.waitForTimeout(550);
@@ -44,8 +44,12 @@ for (const tema of ['light', 'dark'] as const) {
 
     test('lista, com a parte Avisos, os concluídos e cada folha', async ({ page }) => {
       await abrirPedido(page);
-      await expect(titulo(page, 'Avisos')).toBeVisible();
       await conferir(page, 'lista');
+      await abrirMenu(page);
+      await expect(titulo(page, 'Avisos')).toBeVisible();
+      await conferir(page, 'opções da lista');
+      await fecharFolha(page);
+      await respirar(page);
       await page.getByRole('button', { name: /^Concluídos/ }).click();
       await expect(botao(page, 'Restaurar Abacaxi')).toBeVisible();
       await conferir(page, 'concluídos');
@@ -144,6 +148,9 @@ test('a lista inteira só com o teclado: abrir, incluir, mudar o pedido, dar bai
   await tecla('Enter', 'continuar editando');
   await irAte(page, 'Incluir item');
   await tecla('Enter', 'incluir');
+  await expect(page.getByRole('textbox', { name: 'Produto' })).toBeFocused(); // pronta para o próximo
+  await expect(folha(page).getByRole('status')).toContainText('Coco');
+  await page.keyboard.press('Escape');
   await expect(folha(page)).toBeHidden();
   await expect(botao(page, /^Coco(, [^:]+)?: falta/)).toBeVisible();
   await focoVisivel(page, 'depois de incluir');

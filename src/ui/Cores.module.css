@@ -1,0 +1,9 @@
+/* As oito cores das opções. Quem escolhe o número é `corDaOpcao`, em dominio/opcoes.ts. */
+.cor0 { color: var(--cor-sabor-0-letra); background: var(--cor-sabor-0); }
+.cor1 { color: var(--cor-sabor-1-letra); background: var(--cor-sabor-1); }
+.cor2 { color: var(--cor-sabor-2-letra); background: var(--cor-sabor-2); }
+.cor3 { color: var(--cor-sabor-3-letra); background: var(--cor-sabor-3); }
+.cor4 { color: var(--cor-sabor-4-letra); background: var(--cor-sabor-4); }
+.cor5 { color: var(--cor-sabor-5-letra); background: var(--cor-sabor-5); }
+.cor6 { color: var(--cor-sabor-6-letra); background: var(--cor-sabor-6); }
+.cor7 { color: var(--cor-sabor-7-letra); background: var(--cor-sabor-7); }

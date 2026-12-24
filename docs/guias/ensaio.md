@@ -66,10 +66,10 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 
 1. Celular 1: **Criar espaço**, nome `Fábrica`, **Criar**. Repita com `Loja A`. → Os dois espaços na tela.
 2. No espaço Fábrica: **Criar lista** > **Lista vazia**, nome `Produtos`, **Criar lista**. → A lista aberta.
-3. Toque no **+**, digite `Morango` e toque em **Incluir item**. Repita com `Uva` e `Coco`. → Três itens.
+3. Toque em **Novo item**, digite `Morango` e toque em **Incluir item**. A folha continua aberta: repita com `Uva` e `Coco` e toque em **Fechar**. → Três itens.
 4. Volte. No espaço Loja A: **Criar lista** > **Pedido de loja**, nome `Pedido · Loja A`, **Criar lista**. → A lista aberta.
-5. **Editar campos** > **Puxar produtos de outra lista** > **Produtos** > **Salvar campos**. → De volta ao pedido.
-6. **Compartilhar**. Em Loja A, **Alterar** > **Editor** > **Salvar**. Na Fábrica, **Alterar** > **Só dá baixa** > **Salvar**. → O papel aparece embaixo de cada nome.
+5. **⋯** > **Editar campos** > **Puxar produtos de outra lista** > **Produtos** > **Salvar campos**. → De volta ao pedido.
+6. **⋯** > **Compartilhar**. Em Loja A, **Alterar** > **Editor** > **Salvar**. Na Fábrica, **Alterar** > **Só dá baixa** > **Salvar**. → O papel aparece embaixo de cada nome.
 7. Olhe os celulares 2 e 3. → Em segundos, `Pedido · Loja A` aparece sozinho. **É a prova de que as funções estão trabalhando.** `Produtos` não aparece para eles.
 8. Celular 2: abra o pedido e toque no **+**. → Morango, Uva e Coco na escolha de **Produto**. Toque em **Fechar**.
 
@@ -78,7 +78,7 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 ## 4. Modo avião
 
 1. Celular 2, com o pedido aberto: ligue o modo avião e confira se o Wi-Fi desligou. → "Sem conexão" no alto.
-2. Peça 10 de Morango, 4 de Uva e 6 de Coco, com o **+**. → Os três na lista, e "Sem conexão · 3 alterações pendentes" no alto.
+2. Peça 10 de Morango, 4 de Uva e 6 de Coco, em **Novo item**. → Os três na lista, e "Sem conexão · 3 alterações pendentes" no alto.
 3. Feche o app, tirando-o dos recentes, e abra de novo pelo ícone. → Os três pedidos continuam lá, e "Sem conexão · 3 alterações pendentes" continua no alto.
 4. Olhe o celular 3. → Os pedidos ainda não chegaram.
 5. Desligue o modo avião no celular 2, com o app aberto. → O aviso do alto some, e os três itens aparecem no celular 3.
@@ -92,7 +92,7 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 
 ## 5. Avisos no Android
 
-1. Celular 2, com o pedido aberto: em **Avisos**, toque em **Receber avisos** e em **Permitir**. → "Avisos ligados".
+1. Celular 2, com o pedido aberto: toque no **⋯** do alto, em **Receber avisos** e em **Permitir**. → "Avisos ligados".
 2. Feche o app. No celular 1, inclua um item no pedido. → O aviso chega ao celular 2 em segundos.
 3. Toque no aviso. → O app abre na lista certa.
 4. Feche o app de novo. No celular 1, inclua três itens seguidos. → Um aviso só, "3 novidades em…".
@@ -107,7 +107,7 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 **Por quê:** é a operação que mais exige das regras do banco. No banco de mentira passou; falta o de verdade.
 
 1. Celular 1: no pedido, inclua itens até ter 20. Podem repetir o produto. → 20 itens, contando os concluídos.
-2. Toque em **Duplicar lista**. → A tela com **Nome da lista nova**.
+2. Toque em **⋯** > **Duplicar lista**. → A tela com **Nome da lista nova**.
 3. Digite `Teste de 20`, deixe **Levar os itens** marcado e toque em **Duplicar**. → A lista nova.
 4. Espere o aviso do alto sumir e conte os itens no celular 2. → 20 itens, sem nada baixado. Pode levar alguns segundos.
 
@@ -154,7 +154,7 @@ Os testes automáticos usam um Firebase de mentira e um Chrome de computador. S�
 
 Faça depois de repetir a parte 2 no endereço novo e antes de convidar a equipe. Os itens 1 a 4 são no celular 1.
 
-1. Abra cada lista do ensaio (`Pedido · Loja A`, `Teste de 20` e `Produtos`) e toque em **Arquivar lista**. → Elas saem do início e ficam em **Arquivadas**. Nada é apagado.
+1. Abra cada lista do ensaio (`Pedido · Loja A`, `Teste de 20` e `Produtos`) e toque em **⋯** > **Arquivar lista**. → Elas saem do início e ficam em **Arquivadas**. Nada é apagado.
 2. No espaço `Fábrica`, toque em **Compartilhar** > **Arquivar espaço** e volte. Repita com o espaço `Loja A`. → Os dois saem do início. Por quê: a equipe vai criar os dela, e haveria dois com o mesmo nome.
 3. No início, em **Pessoas**, ache a conta que fez a Loja A e toque em **Alterar** > **Remover da empresa** > **Remover**. → Ela sai da lista de pessoas.
 4. Repita com a conta que fez a Fábrica. → Em **Pessoas**, só você.

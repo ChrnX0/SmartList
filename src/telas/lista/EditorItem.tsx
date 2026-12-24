@@ -1,25 +1,43 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { hoje } from '../../dados/itens';
 import { ativos, textoSemAcesso } from '../../dominio/estrutura';
+import { corDaOpcao, opcoesDe, ordemDePreencher } from '../../dominio/opcoes';
 import { tituloItem } from '../../dominio/item';
 import { estaVazio } from '../../dominio/nome';
-import { lerNumero, lerQuantidade, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
-import type { Campo as CampoLista, Item, Membro, Valor } from '../../dominio/tipos';
+import { lerNumero, lerQuantidade, MAXIMO_MILESIMOS, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
+import type { Campo as CampoLista, Item, Lista, Membro, Valor } from '../../dominio/tipos';
 import { Botao } from '../../ui/Botao';
 import { Campo, Escolha } from '../../ui/Campo';
+import { Icone } from '../../ui/Icone';
+import { Opcoes } from '../../ui/Opcoes';
 import estilos from '../inicio/Inicio.module.css';
-import { NUMERO_INVALIDO, SEM_PESSOA, type Nomes } from './textos';
+import doItem from './EditorItem.module.css';
+import { mostrarData, NUMERO_INVALIDO, SEM_PESSOA, type Nomes } from './textos';
 
 /** O que a pessoa digitou por cima do que havia. `visto`: o valor quando ela começou a mudar aquele campo. */
 export interface RascunhoItem {
   id: string | null; // nulo: item novo
   campos: Record<string, { visto: string; texto: string }>;
+  /** Os nomes dos que já foram incluídos sem fechar a folha, do último para o primeiro. */
+  incluidos?: string[];
 }
 export const mudou = (r: RascunhoItem): boolean => Object.values(r.campos).some((c) => c.texto !== c.visto);
 export type DadosItem = Pick<Item, 'valores' | 'pedida' | 'unidade' | 'dataPedido'>;
 
 // O que não é campo da lista. O "#" não aparece em nenhum `id` de campo.
 const [PEDIDA, UNIDADE, DATA] = ['#pedida', '#unidade', '#data'];
+
+/** Um item novo que já começa com alguns campos preenchidos. Eles não contam como mudança: fechar não pergunta nada. */
+export const comecarCom = (valores: Record<string, string>): RascunhoItem =>
+  ({ id: null, campos: Object.fromEntries(Object.entries(valores).map(([id, texto]) => [id, { visto: texto, texto }])) });
+
+/** O próximo item depois de incluir um: o grupo, a unidade e a data ficam, porque quase sempre se repetem. */
+export function proximo(r: RascunhoItem, lista: Pick<Lista, 'agrupamento'>, incluido: string): RascunhoItem {
+  const ficam = [UNIDADE, DATA, ...lista.agrupamento.filter((n) => !n.campoRefId).map((n) => n.campoId)] as string[];
+  const valores = Object.fromEntries(Object.entries(r.campos).filter(([id]) => ficam.includes(id)).map(([id, c]) => [id, c.texto]));
+  return { ...comecarCom(valores), incluidos: [incluido, ...(r.incluidos ?? [])] };
+}
+
 const VAZIA = { id: '', nome: 'Escolha…' };
 const DATA_INVALIDA = 'Complete a data: dia, mês e ano.';
 
@@ -48,6 +66,8 @@ interface Props {
   item: Item | null;
   rascunho: RascunhoItem;
   nomes: Nomes;
+  /** Os itens da lista: as opções que eles já usam também podem ser escolhidas. */
+  itens: Pick<Item, 'valores'>[];
   membros: Membro[];
   semAcesso: Set<string>;
   faltando: Set<string>;
@@ -58,18 +78,23 @@ interface Props {
 }
 
 /** Miolo da folha que cria ou edita um item. O que foi digitado fica com quem abriu a folha, em `rascunho`. */
-export function EditorItem({ item, rascunho, nomes, membros, semAcesso, faltando, aoMudar, aoSalvar, aoExcluir }: Props) {
+export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, faltando, aoMudar, aoSalvar, aoExcluir }: Props) {
   const { lista, refs, listasRef } = nomes;
   const campos = ativos(lista.campos);
   const daNome = campos.find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
   const [erros, setErros] = useState<Record<string, string>>({});
+  const [verData, setVerData] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const incluidos = rascunho.incluidos ?? [];
   useEffect(() => { if (Object.keys(erros).length > 0) form.current!.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [erros]);
 
   // De volta da pergunta "Descartar?", o botão tocado saiu da tela e levou o foco. Ao abrir, quem põe o foco é a folha.
   useEffect(() => {
     if (document.activeElement === document.body) form.current!.querySelector<HTMLElement>('[data-foco-inicial], input, select')?.focus();
   }, []);
+
+  // Incluiu um: a folha continua aberta, pronta para o próximo.
+  useEffect(() => { if (incluidos.length > 0) form.current!.querySelector<HTMLElement>('[data-nome] :is(input, select, button)')?.focus(); }, [incluidos.length]);
 
   const atuais: Record<string, string> = {
     [PEDIDA!]: item ? mostrarQuantidade(item.pedida) : '1',
@@ -128,6 +153,11 @@ export function EditorItem({ item, rascunho, nomes, membros, semAcesso, faltando
     });
   }
 
+  // Com o grupo já escolhido, falta só o nome. Sem ele, o teclado do celular abriria por cima do que se escolhe primeiro.
+  const naOrdem = ordemDePreencher(lista);
+  const antesDoNome = naOrdem.slice(0, naOrdem.indexOf(daNome!)).filter((c) => !texto(c.id));
+  const jaUsadas = (c: CampoLista) => opcoesDe(c, lista, itens, Object.fromEntries(campos.map((x) => [x.id, texto(x.id)])));
+
   const digitar = (id: string, rotulo: string, resto: object = {}) => (
     <Campo key={id} name={id} rotulo={rotulo} value={texto(id)} erro={erros[id] ?? null} onChange={(e) => escrever(id, e.target.value)} {...resto} />
   );
@@ -137,10 +167,12 @@ export function EditorItem({ item, rascunho, nomes, membros, semAcesso, faltando
 
   function desenhar(c: CampoLista): ReactNode {
     switch (c.tipo) {
-      case 'texto': return digitar(c.id, c.nome, { 'data-foco-inicial': c === daNome || undefined });
+      case 'texto': return digitar(c.id, c.nome, { 'data-foco-inicial': (c === daNome && antesDoNome.length === 0) || undefined });
       case 'numero': return digitar(c.id, c.nome, { inputMode: 'decimal' });
       case 'data': return digitar(c.id, c.nome, { type: 'date', max: '9999-12-31' });
-      case 'escolha': return escolher(c.id, c.nome, [VAZIA, ...comAtual((c.opcoes ?? []).map((o) => ({ id: o, nome: o })), atuais[c.id]!)]);
+      case 'escolha': return (
+        <Opcoes key={c.id} rotulo={c.nome} valor={texto(c.id)} opcoes={jaUsadas(c)} corDe={(o) => corDaOpcao(c, o)} focoInicial={c === antesDoNome[0]} aoEscolher={(v) => escrever(c.id, v)} />
+      );
       case 'marcacao': return escolher(c.id, c.nome, [{ id: '', nome: 'Não informado' }, { id: 'sim', nome: 'Sim' }, { id: 'nao', nome: 'Não' }]);
       case 'pessoa': {
         const repetido = (m: Membro) => membros.some((x) => x !== m && x.nome === m.nome);
@@ -154,10 +186,15 @@ export function EditorItem({ item, rascunho, nomes, membros, semAcesso, faltando
           : escolher(c.id, c.nome, [VAZIA, ...opcoes]);
       }
       case 'quantidade': {
-        const unidades = comAtual(lista.unidades.map((u) => ({ id: u, nome: u })), atuais[UNIDADE!]!);
+        const atual = lerQuantidade(texto(PEDIDA!));
+        const passo = (n: 1 | -1) => escrever(PEDIDA!, mostrarQuantidade(Math.min(MAXIMO_MILESIMOS, Math.max(1000, (atual ?? 0) + n * 1000))));
         return [
-          digitar(PEDIDA!, c.nome, { inputMode: 'decimal' }),
-          unidades.length > 0 && escolher(UNIDADE!, 'Unidade', atuais[UNIDADE!] ? unidades : [{ id: '', nome: 'Sem unidade' }, ...unidades]),
+          <div key={PEDIDA} className={doItem.quantidade}>
+            <button type="button" aria-label="Menos um" aria-disabled={(atual ?? 0) <= 1000} onClick={() => { if ((atual ?? 0) > 1000) passo(-1); }}><Icone nome="menos" /></button>
+            {digitar(PEDIDA!, c.nome, { inputMode: 'decimal' })}
+            <button type="button" aria-label="Mais um" onClick={() => passo(1)}><Icone nome="mais" /></button>
+          </div>,
+          lista.unidades.length > 0 && <Opcoes key={UNIDADE} fixas rotulo="Unidade" valor={texto(UNIDADE!)} opcoes={lista.unidades} aoEscolher={(u) => escrever(UNIDADE!, u)} />,
         ];
       }
     }
@@ -165,10 +202,15 @@ export function EditorItem({ item, rascunho, nomes, membros, semAcesso, faltando
 
   return (
     <form ref={form} className={estilos.semBorda} onSubmit={salvar} noValidate>
-      {campos.map(desenhar)}
-      {digitar(DATA!, 'Data do pedido', { type: 'date', max: '9999-12-31' })}
-      <Botao type="submit" principal>{item ? 'Salvar' : 'Incluir item'}</Botao>
-      {item && <Botao onClick={aoExcluir}>Excluir item</Botao>}
+      {naOrdem.map((c) => (c === daNome ? <div key={c.id} data-nome className={doItem.nome}>{desenhar(c)}</div> : desenhar(c)))}
+      {item || verData || mexeu(DATA!) || erros[DATA!]
+        ? digitar(DATA!, 'Data do pedido', { type: 'date', max: '9999-12-31' })
+        : <button type="button" className={doItem.elo} onClick={() => setVerData(true)}>Mudar a data do pedido ({texto(DATA!) === hoje() ? 'hoje' : mostrarData(texto(DATA!))})</button>}
+      <div className={doItem.pe}>
+        <p role="status" className={doItem.incluido}>{incluidos.length > 0 && <><Icone nome="check" /><span>{incluidos[0]} entrou na lista{incluidos.length > 1 && ` (${incluidos.length} até agora)`}</span></>}</p>
+        <Botao type="submit" principal>{item ? 'Salvar' : 'Incluir item'}</Botao>
+        {item && <Botao onClick={aoExcluir}>Excluir item</Botao>}
+      </div>
     </form>
   );
 }
