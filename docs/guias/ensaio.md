@@ -31,7 +31,7 @@ Conferido no código e na documentação oficial em 23/12/2026. Nenhum destes pa
 
 Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas são de teste e saem da empresa no fim.
 
-**Repetindo no endereço novo?** Faça só os itens 1 e 2. A empresa já existe e as três contas já estão nela: depois de entrar, cada celular mostra as listas de antes.
+**Repetindo no endereço novo?** Faça só os dois primeiros itens, logo abaixo da tabela: instalar o app e entrar. A empresa já existe e as três contas já estão nela: depois de entrar, cada celular mostra as listas de antes.
 
 | Celular | Quem faz de conta que é | Conta |
 |---|---|---|
@@ -97,7 +97,8 @@ Você precisa de três contas Google. Uma delas pode ser a sua. As outras duas s
 3. Toque no aviso. → O app abre na lista certa.
 4. Feche o app de novo. No celular 1, inclua três itens seguidos. → Um aviso só, "3 novidades em…".
 5. No celular 2, abra o app e toque em **Sair**. No celular 3, dê baixa num item. → Nada chega ao celular 2.
-6. Anote se apareceu algum aviso genérico, do tipo "este site foi atualizado em segundo plano".
+6. No celular 2, toque em **Entrar com Google** e escolha a mesma conta. → As listas de antes. A parte 6 precisa dele.
+7. Anote se apareceu algum aviso genérico, do tipo "este site foi atualizado em segundo plano".
 
 **Se falhar:** não há botão **Receber avisos**? Falta uma chave: passo 9 do guia das contas. O aviso não chega? Veja se o Android não está economizando bateria do Chrome e se as notificações do SmartList estão ligadas. Depois anote e mande no chat.
 
@@ -151,10 +152,11 @@ Os testes automáticos usam um Firebase de mentira e um Chrome de computador. S�
 
 ## Depois do ensaio
 
-Faça depois de repetir a parte 2 no endereço novo e antes de convidar a equipe. Os itens 1 a 3 são no celular 1.
+Faça depois de repetir a parte 2 no endereço novo e antes de convidar a equipe. Os itens 1 a 4 são no celular 1.
 
 1. Abra cada lista do ensaio (`Pedido · Loja A`, `Teste de 20` e `Produtos`) e toque em **Arquivar lista**. → Elas saem do início e ficam em **Arquivadas**. Nada é apagado.
-2. No início, em **Pessoas**, ache a conta que fez a Loja A e toque em **Alterar** > **Remover da empresa** > **Remover**. → Ela sai da lista de pessoas.
-3. Repita com a conta que fez a Fábrica. → Em **Pessoas**, só você.
-4. Olhe os celulares 2 e 3, com internet. → "Você não faz mais parte de", com o nome da empresa, e nenhuma lista.
-5. Conte no chat o que falhou, com o número da parte e do item.
+2. No espaço `Fábrica`, toque em **Compartilhar** > **Arquivar espaço** e volte. Repita com o espaço `Loja A`. → Os dois saem do início. Por quê: a equipe vai criar os dela, e haveria dois com o mesmo nome.
+3. No início, em **Pessoas**, ache a conta que fez a Loja A e toque em **Alterar** > **Remover da empresa** > **Remover**. → Ela sai da lista de pessoas.
+4. Repita com a conta que fez a Fábrica. → Em **Pessoas**, só você.
+5. Olhe os celulares 2 e 3, com internet. → "Você não faz mais parte de", com o nome da empresa, e nenhuma lista.
+6. Conte no chat o que falhou, com o número da parte e do item.
