@@ -61,7 +61,7 @@ Você precisa de três contas Google. Uma delas pode ser a sua.
 
 1. Celular 2, com o pedido aberto: ligue o modo avião e confira se o Wi-Fi desligou. → "Sem conexão" no alto.
 2. Peça 10 de Morango, 4 de Uva e 6 de Coco, com o **+**. → Os três na lista, e "Sem conexão · 3 alterações pendentes" no alto.
-3. Feche o app, tirando-o dos recentes, e abra de novo pelo ícone. → Os três pedidos continuam lá. O número de alterações pendentes pode sumir do alto: é um defeito conhecido, e os pedidos são enviados mesmo assim.
+3. Feche o app, tirando-o dos recentes, e abra de novo pelo ícone. → Os três pedidos continuam lá, e "Sem conexão · 3 alterações pendentes" continua no alto.
 4. Olhe o celular 3. → Os pedidos ainda não chegaram.
 5. Desligue o modo avião no celular 2, com o app aberto. → O aviso do alto some, e os três itens aparecem no celular 3.
 6. Celular 3: toque no nome **Morango**, digite `4` e toque em **Dar baixa de 4**. → "faltam 6 de 10", também no celular 2.

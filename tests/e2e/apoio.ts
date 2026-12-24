@@ -1,4 +1,8 @@
-import { expect, type Page } from '@playwright/test';
+import { globSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, serverTimestamp, Timestamp, updateDoc, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore';
 import { arrumarCampos } from '../../src/dominio/estrutura';
@@ -60,6 +64,72 @@ export async function montarLista(editores: string[]): Promise<{ empresaId: stri
     await lote.commit();
   });
   return { empresaId, listaId: 'l1' };
+}
+
+// ---------- O que fica no disco ----------
+
+/** Tudo o que está guardado no aparelho para este endereço, como texto: bancos do navegador e localStorage. */
+export function guardadoNoAparelho(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const achados: unknown[] = [Object.entries(localStorage)];
+    for (const { name } of await indexedDB.databases()) {
+      const banco = await new Promise<IDBDatabase>((sim, nao) => {
+        const pedido = indexedDB.open(name!);
+        pedido.onsuccess = () => sim(pedido.result);
+        pedido.onerror = () => nao(pedido.error);
+      });
+      for (const tabela of banco.objectStoreNames) {
+        achados.push(await new Promise((sim) => {
+          const pedido = banco.transaction(tabela).objectStore(tabela).getAll();
+          pedido.onsuccess = () => sim([name, tabela, pedido.result]);
+        }));
+      }
+      banco.close();
+    }
+    return JSON.stringify(achados);
+  });
+}
+
+/** Espera a baixa entrar na fila do Firestore: fechar a aba um instante antes disso a perde de verdade (e o app avisa). */
+export const naFila = (page: Page) => expect.poll(() => guardadoNoAparelho(page), { intervals: [20] }).toMatch(/"mutations",\[\{/);
+
+/** Mata o navegador de repente, como numa queda de energia. O próprio navegador diz quais processos são dele. */
+async function matarNavegador(contexto: BrowserContext) {
+  const cdp = await contexto.browser()!.newBrowserCDPSession();
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+  expect(processInfo.some((p) => p.type === 'browser')).toBe(true);
+  const ids = processInfo.map((p) => p.id).filter((id) => id > 0); // zero ou negativo mataria um grupo inteiro, inclusive o teste
+  for (const id of ids) {
+    try { process.kill(id, 'SIGKILL'); } catch { /* já caiu junto com o principal */ }
+  }
+  const vivo = (id: number) => { try { process.kill(id, 0); return true; } catch { return false; } };
+  await expect.poll(() => ids.filter(vivo).length).toBe(0);
+}
+
+/**
+ * Navegador com o perfil numa pasta do disco, para morrer de repente e abrir de novo com o que sobrou.
+ * `abrir` serve para a primeira vez e para depois de `morrer`. No fim, a pasta é apagada.
+ */
+export async function comPerfil(usar: (perfil: { abrir: () => Promise<BrowserContext>; morrer: () => Promise<void> }) => Promise<void>) {
+  const pasta = await mkdtemp(join(tmpdir(), 'perfil-'));
+  let contexto: BrowserContext | undefined;
+  try {
+    await usar({
+      abrir: async () => (contexto = await chromium.launchPersistentContext(pasta, {
+        baseURL: 'http://localhost:4173', executablePath: process.env.CHROMIUM_PATH || undefined,
+      })),
+      morrer: async () => {
+        await matarNavegador(contexto!);
+        await new Promise((r) => setTimeout(r, 1500));
+        // No Linux, o navegador morto deixa a trava do perfil, e o próximo não abriria.
+        for (const trava of globSync(`${pasta}/Singleton*`)) await rm(trava, { force: true });
+      },
+    });
+  } finally {
+    await contexto?.close().catch(() => {});
+    // No Windows, os arquivos demoram um instante para ser liberados.
+    await rm(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 }
 
 // ---------- Peças das telas ----------

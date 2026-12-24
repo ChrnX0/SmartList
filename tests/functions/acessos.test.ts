@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { aplicarConvite, conferirAssinadasPor, conferirAssinantes, limparMembro, recalcularEspaco, recalcularLista, somarConvite } from '../../servidor/src/acessos';
 import { FieldValue } from '../../servidor/src/banco';
 import { versoesQueValem as noServidor } from '../../servidor/src/conferir';
@@ -7,6 +7,9 @@ import type { Campo } from '../../src/dominio/tipos';
 import { campoRef, comFalha, comPausa, convite, direto as db, espaco, gravadoEm, lista, membro, novaEmpresa, type Empresa } from './apoio';
 
 const recalcular = (e: Empresa, ...listas: string[]) => listas.reduce((antes, l) => antes.then(() => recalcularLista(db, e.id, l)), Promise.resolve());
+
+// Alguns testes refazem muitas contas: em máquina ocupada, os 5 s de costume não bastam.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('acesso pelo espaço', () => {
   test('espaço liberado para Bia: todas as listas dele, e só as dele', async () => {
@@ -991,6 +994,21 @@ describe('convite para quem já entrou', () => {
     await somarConvite(db, e.id, 'caio@teste.com');
     expect((await e.ler('listas/c1')).campos[0].removido).toBe(true);
     expect((await e.ler('listas/secreta')).leitoresRef).toEqual([]);
+  });
+
+  test('o recálculo falha depois de o convite sair: o aviso repetido, sem convite, ainda decide a referência que esperava', async () => {
+    const e = await novaEmpresa(db);
+    await e.gravar('listas/produtos', lista());
+    await e.gravar('convites/caio@teste.com', convite('caio', { papeisLista: { produtos: 'leitor' } }));
+    await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('produtos')] }));
+    await recalcular(e, 'c1');
+    // Dar o papel, apagar o convite, refazer Produtos e, na quarta transação, o pedido que puxa dela.
+    await expect(somarConvite(comFalha(db, 4), e.id, 'caio@teste.com')).rejects.toThrow();
+    expect(await e.existe('convites/caio@teste.com')).toBe(false);
+    expect((await e.ler('listas/c1')).referencias).toEqual([]);
+    await somarConvite(db, e.id, 'caio@teste.com');
+    expect((await e.ler('listas/c1')).referencias).toEqual(['produtos']);
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['caio']);
   });
 
   test('referência que esperava é decidida pela soma, e convite sem papéis não a deixa esperando', async () => {

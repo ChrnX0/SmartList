@@ -1,4 +1,6 @@
 // Os gatilhos de verdade, no emulador: o teste só grava e espera, sem chamar função nenhuma.
+// Ele conta toda chamada do emulador. Por isso app-e-servidor.test.ts, que também dispara gatilhos, roda antes e sozinho
+// ("test:functions", no package.json): ao mesmo tempo, as chamadas dele entrariam nesta conta.
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { Timestamp } from '../../servidor/src/banco';
 import { campoRef, comGatilhos as db, convite, item, lista, membro, novaEmpresa, type Empresa } from './apoio';
@@ -146,6 +148,31 @@ test('tirar e devolver o papel no destino, ou virar organizador: a referência p
     expect((await e.ler('listas/produtos')).leitoresRef).toEqual(leitoresRef);
     expect((await e.ler('listas/c1')).campos).toEqual([campoRef('produtos')]);
   };
+  await conferir(() => e.mudar('listas/produtos', { papeis: {}, leitores: [] }), []);
+  await conferir(() => e.mudar('espacos/s1', { papeis: { caio: 'leitor' } }), ['caio']);
+  await conferir(() => e.mudar('espacos/s1', { papeis: {} }), []);
+  await conferir(() => e.mudar('membros/caio', { organizador: true }), ['caio']);
+  await conferir(() => e.mudar('membros/caio', { organizador: false }), []);
+}, 240_000);
+
+test('Otto mexe no campo da Carla e é rebaixado; o papel dela em Produtos passa a decidir, sem girar', async () => {
+  const e = await novaEmpresa(db);
+  await e.gravar('membros/otto', membro('otto', { organizador: true }));
+  await e.gravar('listas/produtos', lista({ papeis: { caio: 'leitor' }, leitores: ['caio'] }));
+  await e.gravar('listas/c1', lista({ papeis: { caio: 'editor' }, leitores: ['caio'], criadoPor: 'caio', estruturaPor: 'caio', campos: [campoRef('produtos')] }));
+  const RENOMEADO = campoRef('produtos', 'produto', { nome: 'Sabor' });
+  const conferir = async (acao: () => Promise<unknown>, leitoresRef: string[]) => {
+    await contar(acao);
+    expect((await e.ler('listas/produtos')).leitoresRef).toEqual(leitoresRef);
+    expect((await e.ler('listas/c1')).campos).toEqual([RENOMEADO]);
+  };
+  // No mesmo lote: quando o servidor olha, ele já não organiza.
+  await conferir(() => {
+    const lote = db.batch();
+    lote.update(db.doc(`${e.caminho}/listas/c1`), { campos: [RENOMEADO], estruturaPor: 'otto' });
+    lote.update(db.doc(`${e.caminho}/membros/otto`), { organizador: false });
+    return lote.commit();
+  }, ['caio']);
   await conferir(() => e.mudar('listas/produtos', { papeis: {}, leitores: [] }), []);
   await conferir(() => e.mudar('espacos/s1', { papeis: { caio: 'leitor' } }), ['caio']);
   await conferir(() => e.mudar('espacos/s1', { papeis: {} }), []);

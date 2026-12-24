@@ -272,6 +272,7 @@ test('duplicar leva todos os itens, também os concluídos além dos 50 primeiro
   await elo(page, 'Duplicar lista').click();
   await expect(page.getByRole('textbox', { name: 'Nome da lista nova' })).toHaveValue('Pedido da semana (cópia)');
   await page.getByRole('textbox', { name: 'Nome da lista nova' }).fill('Pedido de janeiro');
+  await respirar(page); // com letra mais larga, o botão fica a 46 px do toque anterior
   await botao(page, 'Duplicar').dblclick();
   await expect(titulo(page, 'Pedido de janeiro')).toBeVisible();
   await expect(morango(page)).toBeVisible();
@@ -332,6 +333,7 @@ test('sem internet, a tela avisa que os itens não vão, e a cópia dos campos �
   await expect(levar).not.toBeChecked();
   await expect(levar).toBeDisabled();
   await expect(page.getByText(/^Sem internet, os itens não vão/)).toBeVisible();
+  await respirar(page);
   await botao(page, 'Duplicar').click();
   await expect(titulo(page, 'Pedido da semana (cópia)')).toBeVisible();
   await expect(morango(page)).toHaveCount(0);
@@ -373,6 +375,7 @@ test('a cópia recusada diz o nome dos itens, também o que vem de outra lista',
   await elo(page, 'Duplicar lista').click();
   // Os itens chegam, mas a gravação fica presa no aparelho até Bia não poder mais criar listas.
   await page.route(/\/Write\/channel/, (r) => r.abort());
+  await respirar(page);
   await botao(page, 'Duplicar').click();
   await expect(titulo(page, 'Pedido da semana (cópia)')).toBeVisible();
   await mudar(`${e}/espacos/s1`, { criadores: [] });
