@@ -89,5 +89,7 @@ test('quem não organiza não tem o botão; perder o cargo com a folha aberta a 
   expect(janela()).toBeNull();
   expect(screen.queryByRole('button', { name: 'Mudar nome da empresa' })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Pessoas' }));
+  rerender(tela('Teste'));
+  expect(janela()).toBeNull(); // recuperar o cargo não reabre a folha sozinha
   expect(renomear).not.toHaveBeenCalled();
 });
