@@ -74,8 +74,9 @@ Você precisa de **Só dá baixa** ou **Editor**.
 
 ### Começar
 
-1. Entre, digite o **Nome da empresa** e toque em **Criar empresa**. → O início da empresa.
+1. A empresa já existe: ela foi criada no ensaio. Entre com uma conta que organiza. → O início da empresa, com o nome dela no alto. **Não crie outra:** as pessoas e as listas não passam de uma para a outra.
 2. Toque em **Criar espaço**, digite o nome (como `Loja A`) e toque em **Criar**. → O espaço, que junta as listas de um lugar.
+3. Nome da empresa errado? No fim do início, em **Nome da empresa**, toque em **Mudar nome**, corrija e toque em **Salvar**. → O nome novo para todos. Só quem ainda não aceitou o convite continua vendo nele o nome antigo, até entrar.
 
 ### Convidar
 
