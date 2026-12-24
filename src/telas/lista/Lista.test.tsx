@@ -530,7 +530,7 @@ test('com o dedo, o foco vai ao item seguinte sem rolar a página; pelo teclado,
 
 // ---------- Segundo toque quando uma folha abre, troca ou fecha ----------
 
-test('o segundo toque não faz nada na folha que acabou de aparecer; longe dali ou pelo teclado, faz', () => {
+{
   const botao = (nome: string | RegExp) => screen.getByRole('button', { name: nome });
   const editor = () => { tocar(falta('Chocolate')); tocar(botao('Editar item')); };
   const mudar = () => fireEvent.change(screen.getByLabelText('Quantidade'), { target: { value: '7' } });
@@ -547,8 +547,9 @@ test('o segundo toque não faz nada na folha que acabou de aparecer; longe dali 
     ['Excluir item → pergunta', mudado, () => botao('Excluir item'), 'Descartar o que você mudou?', 'Descartar e excluir'],
     ['Continuar editando → editor', () => { mudado(); tocar(botao('Fechar')); }, () => botao('Continuar editando'), 'Editar item', 'Salvar'],
   ];
-  const itens = banco.itens;
-  for (const [troca, chegar, tocado, aparece, embaixo] of trocas) {
+  // Um teste por troca: juntos, são 24 telas montadas e buscas por papel, e numa máquina ocupada passavam do limite de 5 s.
+  test.each(trocas)('o segundo toque não faz nada na folha que acabou de aparecer; longe dali ou pelo teclado, faz: %s', (_, chegar, tocado, aparece, embaixo) => {
+    const itens = banco.itens;
     for (const [como, detail, y] of [['longe', 1, 800], ['teclado', 0, 0], ['depois', 1, 700]] as const) {
       passar(); // o que a volta anterior gravou já chegou
       banco.itens = itens;
@@ -557,17 +558,17 @@ test('o segundo toque não faz nada na folha que acabou de aparecer; longe dali 
       passar(500);
       banco.gravou = [];
       tocar(tocado(), 1, 700);
-      expect(titulo(), troca).toBe(aparece);
+      expect(titulo()).toBe(aparece);
       passar(180);
       tocar(botao(embaixo), 1, 710);
-      expect([titulo(), gravou()], troca).toEqual([aparece, []]);
+      expect([titulo(), gravou()]).toEqual([aparece, []]);
       if (como === 'depois') passar(320);
       tocar(botao(embaixo), detail, y);
-      expect(titulo(), `${troca}, ${como}`).not.toBe(aparece);
+      expect(titulo(), como).not.toBe(aparece);
       cleanup();
     }
-  }
-});
+  });
+}
 
 test('o segundo toque em qualquer botão que fecha a folha não faz nada no que estava atrás; em outro ponto, faz', () => {
   const editor = () => { tocar(falta('Chocolate')); tocar(screen.getByRole('button', { name: 'Editar item' })); };
