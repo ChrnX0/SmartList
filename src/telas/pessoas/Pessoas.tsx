@@ -100,8 +100,9 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
     setFeito((f) => (f && ops.some((op) => op.caminho.endsWith(`/convites/${f.email}`)) ? null : f));
   }), []);
   const campo = useRef<HTMLInputElement>(null);
-  // Num toque, o campo só se esvazia quando o convite sai: o segundo toque acharia o campo vazio e mostraria um erro.
-  const toque = useToqueDuplo(texto);
+  // O convite saiu e o campo se esvaziou: o segundo toque acharia o campo vazio e mostraria um erro. Digitar encerra.
+  const [saiu, setSaiu] = useState(false);
+  const toque = useToqueDuplo(String(saiu));
 
   function recusar(motivo: string) {
     setErro(motivo);
@@ -122,6 +123,7 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
     if (!jaTinha) convidar({ email, organizador, papeisEspaco: {}, papeisLista: {} });
     setFeito({ email, jaTinha });
     setTexto('');
+    setSaiu(true);
     setOrganizador(false);
   }
 
@@ -133,7 +135,7 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
       <form className={`${estilos.pilha} ${estilos.formulario}`} onSubmit={(e: FormEvent) => { e.preventDefault(); enviar(false); }} noValidate {...toque}>
         <Campo rotulo="E-mail Google da pessoa" ref={campo} value={texto} erro={erro}
           inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-          onChange={(e) => { setTexto(e.target.value); setErro(null); }} />
+          onChange={(e) => { setTexto(e.target.value); setErro(null); setSaiu(false); }} />
         <label className={estilos.marcar}>
           <input type="checkbox" checked={organizador} onChange={(e) => setOrganizador(e.target.checked)} />
           <span>Organizador: vê todas as listas, convida e remove pessoas</span>

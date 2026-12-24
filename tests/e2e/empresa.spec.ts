@@ -1568,6 +1568,7 @@ test('convite que já saiu continua com o nome antigo; um novo leva o atual, e q
   const [caio, davi] = [pessoa('Caio'), pessoa('Davi')];
   const convidar = async (email: string) => { await campoEmail(page).fill(email); await botao(page, 'Convidar').click(); };
   await convidar(caio.email);
+  await respirar(page); // "Salvar" aparece onde estava "Convidar"
   await trocarNome(page, 'Sorvetes da Ana');
   await convidar(davi.email);
   await tudoEnviado(page);
