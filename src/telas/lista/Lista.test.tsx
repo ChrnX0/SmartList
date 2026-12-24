@@ -1042,6 +1042,20 @@ test('"Incluir em" no fim do grupo já começa com o tipo dele, e fechar sem esc
   expect(screen.queryByRole('button', { name: /^Incluir em/ })).toBeNull();
 });
 
+test('campo com valor que já vem e campo obrigatório: o item nasce preenchido, e sem o obrigatório não entra', () => {
+  const l = { ...PEDIDO, campos: PEDIDO.campos.map((c) => (c.id === 'tipo' ? { ...c, padrao: 'Picolé' } : c.id === 'subtipo' ? { ...c, obrigatorio: true } : c)) };
+  abrir({ l });
+  fireEvent.click(botao('Novo item'));
+  expect(botao('Picolé').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.change(screen.getByLabelText('Produto'), { target: { value: 'Uva' } });
+  const gravou = banco.gravou.length;
+  fireEvent.click(botao('Incluir item'));
+  expect(banco.gravou.length).toBe(gravou);
+  const falta = screen.getByRole('group', { name: 'Subtipo (obrigatório)' });
+  expect(within(falta).getByRole('alert').textContent).toBe('Preencha Subtipo.');
+  expect(falta.contains(document.activeElement)).toBe(true);
+});
+
 test('toque duplo em "Incluir item" inclui um só; [−] e [+] mudam a quantidade e não passam de 1', () => {
   abrir();
   fireEvent.click(botao('Novo item'));

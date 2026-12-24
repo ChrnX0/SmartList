@@ -86,7 +86,7 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
   const [verData, setVerData] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const incluidos = rascunho.incluidos ?? [];
-  useEffect(() => { if (Object.keys(erros).length > 0) form.current!.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [erros]);
+  useEffect(() => { if (Object.keys(erros).length > 0) form.current!.querySelector<HTMLElement>('[aria-invalid="true"], [data-erro] :is(button, input)')?.focus(); }, [erros]);
 
   // De volta da pergunta "Descartar?", o botão tocado saiu da tela e levou o foco. Ao abrir, quem põe o foco é a folha.
   useEffect(() => {
@@ -100,7 +100,7 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
     [PEDIDA!]: item ? mostrarQuantidade(item.pedida) : '1',
     [UNIDADE!]: item ? item.unidade : lista.unidades[0] ?? '',
     [DATA!]: item ? item.dataPedido : hoje(),
-    ...Object.fromEntries(campos.map((c) => [c.id, emTexto(item?.valores[c.id])])),
+    ...Object.fromEntries(campos.map((c) => [c.id, item ? emTexto(item.valores[c.id]) : c.padrao ?? ''])),
   };
   // Sem tocar, o campo acompanha o que outra pessoa mudar com a folha aberta.
   const texto = (id: string) => rascunho.campos[id]?.texto ?? atuais[id]!;
@@ -136,6 +136,7 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
       try {
         const valor = lerValor(c, texto(c.id));
         if (c === daNome && valor === null) throw new RangeError((c.tipo === 'referencia' && deOutraLista(c).falta) || `Preencha ${c.nome}: é o nome do item.`);
+        if (c.obrigatorio && valor === null) throw new RangeError(`Preencha ${c.nome}.`);
         if (item || valor !== null) valores[c.id] = valor;
       } catch (erro) { novos[c.id] = (erro as Error).message; }
     }
@@ -165,13 +166,14 @@ export function EditorItem({ item, rascunho, nomes, itens, membros, semAcesso, f
     <Escolha key={id} rotulo={rotulo} valor={texto(id)} opcoes={opcoes} erro={erros[id] ?? null} aoEscolher={(v) => escrever(id, v)} />
   );
 
-  function desenhar(c: CampoLista): ReactNode {
+  function desenhar(campo: CampoLista): ReactNode {
+    const c = campo.obrigatorio && campo !== daNome ? { ...campo, nome: `${campo.nome} (obrigatório)` } : campo;
     switch (c.tipo) {
-      case 'texto': return digitar(c.id, c.nome, { 'data-foco-inicial': (c === daNome && antesDoNome.length === 0) || undefined });
+      case 'texto': return digitar(c.id, c.nome, { 'data-foco-inicial': (campo === daNome && antesDoNome.length === 0) || undefined });
       case 'numero': return digitar(c.id, c.nome, { inputMode: 'decimal' });
       case 'data': return digitar(c.id, c.nome, { type: 'date', max: '9999-12-31' });
       case 'escolha': return (
-        <Opcoes key={c.id} rotulo={c.nome} valor={texto(c.id)} opcoes={jaUsadas(c)} corDe={(o) => corDaOpcao(c, o)} focoInicial={c === antesDoNome[0]} aoEscolher={(v) => escrever(c.id, v)} />
+        <Opcoes key={c.id} rotulo={c.nome} valor={texto(c.id)} opcoes={jaUsadas(c)} corDe={(o) => corDaOpcao(c, o)} focoInicial={campo === antesDoNome[0]} erro={erros[c.id]} aoEscolher={(v) => escrever(c.id, v)} />
       );
       case 'marcacao': return escolher(c.id, c.nome, [{ id: '', nome: 'Não informado' }, { id: 'sim', nome: 'Sim' }, { id: 'nao', nome: 'Não' }]);
       case 'pessoa': {

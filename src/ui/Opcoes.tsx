@@ -17,13 +17,14 @@ interface Props {
   focoInicial?: boolean;
   /** Só as opções que vieram: não dá para criar nem para ficar sem nenhuma. */
   fixas?: boolean;
+  erro?: string | null;
 }
 
 /**
  * Tocar para escolher, ou escrever para criar. Sem nenhuma opção, o campo de escrever já vem aberto.
  * Tocar de novo na escolhida tira a escolha.
  */
-export function Opcoes({ rotulo, valor, opcoes, corDe, aoEscolher, focoInicial, fixas = false }: Props) {
+export function Opcoes({ rotulo, valor, opcoes, corDe, aoEscolher, focoInicial, fixas = false, erro = null }: Props) {
   const [criando, setCriando] = useState(false);
   const [texto, setTexto] = useState('');
   const campo = useRef<HTMLInputElement>(null);
@@ -52,7 +53,7 @@ export function Opcoes({ rotulo, valor, opcoes, corDe, aoEscolher, focoInicial, 
   }
 
   return (
-    <fieldset ref={grupo} className={estilos.campo}>
+    <fieldset ref={grupo} className={estilos.campo} data-erro={erro ? '' : undefined} aria-describedby={erro ? `${id}-erro` : undefined}>
       <legend id={id}>{rotulo}</legend>
       <div className={estilos.opcoes}>
         {todas.map((o) => (
@@ -71,6 +72,7 @@ export function Opcoes({ rotulo, valor, opcoes, corDe, aoEscolher, focoInicial, 
           <button type="button" data-criar className={`${estilos.opcao} ${estilos.nova}`} aria-label={`Criar em ${rotulo}`} onClick={() => setCriando(true)}><Icone nome="mais" />Criar</button>
         )}
       </div>
+      {erro && <p id={`${id}-erro`} role="alert" className={estilos.erro}>{erro}</p>}
     </fieldset>
   );
 }

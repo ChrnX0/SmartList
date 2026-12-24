@@ -1,8 +1,11 @@
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => ({
+  // O Firestore traz uma biblioteca grande para um tipo de busca que o app não faz. Ver o arquivo que entra no lugar.
+  resolve: { alias: { re2js: fileURLToPath(new URL('./src/dados/sem-re2js.ts', import.meta.url)) } },
   // A versão dos testes vai para outra pasta, para nunca ser medida ou publicada no lugar da real.
   build: {
     outDir: mode === 'emulador' ? 'dist-emulador' : 'dist',
