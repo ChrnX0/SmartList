@@ -120,8 +120,7 @@ test('Caio, sem convite, vê só "Criar empresa" e a orientação de pedir convi
   const caio = pessoa('Caio');
   await abrir(page, caio);
   await expect(botao(page, 'Criar empresa')).toBeVisible();
-  await expect(page.getByText(/peça um convite/i)).toBeVisible();
-  await expect(page.getByText(caio.email)).toBeVisible(); // é este o e-mail que ele precisa passar
+  await expect(page.getByText(`peça um convite para ${caio.email}.`)).toBeVisible(); // é este o e-mail que ele precisa passar
   await expect(convitesNaTela(page)).toBeHidden();
   await expect(page.getByRole('list')).toBeHidden();
   await botao(page, 'Criar empresa').click();
