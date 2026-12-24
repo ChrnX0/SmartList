@@ -20,10 +20,11 @@ export function CriarEmpresa({ principal, escondido, email }: { principal: boole
   const [nome, setNome] = useState('');
   const [erroNome, setErroNome] = useState<string | null>(null);
   const { estado, erro, setErro, enviar } = useEnvio(explicar);
+  const conta = email || 'o e-mail desta conta'; // toda conta Google tem e-mail; o texto é só para nunca ficar um buraco
   // Montada a cada desenho: um convite pode chegar, ser escondido ou ser cancelado com a recusa na tela.
   const saida = !principal ? 'Você ainda pode aceitar o convite desta tela.'
     : escondido ? 'Você escondeu um convite: toque em "Mostrar convites escondidos" para aceitar.'
-    : `Para entrar numa empresa que já existe, peça a quem organiza um convite para ${email || 'o e-mail desta conta'}.`;
+    : `Para entrar numa empresa que já existe, peça a quem organiza um convite para ${conta}.`;
   const conectado = useConectado();
   const campo = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -47,7 +48,7 @@ export function CriarEmpresa({ principal, escondido, email }: { principal: boole
       <form className={estilos.pilha} onSubmit={criar} noValidate>
         <p>
           {principal
-            ? 'Para entrar numa empresa que já usa o SmartList, peça um convite para o e-mail desta conta. Ou crie a sua:'
+            ? `Para entrar numa empresa que já usa o SmartList, peça um convite para ${conta}. Ou crie a sua:`
             : 'Se não quiser aceitar, você pode criar a sua empresa:'}
         </p>
         <Campo rotulo="Nome da empresa" ref={campo} value={nome} maxLength={NOME_MAXIMO} readOnly={!parado}

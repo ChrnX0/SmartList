@@ -133,6 +133,7 @@ function Convidar({ atual, convidados, confirmando, setConfirmando }: {
     <Bloco>
       <form className={`${estilos.pilha} ${estilos.formulario}`} onSubmit={(e: FormEvent) => { e.preventDefault(); enviar(false); }} noValidate {...toque}>
         <Campo rotulo="E-mail Google da pessoa" ref={campo} value={texto} erro={erro}
+          apoio="Use o endereço exato da conta Google da pessoa, com os mesmos pontos."
           inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           onChange={(e) => { setTexto(e.target.value); setErro(null); setSaiu(false); }} />
         <label className={estilos.marcar}>

@@ -155,7 +155,10 @@ test('o segundo toque em "Convidar" não confirma o convite de organizador; corr
   tocar('Convidar', 1000);
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox'), { detail: 1, clientX: 100, clientY: 1600 });
-  fireEvent.change(screen.getByRole('textbox', { name: 'E-mail Google da pessoa' }), { target: { value: 'caio' } });
+  const caixa = screen.getByRole('textbox', { name: 'E-mail Google da pessoa' });
+  const lidos = () => caixa.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ').trim();
+  expect(lidos()).toBe('Use o endereço exato da conta Google da pessoa, com os mesmos pontos.');
+  fireEvent.change(caixa, { target: { value: 'caio' } });
   tocar('Convidar', 1800);
   email();
   tocar('Convidar', 1800);

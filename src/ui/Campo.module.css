@@ -33,6 +33,12 @@
   resize: vertical;
 }
 
+.apoio {
+  margin: 0;
+  font-size: var(--letra-apoio);
+  color: var(--cor-texto-suave);
+}
+
 /* O lugar do erro fica sempre na página; vazio, não ocupa espaço. */
 .erro {
   margin: 0;
