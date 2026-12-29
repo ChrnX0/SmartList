@@ -26,6 +26,17 @@ export async function uidDe(page: Page): Promise<string> {
   return page.evaluate(() => window.bancada!.uid()!);
 }
 
+/**
+ * A pessoa está dentro do app. Quem tem empresa só vê o próprio nome por um instante, enquanto ela carrega; depois fica o menu,
+ * com o código da pessoa, que é o nome que `montarLista` dá.
+ */
+export async function esperarDentro(page: Page, nome: string, timeout = 20_000) {
+  await expect(async () => {
+    const uid = await uidDe(page); // na troca de pessoa a página recarrega, e esta pergunta pode cair bem nessa hora
+    await expect(page.getByText(nome, { exact: true }).or(page.locator('#lateral .equipe', { hasText: uid })).first()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout });
+}
+
 /** Mexe no banco sem passar pelas regras, para montar o cenário e conferir o servidor. */
 export async function semRegras<T>(fn: (banco: Firestore) => Promise<T>): Promise<T> {
   const ambiente = await initializeTestEnvironment({ projectId: 'demo-smartlist' });
@@ -156,6 +167,7 @@ export async function irParaConta(page: Page) {
     if (await conta.isVisible()) await conta.click({ timeout: 1000 });
     await expect(botao(page, 'Sair')).toBeVisible({ timeout: 500 });
     expect(await page.getByText(/^(Procurando sua empresa|Sem internet, não dá para saber se)/).count()).toBe(0);
+    await expect(botao(page, 'Sair')).toBeVisible({ timeout: 500 }); // a empresa pode ter chegado entre as duas perguntas
   }).toPass({ timeout: 15_000 });
 }
 export async function sair(page: Page) {
