@@ -10,8 +10,9 @@ const campos: Campo[] = [
 const L = { campos };
 const i = (valores: Record<string, string | number | boolean | null>, dataPedido = HOJE) => ({ valores, dataPedido });
 
+const AGORA = Date.UTC(2026, 11, 29);
 test('as etapas saem na ordem em que foram escritas, sem as apagadas', () => {
-  const [a, b, c] = [novaEtapa(1_000, 0.9), novaEtapa(2_000, 0.1), novaEtapa(3_000, 0)];
+  const [a, b, c] = [novaEtapa(AGORA, 0.9), novaEtapa(AGORA + 1_000, 0.1), novaEtapa(AGORA + 2_000, 0)];
   const item = i({ [c]: '0|três', [b]: null, [a]: '1|um | dois', n: '0|não é etapa' });
   expect(etapasDe(item)).toEqual([{ chave: a, texto: 'um | dois', feita: true }, { chave: c, texto: 'três', feita: false }]);
   expect(gravarEtapa({ texto: 'x', feita: true })).toBe('1|x');

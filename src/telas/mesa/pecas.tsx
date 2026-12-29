@@ -62,7 +62,7 @@ export function Valor({ c, i, uso, comNome = false }: { c: Campo; i: Item; comNo
 // ---------- Janelas ----------
 
 /** Sobe do pé no celular, abre à direita no computador e fica presa ao lado no monitor grande. O "voltar" do aparelho a fecha. */
-export function Folha({ titulo, antes, depois, aoFechar, pe, meio = false, prender = false, children }: { titulo: ReactNode; antes?: ReactNode; depois?: ReactNode; aoFechar: () => void; pe?: ReactNode; meio?: boolean; prender?: boolean; children: ReactNode }) {
+export function Folha({ titulo, antes, depois, aoFechar, pe, meio = false, prender = false, mudo = false, children }: { /** O nome já aparece em `antes`: este fica só para o leitor de tela. */ mudo?: boolean; titulo: ReactNode; antes?: ReactNode; depois?: ReactNode; aoFechar: () => void; pe?: ReactNode; meio?: boolean; prender?: boolean; children: ReactNode }) {
   const { dock } = useMesa();
   const presa = prender && dock;
   const janela = useRef<HTMLDialogElement>(null);
@@ -73,9 +73,16 @@ export function Folha({ titulo, antes, depois, aoFechar, pe, meio = false, prend
   // O `autoFocus` do React chega antes de a janela abrir, quando ela ainda não aceita o cursor.
   useEffect(() => { janela.current?.showModal(); janela.current?.querySelector<HTMLElement>('[data-foco]')?.focus(); }, []);
   useEffect(() => segurarSaida(() => { fechar.current(); return true; }), []);
+  // Ao lado da lista, o Esc fecha mesmo com o cursor na lista. Quem está escrevendo ou com outra janela aberta usa o Esc dela.
+  useEffect(() => {
+    if (!presa) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !(e.target as Element).closest?.('input, textarea, select, dialog, .flutua, .presa') && !document.querySelector('.flutua, dialog[open]')) fechar.current(); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [presa]);
   const dentro = (
     <div className="dentro">
-      <header>{antes}<h2 id={id}>{titulo}</h2>{depois}<button type="button" className="icone" aria-label="Fechar" onClick={aoFechar}><Ic n="fechar" /></button></header>
+      <header>{antes}<h2 id={id} className={mudo ? 'so-leitor' : ''}>{titulo}</h2>{depois}<button type="button" className="icone" aria-label="Fechar" onClick={aoFechar}><Ic n="fechar" /></button></header>
       <div className="miolo">{children}</div>
       {pe && <footer>{pe}</footer>}
     </div>

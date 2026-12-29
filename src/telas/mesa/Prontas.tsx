@@ -19,7 +19,7 @@ import { chave, MESES } from './valores';
 export const PRONTAS: Record<Pronta, { nome: string; rota: string; icone: NomeIcone; explica: string; vazia: string; rotulo: string }> = {
   dia: { nome: 'Meu Dia', rota: '/dia', icone: 'sol', explica: '', vazia: '', rotulo: 'Adicionar ao Meu Dia' },
   importante: { nome: 'Importante', rota: '/importante', icone: 'estrela', explica: 'Tudo o que tem estrela, de qualquer lista.', vazia: 'Toque na estrela de um item e ele aparece aqui.', rotulo: 'Adicionar item importante' },
-  planejado: { nome: 'Planejado', rota: '/planejado', icone: 'data', explica: 'Tudo o que tem prazo. Arraste um item para outro dia.', vazia: 'Dê um prazo a um item e ele aparece aqui, no dia certo.', rotulo: 'Adicionar item para hoje' },
+  planejado: { nome: 'Planejado', rota: '/planejado', icone: 'data', explica: 'Tudo o que tem prazo, dia por dia.', vazia: 'Dê um prazo a um item e ele aparece aqui, no dia certo.', rotulo: 'Adicionar item para hoje' },
   mim: { nome: 'Para mim', rota: '/para-mim', icone: 'pessoa', explica: 'Tudo o que está com o seu nome.', vazia: 'Quando um item estiver com o seu nome, ele aparece aqui.', rotulo: 'Adicionar item para mim' },
 };
 export const prontaDaRota = (onde: string | undefined): Pronta | undefined => (Object.keys(PRONTAS) as Pronta[]).find((p) => PRONTAS[p].rota === `/${onde}`);

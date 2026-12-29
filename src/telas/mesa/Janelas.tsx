@@ -77,8 +77,10 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
   };
   const destinos = useDestinos();
   const mudarDeLista = useMudarDeLista(i, aoFechar);
+  // O nome se muda no próprio título, e não de novo num campo embaixo.
+  const noTitulo = edita && oNome?.tipo === 'texto' ? oNome : undefined;
   return (
-    <Folha titulo={uso.nome(i)} prender aoFechar={aoFechar} antes={<Baixa i={i} uso={uso} feito={feito} />} depois={<Estrela i={i} uso={uso} g={22} />} pe={
+    <Folha titulo={uso.nome(i)} prender mudo={!!noTitulo} aoFechar={aoFechar} antes={<><Baixa i={i} uso={uso} feito={feito} />{noTitulo && <div className="nome-no-alto"><Entrada titulo id={`f-${noTitulo.id}`} c={noTitulo} valor={emTexto(i.valores[noTitulo.id])} aoGravar={(t) => gravar(noTitulo, t)} /></div>}</>} depois={<Estrela i={i} uso={uso} g={22} />} pe={
       <>
         {comBaixa && !lista.temQuantidade && !feito && <button type="button" className="b cheio" onClick={() => { uso.baixar(i, 'tudo'); aoFechar(); }}><Ic n="check" />Dar baixa</button>}
         {feito && edita && <button type="button" className="b" onClick={() => uso.voltar(i)}><Ic n="voltaUma" />Voltar para a lista</button>}
@@ -94,7 +96,7 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
       ) : (
         <>
           <p className="ajuda na-hora">O que você muda aqui já fica salvo.</p>
-          {uso.todas.map((c) => (
+          {uso.todas.filter((c) => c !== noTitulo).map((c) => (
             <div className="campo" key={c.id}>
               {c.tipo === 'marcacao' ? <label className="caixa"><input type="checkbox" checked={i.valores[c.id] === true} onChange={(e) => uso.mudarItem(i, { valores: { [c.id]: e.target.checked } })} />{c.nome}</label> : (
                 <>
@@ -121,7 +123,7 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
 }
 
 /** Texto, número ou data. Grava ao sair do campo. */
-function Entrada({ id, c, valor, aoGravar }: { id: string; c: Campo; valor: string; aoGravar: (t: string) => string | null }) {
+function Entrada({ id, c, valor, aoGravar, titulo = false }: { titulo?: boolean; id: string; c: Campo; valor: string; aoGravar: (t: string) => string | null }) {
   const [t, setT] = useState(valor);
   const [erro, setErro] = useState<string | null>(null);
   const escrevendo = useRef(false);
@@ -131,6 +133,12 @@ function Entrada({ id, c, valor, aoGravar }: { id: string; c: Campo; valor: stri
   const agora = useRef(sair);
   useEffect(() => { agora.current = sair; });
   useEffect(() => () => { if (escrevendo.current) agora.current(); }, []);
+  if (titulo) return (
+    <>
+      <textarea id={id} rows={1} aria-label={c.nome} title={c.ajuda || `Mudar: ${c.nome}`} enterKeyHint="done" value={t} aria-invalid={!!erro} onChange={(e) => { escrevendo.current = true; setT(e.target.value.replace(/\n/g, ' ')); setErro(null); }} onBlur={sair} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} />
+      {erro && <p className="erro" role="alert">{erro}</p>}
+    </>
+  );
   return (
     <>
       <input id={id} type={c.tipo === 'data' ? 'date' : 'text'} max="9999-12-31" inputMode={c.tipo === 'numero' ? 'decimal' : undefined} enterKeyHint="done" value={t} aria-invalid={!!erro}

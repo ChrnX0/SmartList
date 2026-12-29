@@ -77,7 +77,7 @@ export function Mesa({ atual, topo, equipe }: { atual: EmpresaAtual; topo?: Reac
   const todas = useListas();
   const lista = onde === 'lista' ? todas.find((l) => l.id === id) : undefined;
   const podeCriar = visiveis.some((e) => e.podeCriar) || (eu.organizador && espacos.length === 0);
-  const janela = jan && ['item', 'colunas', 'coluna'].includes(jan.qual);
+  const janela = jan?.qual === 'item' || (faixa === 'monitor' && (jan?.qual === 'colunas' || jan?.qual === 'coluna'));
   const buscando = busca.trim() !== '';
   const noQuadro = onde === 'quadro' || onde === 'pasta';
   /** A tela pedida mostra itens de várias listas, e não é nenhuma delas que abre as janelas. */

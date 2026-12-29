@@ -499,6 +499,8 @@
   .folha.meio .dentro { height: auto; max-height: 90dvh; }
   .dentro > header:has(> .baixa) { padding-inline-start: 11px; }
   .dentro > header:has(> .baixa) h2 { font-size: 1.3125rem; padding-block-start: 4px; }
+  .nome-no-alto { flex: 1; }
+  .nome-no-alto textarea { display: block; field-sizing: content; min-height: 0; padding: 4px 6px; border-color: transparent; background: none; font-size: 1.3125rem; font-weight: 650; letter-spacing: -0.015em; line-height: 1.3; resize: none; }
   .dentro > header { display: flex; align-items: flex-start; gap: 8px; padding: 14px 10px 8px 20px; }
   .dentro > header h2 { flex: 1; padding-block-start: 5px; font-size: 1.1875rem; letter-spacing: -0.015em; line-height: 1.3; overflow-wrap: anywhere; }
   .miolo { flex: 1; padding: 4px 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
@@ -705,7 +707,7 @@
     .visao .topo .b > span { display: none; }
     .v-busca { margin: 0 -16px; padding: 4px 16px 40px; border-radius: 16px; background: var(--papel); color: var(--texto); }
     .v-busca small, .v-busca .conta { color: var(--suave); }
-    .v-busca h2 { color: inherit; font-size: 1rem; }
+    .v-busca h2.grupo { gap: 8px; color: inherit; font-size: 1rem; }
     .atalhos button { min-height: 42px; }
     .ao-indice { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 44px; padding: 0 16px 0 8px; color: var(--ligado); font-weight: 600; text-decoration: none; }
     .quadro { min-height: calc(100dvh - 44px); }
@@ -760,6 +762,7 @@
     .lateral .flutua .icone:hover { background: var(--papel2); }
     .cartoes .cartao:not(.pintada, .raia *):hover { background: var(--fundo); }
     .raia .cartao:hover, .galeria .cartao:hover { box-shadow: 0 0 0 1px color-mix(in oklab, var(--texto) 16%, transparent), 0 4px 14px rgb(32 16 40 / 0.1); }
+    .nome-no-alto textarea:hover:not(:focus) { background: var(--papel2); }
     .cartao:hover .acoes { opacity: 1; }
     .estrela:hover { background: var(--papel2); }
     .estrela:hover .ic { opacity: 1; }
