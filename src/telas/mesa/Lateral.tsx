@@ -34,7 +34,7 @@ export function Lateral() {
   const { eu } = atual;
   const cria = pastas.some((p) => p.podeCriar) || (eu.organizador && espacos.length === 0);
   const [, onde, id] = rota.split(/[/?]/);
-  const aqui = (certo: boolean) => (certo ? 'page' as const : undefined);
+  const aqui = (certo: boolean) => (certo && !busca.trim() ? 'page' as const : undefined);
 
   /** A lista arrastada e a metade da linha em que ela está: antes ou depois. */
   const movendo = () => { const a = arrasto.agora; return a?.tipo === 'lista' ? listas.find((l) => l.id === a.id) : undefined; };
@@ -100,7 +100,7 @@ export function Lateral() {
       <header>
         <button type="button" className="casa" onClick={() => irPara('/')}><span className="logo" aria-hidden="true"><Ic n="check" g={17} /></span><span><b>SmartList</b><small>{atual.empresa.nome}</small></span></button>
       </header>
-      {listas.length > 0 && <label className="busca"><Ic n="busca" g={18} /><input type="search" aria-label="Buscar em tudo" placeholder="Buscar em tudo" enterKeyHint="search" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setBusca(''); if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>}
+      {listas.length > 0 && <label className="busca"><Ic n="busca" g={18} /><input type="search" aria-label="Buscar em tudo" placeholder="Buscar em tudo" enterKeyHint="search" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setBusca(''); if (e.key === 'Enter') e.currentTarget.blur(); }} />{busca && <button type="button" className="icone peq" aria-label="Limpar a busca" title="Limpar" onClick={() => setBusca('')}><Ic n="fechar" g={17} /></button>}</label>}
       {cel && busca.trim() ? <div className="rola"><Achados /></div> : <div className="rola">
         {listas.length > 0 && <ul className="prontas" aria-label="Visões prontas">{(Object.keys(PRONTAS) as Pronta[]).filter((p) => p !== 'mim' || temPessoa).map(pronta)}</ul>}
         <button type="button" className="ir todas" aria-current={aqui(onde === 'quadro')} onClick={() => irPara('/quadro')}><Ic n="quadro" g={cel ? 22 : 19} /><span className="nm">Todas as listas{cel && <small>Uma ao lado da outra</small>}</span>{cel && <Ic n="abre" g={18} />}</button>

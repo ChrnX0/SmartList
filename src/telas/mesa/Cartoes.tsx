@@ -124,7 +124,8 @@ export function Cartao({ i, uso, colunas, raia, rotulos = false, vaga, classe = 
   const { abrirJan, jan } = useMesa();
   const abre = useAbrePop();
   const parada = uso.paradas.get(i.id);
-  const comValor = colunas.filter((c) => c.tipo !== 'quantidade' && uso.texto(i, c) && i.valores[c.id] !== false);
+  const pinta = origem ? uso.pinta(i)?.campo : undefined; // fora da lista, a cor vem com o motivo escrito
+  const comValor = (pinta && !colunas.includes(pinta) ? [...colunas, pinta] : colunas).filter((c) => c.tipo !== 'quantidade' && uso.texto(i, c) && i.valores[c.id] !== false);
   const aberto = jan?.qual === 'item' && jan.id === i.id;
   const etapas = etapasDe(i);
   const prazo = uso.comBaixa ? campoPrazo(uso.lista) : undefined;
@@ -136,7 +137,7 @@ export function Cartao({ i, uso, colunas, raia, rotulos = false, vaga, classe = 
   ].filter(Boolean);
   const menu = abre({ qual: 'acoes', lista: uso.lista.id, item: i.id } as never);
   return (
-    <li className={`cartao ${uso.comBaixa || uso.selecao ? '' : 'sem-baixa'} ${classeDaPintura(uso, i)} ${parada ? 'parada' : ''} ${aberto ? 'sel' : ''} ${classe}`} {...vaga} data-item={i.id} inert={!!parada} style={{ height: parada?.altura }}
+    <li className={`cartao ${uso.comBaixa || uso.selecao ? '' : 'sem-baixa'} ${origem ? classeDaPintura(uso, i).replace('pintada', 'filete') : classeDaPintura(uso, i)} ${parada ? 'parada' : ''} ${aberto ? 'sel' : ''} ${classe}`} {...vaga} data-item={i.id} inert={!!parada} style={{ height: parada?.altura }}
       draggable={uso.edita && !parada} onDragStart={(e) => comecarArrasto(e, { tipo: 'item', item: i, uso })} onDragEnd={pararArrasto}
       onContextMenu={(e) => { const b = e.currentTarget.querySelector<HTMLElement>('.acoes'); if (b && !(e.target as Element).closest('a, input')) { e.preventDefault(); menu({ currentTarget: b }); } }}>
       <Baixa i={i} uso={uso} />
@@ -243,7 +244,7 @@ export function Raias() {
         );
       })}
       {raia.tipo === 'escolha' && uso.configura && (nova === null
-        ? <button type="button" className="mais-lista" onClick={() => setNova('')}><Ic n="mais" />Nova coluna no quadro</button>
+        ? <button type="button" className="mais-lista so-mais" aria-label="Nova coluna no quadro" title="Nova coluna no quadro" onClick={() => setNova('')}><Ic n="mais" /></button>
         : <span className="raia criar"><input autoFocus aria-label={`Nova opção em ${raia.nome}`} placeholder={`Nova opção em ${raia.nome}`} value={nova} onChange={(e) => setNova(e.target.value)} onBlur={pronta}
           onKeyDown={(e) => { if (e.key === 'Enter') pronta(); if (e.key === 'Escape') setNova(null); }} /></span>)}
     </div>

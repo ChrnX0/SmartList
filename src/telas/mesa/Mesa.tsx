@@ -99,7 +99,7 @@ export function Mesa({ atual, topo, equipe }: { atual: EmpresaAtual; topo?: Reac
       <div id="mesa" ref={raiz} className={`mesa f-${faixa} ${presa ? 'com-dock' : ''}`}>
         {!cel ? <Lateral key={atual.empresa.id} /> : tela === null && <div className="palco">{topo}<Lateral key={atual.empresa.id} /></div>}
         {tela && <div className="palco">{topo}{cel && onde !== 'lista' && (vazia && onde !== 'equipe' ? <AEquipe /> : <VoltarAoIndice />)}{tela}</div>}
-        {mesa.listas.map((l) => <Fonte key={l.id} lista={l} raiz={raiz} feitos={comFeitos.has(l.id)} soltas={soltas} />)}
+        {mesa.listas.map((l) => <Fonte key={l.id} lista={l} raiz={raiz} feitos={buscando || comFeitos.has(l.id)} soltas={soltas} />)}
         {presa && <aside className="dock" ref={setDock} />}
         {jan?.qual === 'nova' && <Folha titulo="Nova lista" meio aoFechar={() => abrirJan(null)}><NovaLista pasta={jan.pasta ?? lista?.espacoId ?? (onde === 'pasta' ? id : undefined)} aoCriar={() => abrirJan(null)} /></Folha>}
         {jan?.qual === 'pasta' && <Folha titulo="Nova pasta" meio aoFechar={() => abrirJan(null)}><NovaPasta aoCriar={() => abrirJan(null)} /></Folha>}

@@ -2,7 +2,7 @@
 import { hoje } from '../../dados/itens';
 import { ativos, campoNome } from '../../dominio/estrutura';
 import { estaVazio } from '../../dominio/nome';
-import { lerNumero } from '../../dominio/quantidade';
+import { lerNumero, lerQuantidade } from '../../dominio/quantidade';
 import type { Campo, Item, Lista, TipoCampo, Valor } from '../../dominio/tipos';
 import { NUMERO_INVALIDO } from '../lista/textos';
 
@@ -52,6 +52,26 @@ export function lerCampos(lista: Pick<Lista, 'campos'>, texto: (id: string) => s
 const semAcento = (t: string) => t.trim().normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
 /** "PICOLE" e "Picolé" são o mesmo, para achar e para comparar. */
 export const chave = semAcento;
+
+/** A pessoa pediu para deixar o número no nome, como em "Kit 6 caixas". */
+export const COMO_ESCREVI = '#como-escrevi';
+/** "Pistache 3 caixas A" ou "3 caixas de Pistache": separa o nome, quanto e a unidade. Só vale com uma unidade da lista; "Loja 3" continua nome. */
+export function separarQuanto(texto: string, unidades: string[]): { nome: string; pedida: string; unidade: string } | null {
+  const palavras = texto.trim().replace(/(^|\s)(\d+(?:,\d+)?)(?=\p{L}+(\s|$))/gu, '$1$2 ').split(/\s+/); // "5kg" também
+  const igual = (dita: string, u: string) => { const [d, a] = [chave(dita), chave(u)]; return d === a || d === a.replace(/^\S+/, (p) => `${p}s`); };
+  // "3 caixas", numa lista que tem caixa A e caixa B: vale a primeira. A tela mostra qual entrou, antes de incluir.
+  const unidadeDe = (dita: string) => unidades.find((u) => igual(dita, u)) ?? unidades.find((u) => /\s/.test(u) && igual(dita, u.split(/\s/)[0]!));
+  for (let tamanho = palavras.length - 1; tamanho >= 2; tamanho--) {
+    for (const [grupo, sobra] of [[palavras.slice(-tamanho), palavras.slice(0, -tamanho)], [palavras.slice(0, tamanho), palavras.slice(tamanho)]] as const) {
+      const [numero, ...resto] = grupo;
+      if (!/^\d+(,\d+)?$/.test(numero!) || !lerQuantidade(numero!)) continue;
+      const unidade = unidadeDe(resto.join(' '));
+      const nome = (/^d[eoa]$/i.test(sobra[0]!) ? sobra.slice(1) : sobra).join(' ').replace(/[,;:-]$/, '').trim();
+      if (unidade && nome) return { nome, pedida: numero!, unidade };
+    }
+  }
+  return null;
+}
 
 export const TIPOS: { tipo: TipoCampo; nome: string; exemplo: string }[] = [
   { tipo: 'texto', nome: 'Texto', exemplo: 'Qualquer coisa escrita' }, { tipo: 'escolha', nome: 'Opções', exemplo: 'Picolé, Massa, Casquinha' },

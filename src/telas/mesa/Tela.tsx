@@ -13,7 +13,7 @@ import { Baixa, Linhas, Raias } from './Cartoes';
 import { CtxUso, useMesa, useUso } from './contexto';
 import { nomeDaMarca } from './filtros';
 import { JanelasDaLista } from './Janelas';
-import { Caixinha, EscolherNoCampo, Ic, Marca, useAbrePop } from './pecas';
+import { Caixinha, EscolherNoCampo, Folha, Ic, Marca, useAbrePop } from './pecas';
 import { Popups } from './Popups';
 import { porQueFaltam, recadoDosItens } from './recados';
 import { Tabela } from './Tabela';
@@ -35,10 +35,11 @@ export function Tela({ lista }: { lista: Lista }) {
   const conectado = useConectado();
   const abre = useAbrePop();
   const [buscando, setBuscando] = useState(false);
+  const [escrevendo, setEscrevendo] = useState(false);
   const { ver, setVer } = uso;
   const larga = faixa === 'notebook' || faixa === 'monitor';
-  // Onde as colunas não cabem lado a lado, a tabela é a própria lista.
-  const modo = (!larga && ver.modo === 'tabela' ? 'lista' : ver.modo) ?? 'lista';
+  // No celular as colunas não cabem lado a lado: a tabela é a própria lista.
+  const modo = (cel && ver.modo === 'tabela' ? 'lista' : ver.modo) ?? 'lista';
   const nf = quantosFiltros(ver);
   const recado = recadoDosItens(uso, conectado);
   const faltas = porQueFaltam(uso);
@@ -48,7 +49,7 @@ export function Tela({ lista }: { lista: Lista }) {
   const agrupa = uso.vista.agrupamento.length > 0 || !!ver.ordem;
   const seletor = (
     <div className="modos" role="group" aria-label="Ver esta lista como">
-      {MODOS.filter((m) => larga || m.modo !== 'tabela').map((m) => <button type="button" key={m.modo} aria-pressed={modo === m.modo} aria-label={m.nome} title={m.nome} onClick={() => { if (modo !== m.modo) setVer({ ...ver, modo: m.modo }); }}><Ic n={m.icone} g={18} /><span>{m.nome}</span></button>)}
+      {MODOS.filter((m) => !cel || m.modo !== 'tabela').map((m) => <button type="button" key={m.modo} aria-pressed={modo === m.modo} aria-label={m.nome} title={m.nome} onClick={() => { if (modo !== m.modo) setVer({ ...ver, modo: m.modo }); }}><Ic n={m.icone} g={18} /><span>{m.nome}</span></button>)}
     </div>
   );
   const fim = <Fim />;
@@ -70,8 +71,9 @@ export function Tela({ lista }: { lista: Lista }) {
           ) : (
             <header className="topo">
               <h1 id="titulo" tabIndex={-1}><button type="button" className="titulo" aria-haspopup="dialog" aria-expanded={pop?.qual === 'lista'} title="Opções desta lista: nome, cor, ícone, pasta e mais" onClick={abre({ qual: 'lista', lista: lista.id } as never)}><Marca lista={lista} g={36} /><span>{lista.nome}</span><Ic n="seta" /></button></h1>
-              {larga && !lista.arquivada && uso.edita && <><button type="button" className="b claro" title="Trazer itens de uma planilha ou baixar os da lista" onClick={() => abrirJan({ qual: 'planilha', lista: lista.id })}><Ic n="tabela" g={18} />Planilha</button>
-                <button type="button" className="b claro" title="A lista como um formulário, para o balcão ou para mandar o link" onClick={() => irPara(`/lista/${lista.id}/formulario`)}><Ic n="lapis" g={18} />Formulário</button></>}
+              {larga && !lista.arquivada && uso.edita && <><button type="button" className="b claro com-lugar" title="Trazer itens de uma planilha ou baixar os da lista" onClick={() => abrirJan({ qual: 'planilha', lista: lista.id })}><Ic n="tabela" g={18} />Planilha</button>
+                <button type="button" className="b claro com-lugar" title="A lista como um formulário, para o balcão ou para mandar o link" onClick={() => irPara(`/lista/${lista.id}/formulario`)}><Ic n="lapis" g={18} />Formulário</button></>}
+              {!lista.arquivada && uso.edita && <button type="button" className={`icone ${larga ? 'sem-lugar' : ''}`} aria-label="Mais opções: planilha, formulário" title="Planilha e formulário" aria-haspopup="dialog" onClick={abre({ qual: 'lista', lista: lista.id, so: 'acoes' } as never)}><Ic n="pontos" /></button>}
               {uso.configura && <button type="button" className="b compartilhar" onClick={() => abrirJan({ qual: 'gente', lista: lista.id })}><span className="fotos">{gente.slice(0, 3).map((u) => <Foto key={u} membro={uso.quem(u)} />)}</span>Compartilhar</button>}
               {uso.edita && modo !== 'lista' && <button type="button" className="b cheio" onClick={() => abrirJan({ qual: 'item', lista: lista.id, id: null })}><Ic n="mais" />Novo item</button>}
             </header>
@@ -94,8 +96,9 @@ export function Tela({ lista }: { lista: Lista }) {
         <div className="conteudo">
           {!recado || uso.itens.length > 0 ? corpo : null}
         </div>
-        {uso.selecao ? <BarraDaSelecao /> : cel && uso.edita && <div className="pe"><button type="button" className="b cheio grande" onClick={() => abrirJan({ qual: 'item', lista: lista.id, id: null })}><Ic n="mais" />Novo item</button></div>}
+        {uso.selecao ? <BarraDaSelecao /> : cel && uso.edita && <div className="pe"><button type="button" className="b cheio grande" onClick={() => (uso.oNome?.tipo === 'texto' ? setEscrevendo(true) : abrirJan({ qual: 'item', lista: lista.id, id: null }))}><Ic n="mais" />Novo item</button></div>}
       </main>
+      {escrevendo && cel && <Folha titulo={`Novo item em ${lista.nome}`} aoFechar={() => setEscrevendo(false)}><Rapido onde="rapido" curto={() => setEscrevendo(false)} /></Folha>}
       {jan && 'lista' in jan && jan.lista === lista.id && <JanelasDaLista jan={jan} />}
       {pop && 'lista' in pop && pop.lista === lista.id && <Popups pop={pop} />}
     </CtxUso.Provider>
@@ -205,7 +208,7 @@ function Sugestoes() {
         {COMUNS.map(({ nome, tipo }) => {
           const tem = uso.todas.some((c) => c.nome === nome);
           return <button type="button" key={nome} className="b claro" aria-pressed={tem} disabled={tem || (tipo === 'quantidade' && uso.lista.temQuantidade)}
-            onClick={() => uso.novoCampo({ nome, tipo, ...(tipo === 'escolha' && { opcoes: [] }) })}><Ic n={tem ? 'check' : tipo} g={18} />{nome}</button>;
+            onClick={() => { const id = uso.novoCampo({ nome, tipo, ...(tipo === 'escolha' && { opcoes: [] }) }); if (id && tipo === 'escolha') abrirJan({ qual: 'coluna', lista: uso.lista.id, id }); }}><Ic n={tem ? 'check' : tipo} g={18} />{nome}</button>;
         })}
         <button type="button" className="b claro" onClick={() => abrirJan({ qual: 'coluna', lista: uso.lista.id, id: null })}><Ic n="mais" g={18} />Outra coluna</button>
         <button type="button" className="link cinza" onClick={() => setSome(true)}>Está bom assim</button>

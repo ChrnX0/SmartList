@@ -80,6 +80,15 @@ export function Folha({ titulo, antes, depois, aoFechar, pe, meio = false, prend
     document.addEventListener('keydown', tecla);
     return () => document.removeEventListener('keydown', tecla);
   }, [presa]);
+  // Aberta pelo teclado ao lado da lista: o cursor vem para cá, e volta para o item quando ela fecha.
+  const seccao = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const de = document.activeElement as HTMLElement | null;
+    if (!presa || !de?.matches('button:focus-visible') || seccao.current?.contains(de)) return;
+    const s = seccao.current;
+    s?.focus({ preventScroll: true });
+    return () => { const agora = document.activeElement; if (de.isConnected && (!agora || agora === document.body || s?.contains(agora))) de.focus({ preventScroll: true }); };
+  }, []);
   const dentro = (
     <div className="dentro">
       <header>{antes}<h2 id={id} className={mudo ? 'so-leitor' : ''}>{titulo}</h2>{depois}<button type="button" className="icone" aria-label="Fechar" onClick={aoFechar}><Ic n="fechar" /></button></header>
@@ -87,7 +96,7 @@ export function Folha({ titulo, antes, depois, aoFechar, pe, meio = false, prend
       {pe && <footer>{pe}</footer>}
     </div>
   );
-  if (presa) return createPortal(<section className="presa" aria-labelledby={id} onKeyDown={(e) => { if (e.key === 'Escape') aoFechar(); }}>{dentro}</section>, dock);
+  if (presa) return createPortal(<section ref={seccao} tabIndex={-1} className="presa" aria-labelledby={id} onKeyDown={(e) => { if (e.key === 'Escape') aoFechar(); }}>{dentro}</section>, dock);
   return (
     <dialog ref={janela} aria-labelledby={id} className={`folha ${meio ? 'meio' : ''}`} onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); aoFechar(); }}
       onPointerDown={(e) => { comecouFora.current = e.target === e.currentTarget; }} onClick={(e) => { if (comecouFora.current && e.target === e.currentTarget) aoFechar(); }}>{dentro}</dialog>
@@ -113,11 +122,20 @@ export function Caixinha({ de, titulo, aoFechar, children }: { de: HTMLElement; 
     if (!caixa.current!.contains(document.activeElement)) (caixa.current!.querySelector<HTMLElement>('[data-foco]') ?? caixa.current!).focus({ preventScroll: true });
     const fora = (e: Event) => { const t = e.target as Node; if (!caixa.current?.contains(t) && !de.contains(t) && !(t instanceof Element && t.closest('.flutua'))) { (document.activeElement as HTMLElement | null)?.blur(); fechar.current(); } };
     const tecla = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; e.stopPropagation(); e.preventDefault(); fechar.current(); de.focus(); };
+    // Setas andam entre as opções, como em qualquer menu.
+    const setas = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !caixa.current?.contains(e.target as Node) || (e.target as Element).matches('textarea, select, input:not([type="checkbox"], [type="search"])')) return;
+      const todos = [...caixa.current.querySelectorAll<HTMLElement>('button:not(:disabled), input, a[href]')].filter((x) => x.offsetParent);
+      const n = todos.indexOf(document.activeElement as HTMLElement);
+      e.preventDefault();
+      todos[(n < 0 ? (e.key === 'ArrowDown' ? 0 : -1) + todos.length : n + (e.key === 'ArrowDown' ? 1 : -1) + todos.length) % todos.length]?.focus();
+    };
     const some = () => fechar.current();
+    document.addEventListener('keydown', setas);
     document.addEventListener('pointerdown', fora);
     document.addEventListener('keydown', tecla, true);
     addEventListener('resize', some);
-    return () => { document.removeEventListener('pointerdown', fora); document.removeEventListener('keydown', tecla, true); removeEventListener('resize', some); };
+    return () => { document.removeEventListener('keydown', setas); document.removeEventListener('pointerdown', fora); document.removeEventListener('keydown', tecla, true); removeEventListener('resize', some); };
   }, [de, cel]);
   if (cel) return <Folha titulo={titulo} aoFechar={aoFechar}>{children}</Folha>;
   // Dentro de uma janela modal, o resto da página não recebe toque: a janelinha precisa morar nela.

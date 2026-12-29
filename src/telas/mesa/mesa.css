@@ -110,6 +110,8 @@
   .logo.grande { width: 60px; height: 60px; border-radius: 17px; }
   .lateral .busca { background: var(--cor-menu-aceso); color: var(--cor-menu-suave); }
   .lateral .busca input:not([type='checkbox']) { color: var(--cor-menu-texto); }
+  .busca ::-webkit-search-cancel-button { display: none; }
+  .lateral .busca .icone { margin-inline-end: -7px; }
   .lateral .busca ::placeholder { color: var(--cor-menu-suave); }
   .lateral .rola { flex: 1; min-height: 0; margin-inline: -4px; padding-inline: 4px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--cor-menu-aceso) transparent; }
   .ir { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 4px 8px; border-radius: 9px; }
@@ -144,7 +146,7 @@
   .lateral > .nova-lista .ic { color: var(--cor-menu-suave); }
 
   /* ---- As visões prontas: Meu Dia, Importante, Planejado e Para mim ---- */
-  .visao { container-type: inline-size; }
+  &:not(.f-celular) .visao { container-type: inline-size; }
   .visao .cabeca { padding-block-start: 20px; }
   .visao .topo { gap: 14px; }
   .nome-visao { flex: 1; }
@@ -166,7 +168,8 @@
   .visao .rapido.viva, .m-lista .rapido.viva { margin-block-end: 10px; }
   .visao .nr, .m-lista .linha-rapida .nr { min-height: 46px; padding-inline: 13px 7px; border-radius: 11px; }
   .visao .nr input:not([type='checkbox']), .m-lista .linha-rapida .nr input:not([type='checkbox']) { min-height: 46px; padding-inline: 7px; }
-  .destino { display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; max-width: 11rem; min-height: 46px; padding: 0 11px; border-radius: 11px; background: var(--papel2); font-size: 0.875rem; font-weight: 550; }
+  .destino { display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; max-width: 17rem; min-height: 46px; padding: 0 11px; border-radius: 11px; background: var(--papel2); font-size: 0.875rem; font-weight: 550; }
+  .destino > small { flex: none; font-weight: 400; }
   .destino > .ic { color: var(--suave); }
   .destino > span:not(.marca) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .duas { display: grid; gap: 28px; }
@@ -242,6 +245,18 @@
   .filtrada { padding: 6px 14px; background: var(--leve); font-size: 0.875rem; }
   .rapido { padding: 0 8px 8px; }
   .rapido.viva { border-bottom: 1px solid var(--linha); }
+  .entendi { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; margin: 8px 4px 0; padding: 5px 11px; border-radius: 9px; background: var(--leve); font-size: 0.875rem; }
+  .entendi b { overflow-wrap: anywhere; }
+  .entendi .limpa { margin-inline-start: auto; font-size: inherit; }
+  .campo .entendi { margin-inline: 0; }
+  .rapido.curto { padding: 0; border: 0; }
+  .curto .linha-rapida { flex-direction: column; align-items: stretch; }
+  .curto .nr, .curto .nr input:not([type='checkbox']) { min-height: 50px; }
+  .curto .postos { margin-block: 10px 0; }
+  .curto .lado { margin-block-start: 14px; padding: 0; }
+  .curto .lado .cheio { flex: 1; }
+  .na-lista { display: flex; align-items: center; gap: 10px; margin-block-start: 4px; color: var(--suave); }
+  .na-lista select { flex: 1; min-width: 0; color: var(--texto); font-weight: 550; }
   .rapido .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; padding: 10px 4px 10px; }
   .rapido .campos label:not(.caixa) { display: block; margin-block-end: 3px; color: var(--suave); font-size: 0.8125rem; }
   .rapido .inteiro { grid-column: 1 / -1; }
@@ -252,6 +267,7 @@
   .nr input:not([type='checkbox']) { min-height: 36px; padding: 0 3px; border: 0; outline: 0; background: none; color: var(--texto); }
   .nr:focus-within { box-shadow: 0 0 0 2px var(--ligado); background: var(--papel); }
   .nr .b.mini { min-height: 27px; }
+  .mais-lista.so-mais { flex: 0 0 46px; }
   .mais-lista { flex: 0 0 210px; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 58px; border: 1.5px dashed color-mix(in oklab, var(--borda) 60%, transparent); border-radius: 13px; color: var(--suave); font-weight: 600; }
 
   /* ---- Cartões ---- */
@@ -268,6 +284,10 @@
   .cartao .corpo-cartao { flex: 1; padding: 7px 0; }
   .cartao.sem-baixa { padding-inline-start: 10px; }
   .cartao.sem-baixa::before { inset-inline-start: 10px !important; }
+  .cartao { scroll-margin-block: 110px 24px; }
+  tbody tr { scroll-margin-block: 90px 60px; }
+  /* Fora da lista dele, a cor é só um filete, ao lado do motivo escrito. */
+  .cartao.filete { box-shadow: inset 3px 0 var(--v); border-start-start-radius: 0; border-end-start-radius: 0; }
   .cartao .nome { display: block; width: 100%; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; hyphens: auto; }
   .cartao .nome::after { content: ''; position: absolute; inset: 0; border-radius: inherit; } /* o cartão todo abre o item */
   .cartao :is(.baixa, .quanto, .mover, .estrela, .acoes) { position: relative; z-index: 1; }
@@ -305,6 +325,10 @@
   .tela { display: flex; flex-direction: column; background: var(--papel); }
   &:not(.f-celular) .tela { overflow-y: auto; }
   .tela.em-tabela, .tela.m-quadro { overflow: hidden !important; }
+  &:not(.f-celular) .cabeca { container: cabeca / inline-size; }
+  /* Com o item aberto ao lado falta lugar: o nome da lista fica, e estes dois vão para os três pontos. */
+  .sem-lugar { display: none; }
+  @container cabeca (max-width: 860px) { .com-lugar { display: none; } .icone.sem-lugar { display: grid; } }
   .cabeca { padding: 14px 24px 0; }
   .cabeca .topo { display: flex; align-items: center; gap: 10px; padding-block-end: 10px; }
   .cabeca h1 { flex: 1; font-size: 1.5rem; letter-spacing: -0.022em; line-height: 1.2; }
@@ -343,7 +367,16 @@
   .simples .conteudo > div { margin-block-start: 26px; }
   .simples .conteudo > div:not(:last-child):empty { display: none; }
   .simples .conteudo { width: 100%; max-width: 44rem; margin-inline: auto; padding-block: 24px 60px; }
-  .linhas { max-width: 60rem; }
+  .linhas, .m-lista .conteudo > :is(.rapido, .fim) { max-width: 60rem; }
+  &.f-monitor :is(.linhas, .m-lista .conteudo > :is(.rapido, .fim)) { max-width: 78rem; }
+  .m-lista .rapido { position: sticky; z-index: 4; top: 0; background: var(--papel); }
+  &:not(.f-celular) .linhas { container: linhas / inline-size; }
+  /* Com largura, os dados ficam na mesma linha do nome: cabem mais itens na tela. */
+  @container linhas (min-width: 600px) {
+    .cartoes .corpo-cartao { display: flex; align-items: center; gap: 6px 20px; min-height: 36px; }
+    .cartoes .corpo-cartao .nome { flex: 1 1 40%; width: auto; }
+    .cartoes .corpo-cartao .vals { flex: 0 1 auto; justify-content: flex-end; max-width: 58%; margin: 0; }
+  }
   .fim { padding-block-end: 12px; }
   .em-tabela .fim { position: sticky; left: 0; width: calc(100cqw - 2px); padding: 6px 24px 40px; }
   .tudo-feito { display: flex; align-items: center; gap: 8px; padding-block: 14px; font-weight: 600; }
@@ -437,20 +470,28 @@
   .raia .cartao.depois::after { inset-block-end: -6px; }
   .raia .recebe { border-radius: 10px; background: color-mix(in oklab, var(--v, var(--borda)) 13%, transparent); }
   .mover { align-self: center; }
-  .raias > .mais-lista { align-self: flex-start; min-height: 42px; }
+  .raias > .mais-lista { flex: 0 0 46px; align-self: flex-start; min-height: 42px; }
 
   /* ---- Galeria ---- */
   .galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 12px; padding-block: 6px 14px; }
   .m-galeria .linhas { max-width: none; }
-  .galeria .cartao { flex-direction: row-reverse; align-items: flex-start; min-height: 116px; padding: 8px 6px 10px 14px; border-radius: 12px; background: var(--papel); box-shadow: var(--sombra-cartao); }
+  /* O nome e os dados na largura toda; o que se toca fica embaixo, sempre no mesmo lugar. */
+  .galeria .cartao { display: grid; grid-template: auto auto 1fr / auto minmax(0, 1fr) auto auto; align-items: start; min-height: 132px; padding: 12px 6px 5px; border-radius: 12px; background: var(--papel); box-shadow: var(--sombra-cartao); }
   .galeria .cartao.pintada { background: var(--f); }
-  .galeria .cartao .nome { font-size: 1.0625rem; font-weight: 650; letter-spacing: -0.01em; }
+  .galeria .cartao .corpo-cartao { display: contents; }
+  .galeria .cartao .nome { grid-area: 1 / 1 / auto / -1; width: auto; margin-inline: 8px; font-size: 1.0625rem; font-weight: 650; letter-spacing: -0.01em; }
+  .galeria .fichas { grid-area: 2 / 1 / auto / -1; margin-inline: 8px; }
+  .galeria .cartao > :is(.baixa, .acoes, .estrela) { grid-row: 3; align-self: end; }
+  .galeria .baixa { grid-column: 1; }
+  .galeria .acoes { grid-column: 3; }
+  .galeria .estrela { grid-column: 4; }
+  .galeria .selo { hyphens: none; overflow-wrap: normal; }
   .fichas { display: grid; gap: 5px; margin-block-start: 9px; font-size: 0.875rem; }
   .fichas p { display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); gap: 6px; align-items: baseline; }
   .fichas p > .selo { justify-self: start; }
   .fichas small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .galeria .incluir { display: grid; }
-  .galeria .incluir button { justify-content: center; min-height: 116px; border: 1.5px dashed color-mix(in oklab, var(--borda) 60%, transparent); border-radius: 12px; font-weight: 600; }
+  .galeria .incluir button { justify-content: center; min-height: 132px; border: 1.5px dashed color-mix(in oklab, var(--borda) 60%, transparent); border-radius: 12px; font-weight: 600; }
   .galeria .cartao.antes::after { inset: 4px auto 4px -8px; border-top: 0; border-left: 3px solid var(--ligado); }
   .galeria .cartao.depois::after { inset: 4px -8px 4px auto; border-top: 0; border-left: 3px solid var(--ligado); }
 
@@ -513,6 +554,7 @@
   .menu > button, .menu .par button { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 11px; width: 100%; min-height: 37px; padding: 4px 8px; border-radius: 8px; }
   .menu > button small { flex-basis: 100%; padding-inline-start: 31px; margin-block-start: -4px; }
   .menu .ic { color: var(--suave); }
+  .menu .marca .ic { color: #fff; }
   .menu .forte { font-weight: 600; }
   .menu .perigo, .menu .perigo .ic { color: var(--erro); }
   .menu .par { display: flex; }
@@ -594,7 +636,7 @@
   .tipos small, .modelos small, .jeitos small { display: block; }
   :is(.tipos, .modelos, .jeitos) [aria-pressed='true'] { background: var(--leve); box-shadow: inset 0 0 0 2px var(--ligado); }
   :is(.tipos, .modelos) [aria-pressed='true'] .ic { color: var(--ligado); }
-  .jeitos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .jeitos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
   .jeitos button { padding: 7px 7px 9px; border-radius: 11px; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--borda) 38%, transparent); font-weight: 600; text-align: center; line-height: 1.25; }
   .mini-ver { display: block; width: 100%; margin-block-end: 6px; border-radius: 6px; background: var(--fundo); }
   .m1 { fill: var(--papel); stroke: var(--linha); }
@@ -718,7 +760,7 @@
     .folha { width: 100%; height: fit-content; max-height: 93dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; }
     .folha.meio { width: 100%; max-height: 93dvh; margin: auto 0 0; border-radius: 18px 18px 0 0; }
     .folha .dentro { height: auto; max-height: 93dvh; }
-    .jeitos { grid-template-columns: 1fr 1fr; }
+    .jeitos { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 39%; margin-inline: -20px; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; }
     .menu > button, .menu .par button { min-height: 46px; font-size: 1rem; }
     .opcao { min-height: 42px; padding-inline: 15px; font-size: 1rem; }
     .unidades button { min-height: 42px; }
@@ -793,8 +835,16 @@
 /* O aviso da mesa fica por cima, no pé da tela, e não empurra nada. */
 body:has(#mesa) #avisos { position: fixed; z-index: 25; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); width: max-content; max-width: min(34rem, calc(100vw - 32px)); translate: -50%; }
 body:has(#mesa) #avisos [class*='_aviso_'] { flex-wrap: nowrap; box-shadow: 0 8px 28px rgb(0 0 0 / 0.24); }
+body:has(#mesa) #avisos [class*='_aviso_'] { padding-inline: 18px 10px; }
 body:has(#mesa) #avisos [class*='_texto_'] { flex: 1 1 auto; text-wrap: pretty; }
 body:has(#mesa) #avisos [class*='_acao_'] { flex: none; min-height: 44px; }
+/* Sem internet, ou envio demorado: uma etiqueta no pé, que não empurra nada nem atrapalha o toque. */
+body:has(#mesa) [class*='_barra_'][class*='_barra_'] { position: fixed; z-index: 24; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 5px 14px; translate: -50%; border: 1px solid var(--cor-borda); border-radius: 16px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); font-size: 0.875rem; pointer-events: none; }
+body:has(#mesa.f-celular) [class*='_barra_'][class*='_barra_'] { bottom: calc(80px + env(safe-area-inset-bottom)); }
+body:has(#mesa):has([class*='_barra_']) #avisos { bottom: calc(60px + env(safe-area-inset-bottom)); }
+body:has(#mesa.f-celular):has([class*='_barra_']) #avisos { bottom: calc(124px + env(safe-area-inset-bottom)) !important; }
 body:has(#mesa.f-celular) #avisos { bottom: calc(84px + env(safe-area-inset-bottom)); }
 /* Enquanto se arrasta, o aviso não pode tampar onde soltar. */
+/* Com a janela que sobe do pé aberta, o aviso vai para cima: embaixo ele tampava o campo e o botão. */
+body:has(#mesa.f-celular dialog[open], #mesa.f-celular ~ dialog[open]) #avisos { top: calc(12px + env(safe-area-inset-top)); bottom: auto !important; }
 body.arrastando #avisos { opacity: 0.25; pointer-events: none; }

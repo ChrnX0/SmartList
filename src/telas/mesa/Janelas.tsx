@@ -21,10 +21,10 @@ import { useConectado } from '../../ui/useConectado';
 import { contarHistorico, emTexto, mostrarHora } from '../lista/textos';
 import { nomeDe, porNome } from '../pessoas/Papeis';
 import { useMesa, useUso, type Jan, type Leva, type Pronta, type RascunhoDeColuna } from './contexto';
-import { Contador, Cores, EscolherNoCampo, Folha, Ic, Valor } from './pecas';
+import { Contador, Cores, EscolherNoCampo, Folha, Ic, uns, Valor } from './pecas';
 import { Planilha } from './Planilha';
 import { BaixaEmParte, esconder, Pinta, PINTAM } from './Popups';
-import { chave, DATA, ehDinheiro, EU, HOJE, lerValor, nomeDoTipo, novoId, palpite, PEDIDA, TIPOS, UNIDADE, UNIDADES } from './valores';
+import { chave, COMO_ESCREVI, DATA, ehDinheiro, EU, HOJE, lerValor, nomeDoTipo, novoId, palpite, PEDIDA, TIPOS, UNIDADE, UNIDADES } from './valores';
 import { esquecerEscritos, useEscrito } from '../../ui/useEscrito';
 import { campoPrazo } from '../../dominio/dia';
 import { Baixa } from './Cartoes';
@@ -111,7 +111,7 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
             </div>
           ))}
           <Nota i={i} />
-          <div className="campo"><label htmlFor="f-data">Data do pedido</label><input id="f-data" type="date" max="9999-12-31" value={i.dataPedido} onChange={(e) => { if (e.target.value) uso.mudarItem(i, { dataPedido: e.target.value }); }} /></div>
+          {lista.temQuantidade && <div className="campo"><label htmlFor="f-data">Data do pedido</label><input id="f-data" type="date" max="9999-12-31" value={i.dataPedido} onChange={(e) => { if (e.target.value) uso.mudarItem(i, { dataPedido: e.target.value }); }} /></div>}
           {destinos.length > 0 && <div className="campo"><label htmlFor="mv">Está na lista</label><select id="mv" value={lista.id} onChange={(e) => mudarDeLista(destinos.find((l) => l.id === e.target.value))}><option value={lista.id}>{lista.nome}</option>{destinos.map((l) => <option key={l.id} value={l.id}>Mover para {l.nome}</option>)}</select></div>}
           {uso.configura && <button type="button" className="link" onClick={() => abrirJan({ qual: 'coluna', lista: lista.id, id: null, volta: { qual: 'item', lista: lista.id, id: i.id } })}><Ic n="mais" g={18} />Falta algum dado? Criar coluna</button>}
         </>
@@ -193,6 +193,7 @@ function Historia({ i }: { i: Item }) {
         ))}
       </ul>
       {haMais && <button type="button" className="link" onClick={buscarMais}>Ver mais antigos</button>}
+      {i.criadoEm && <p className="ajuda">Criado em {mostrarHora(i.criadoEm.toDate())}</p>}
     </section>
   );
 }
@@ -220,12 +221,13 @@ export function NovoItem({ comeca, aoFechar, vem, pagina = false }: { comeca: Re
   const focar = () => caixa.current?.querySelector<HTMLElement>('[data-nome] input, [data-nome] button')?.focus();
   useEffect(() => { if (oNome?.tipo === 'texto') focar(); }, []);
   useEffect(() => { if (Object.keys(erros).length > 0) (caixa.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? caixa.current?.querySelector<HTMLElement>('.erro'))?.scrollIntoView({ block: 'center' }); }, [erros]);
-  const textos = { ...uso.jaVeio(), ...v };
+  const lido = uso.entender(v);
+  const textos = { ...uso.jaVeio(), ...lido };
   const niveis = lista.agrupamento.filter((n) => !n.campoRefId).map((n) => n.campoId);
   function por(id: string, t: string) {
     // Trocou o Tipo: o Subtipo que veio do item anterior era do outro tipo.
     const dentro = niveis.includes(id) ? niveis.slice(niveis.indexOf(id) + 1) : [];
-    setV((x) => ({ ...x, ...(entraram.length > 0 && Object.fromEntries(dentro.map((k) => [k, '']))), [id]: t }));
+    setV((x) => ({ ...(id === PEDIDA || id === UNIDADE ? uso.entender(x) : x), ...(entraram.length > 0 && Object.fromEntries(dentro.map((k) => [k, '']))), [id]: t }));
     setErros(({ [id]: _, ...resto }) => resto);
   }
   const suja = !!oNome && !estaVazio(v[oNome.id] ?? '') && v[oNome.id] !== comeca[oNome.id];
@@ -268,16 +270,17 @@ export function NovoItem({ comeca, aoFechar, vem, pagina = false }: { comeca: Re
                   {c.tipo === 'quantidade' ? (
                     <div className="lado"><Contador id={`f-${c.id}`} rotulo={c.nome} valor={lerQuantidade(textos[PEDIDA]!) ?? 1000} aoMudar={(n) => por(PEDIDA, mostrarQuantidade(n))} /><Unidades valor={textos[UNIDADE]!} aoMudar={(u) => por(UNIDADE, u)} /></div>
                   ) : c.tipo === 'escolha' || c.tipo === 'pessoa' || c.tipo === 'referencia' ? <EscolherNoCampo c={c} valor={textos[c.id] ?? ''} preenchido={textos} aoEscolher={(t) => por(c.id, t)} />
-                    : <input id={`f-${c.id}`} type={c.tipo === 'data' ? 'date' : 'text'} max="9999-12-31" inputMode={c.tipo === 'numero' ? 'decimal' : undefined} enterKeyHint="done" autoComplete="off" value={textos[c.id] ?? ''} aria-invalid={!!erro}
+                    : <input id={`f-${c.id}`} type={c.tipo === 'data' ? 'date' : 'text'} max="9999-12-31" inputMode={c.tipo === 'numero' ? 'decimal' : undefined} enterKeyHint="done" autoComplete="off" value={(c === oNome ? v[c.id] : textos[c.id]) ?? ''} aria-invalid={!!erro}
                       onChange={(e) => por(c.id, e.target.value)} onKeyDown={enter} onPaste={c === oNome ? (e) => { if (uso.colarVarios(e, v)) { setV({}); aoFechar(); } } : undefined} />}
                 </>
               )}
+              {c === oNome && lido !== v && <p className="entendi"><span className="so-leitor" role="status">Entra como </span><b>{lido[c.id]}</b><span>{lido[PEDIDA]} {uns(lerQuantidade(lido[PEDIDA]!) ?? 0, lido[UNIDADE]!)}</span><button type="button" className="limpa" onClick={() => por(COMO_ESCREVI, 'sim')}>Deixar no nome</button></p>}
               {c.ajuda && <p className="ajuda dica">{c.ajuda}</p>}
               {erro && <p className="erro" role="alert">{erro}</p>}
             </div>
           );
         })}
-        {verData || textos[DATA] !== uso.hoje ? <div className="campo"><label htmlFor="f-data">Data do pedido</label><input id="f-data" type="date" max="9999-12-31" value={textos[DATA]} onChange={(e) => por(DATA, e.target.value)} /></div>
+        {!lista.temQuantidade ? null : verData || textos[DATA] !== uso.hoje ? <div className="campo"><label htmlFor="f-data">Data do pedido</label><input id="f-data" type="date" max="9999-12-31" value={textos[DATA]} onChange={(e) => por(DATA, e.target.value)} /></div>
           : <button type="button" className="link cinza" onClick={() => setVerData(true)}><Ic n="data" g={18} />Pedido de hoje. Mudar a data</button>}
         {uso.configura && !pagina && <button type="button" className="link" onClick={() => abrirJan({ qual: 'coluna', lista: lista.id, id: null, volta: { qual: 'item', lista: lista.id, id: null, comeca: v, vem } })}><Ic n="mais" g={18} />Falta algum dado? Criar coluna</button>}
       </div>

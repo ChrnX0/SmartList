@@ -76,3 +76,6 @@ export function comecarArrasto(e: React.DragEvent, a: Arrasto): void {
   document.body.classList.add('arrastando');
 }
 export const pararArrasto = () => { arrasto.agora = null; document.body.classList.remove('arrastando'); };
+
+/** A lista que acabou de ser criada: ao abrir, o cursor já fica em "Novo item". */
+export const recem: { lista: string | null } = { lista: null };

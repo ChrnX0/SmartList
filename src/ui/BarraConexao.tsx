@@ -9,7 +9,7 @@ function textoDaBarra(conectado: boolean, pendentes: number): string | null {
   return `Sem conexão · ${alteracoes} ${pendentes === 1 ? 'pendente' : 'pendentes'}`;
 }
 
-/** Quanto um envio pode demorar antes de a barra dizer. Ela entra no alto e empurra a tela: não pode ser a cada toque. */
+/** Quanto um envio pode demorar antes de a barra dizer: não pode ser a cada toque. */
 const ESPERA = 2000;
 
 /** Mostra que falta internet ou que há alterações a caminho do servidor. */

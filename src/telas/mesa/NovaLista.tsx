@@ -7,7 +7,7 @@ import { erroNoNome, NOME_MAXIMO } from '../../dominio/nome';
 import type { Jeito, Modo } from '../../dominio/tipos';
 import { servemDeRaia } from '../../dominio/ver';
 import { irPara } from '../../ui/rota';
-import { useMesa } from './contexto';
+import { recem, useMesa } from './contexto';
 import { Ic, Marca } from './pecas';
 import type { NomeIcone } from './tracos';
 import { chave, novoId } from './valores';
@@ -39,7 +39,7 @@ export const Miniatura = ({ modo }: { modo: Modo }) => (
 );
 
 export function NovaLista({ pasta, aoCriar }: { pasta?: string; aoCriar?: () => void }) {
-  const { listas, atual, pastas } = useMesa();
+  const { listas, atual, pastas, cel } = useMesa();
   const espacos = useEspacos().filter((e) => !e.arquivado && (atual.eu.organizador || e.criadores.includes(atual.eu.uid)));
   const [r, setR] = useEscrito(`${atual.eu.uid} nova-lista`, { nome: '', modo: 'lista' as Modo, de: '' }); // `de`: "m:pedidoLoja" ou "l:<id da lista>"
   const { nome, modo, de } = r;
@@ -63,6 +63,7 @@ export function NovaLista({ pasta, aoCriar }: { pasta?: string; aoCriar?: () => 
     const jeito: Jeito = { cor: listas.length % 8, ...cara, ...(pronta && { icone: pronta.icone }), ...(modo !== 'lista' && { modo }) };
     const id = criarLista(espaco?.id ?? criarEspaco('Geral'), nome, base, jeito);
     setR({ nome: '', modo: 'lista', de: '' });
+    if (de !== 'planilha') recem.lista = id;
     aoCriar?.();
     irPara(`/lista/${id}${de === 'planilha' ? '?planilha' : ''}`);
   }
@@ -75,7 +76,7 @@ export function NovaLista({ pasta, aoCriar }: { pasta?: string; aoCriar?: () => 
     <div className="nova-form">
       <div className="campo"><label htmlFor="nl">Nome da lista</label><input id="nl" ref={campo} autoFocus data-foco maxLength={NOME_MAXIMO} autoComplete="off" aria-invalid={!!erro} placeholder="Ex.: Pedido da semana" value={nome} onChange={(e) => { setNome(e.target.value); setErro(null); }} onKeyDown={(e) => { if (e.key === 'Enter') criar(); }} />{erro && <p className="erro" role="alert">{erro}</p>}</div>
       <div className="campo"><span className="rotulo">Como quer ver</span>
-        <div className="jeitos" role="group" aria-label="Como quer ver">{JEITOS.map((j) => <button type="button" key={j.modo} aria-pressed={modo === j.modo} onClick={() => setModo(j.modo)}><Miniatura modo={j.modo} /><span>{j.nome}<small>{j.explica}</small></span></button>)}</div>
+        <div className="jeitos" role="group" aria-label="Como quer ver">{JEITOS.filter((j) => !cel || j.modo !== 'tabela').map((j) => <button type="button" key={j.modo} aria-pressed={modo === j.modo} onClick={() => setModo(j.modo)}><Miniatura modo={j.modo} /><span>{j.nome}<small>{j.explica}</small></span></button>)}</div>
         <p className="ajuda dica">É a mesma lista: dá para trocar quando quiser.</p></div>
       <div className="campo"><span className="rotulo">Começar com quais colunas</span>
         <div className="modelos" role="group" aria-label="Começar com quais colunas">

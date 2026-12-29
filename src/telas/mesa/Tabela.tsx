@@ -225,8 +225,8 @@ function LinhaNova({ chave: k, comeca, rotulo, primeira = false }: { chave: stri
   }, [k, lista.id, rascunho]);
   if (oNome?.tipo !== 'texto') return <tr className="nova"><td className="cb" /><td className="pn" colSpan={colunas.length + 2}><button type="button" className="cel acao" onClick={abrirJanela}><Ic n="mais" g={17} />{rotulo ? `Novo em ${rotulo}` : 'Novo item'}</button></td></tr>;
   const viva = !!v[oNome.id]?.trim();
-  const textos = viva ? { ...uso.jaVeio(), ...comeca, ...v } : {};
-  const por = (id: string, t: string) => { setV((x) => ({ ...x, [id]: t })); setErros(({ [id]: _, ...resto }) => resto); };
+  const textos = viva ? { ...uso.jaVeio(), ...comeca, ...uso.entender(v) } : {};
+  const por = (id: string, t: string) => { setV((x) => ({ ...(id === PEDIDA || id === UNIDADE ? uso.entender(x) : x), [id]: t })); setErros(({ [id]: _, ...resto }) => resto); };
   function incluir() {
     if (!viva) return entrada.current?.focus();
     const faltam = uso.incluirEscrito({ ...comeca, ...v });

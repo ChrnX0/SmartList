@@ -22,9 +22,20 @@ import { useListaParada } from '../lista/useListaParada';
 import { nomeDe, porNome } from '../pessoas/Papeis';
 import { useMesa, type Leva } from './contexto';
 import { useVer } from './useVer';
-import { chave, DATA, jaVem, lerCampos, novoId, PEDIDA, UNIDADE, UNIDADES, type DadosItem } from './valores';
+import { chave, COMO_ESCREVI, DATA, jaVem, lerCampos, novoId, PEDIDA, separarQuanto, UNIDADE, UNIDADES, type DadosItem } from './valores';
 import { guardarEscrito } from '../../ui/useEscrito';
 import { lerColado, separarLinhas } from './colar';
+
+/** O item novo pode cair num grupo fora da tela: leva a tela até ele e o acende por um instante. */
+function mostrarChegada(id: string) {
+  setTimeout(() => {
+    const el = document.querySelector<HTMLElement>(`#mesa [data-item="${id}"]`);
+    if (!el) return;
+    const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView?.({ block: 'nearest', behavior: calmo ? 'auto' : 'smooth' });
+    el.animate?.([{ backgroundColor: 'var(--leve)' }, { backgroundColor: 'var(--leve)', offset: 0.6 }, {}], { duration: 1600, easing: 'ease-out' });
+  }, 60);
+}
 
 export type Uso = ReturnType<typeof useUsoDaLista>;
 export interface Opcao { id: string; nome: string; cor?: number }
@@ -163,9 +174,14 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
     const ultimo = itens.reduce<Item | null>((a, b) => (!a || (b.criadoEm?.toMillis() ?? Infinity) > (a.criadoEm?.toMillis() ?? Infinity) ? b : a), null);
     return { ...jaVem(lista, eu.uid), ...(ultimo && lista.unidades.includes(ultimo.unidade) && { [UNIDADE]: ultimo.unidade }) };
   }
+  /** O escrito, com a quantidade tirada do nome: "Pistache 3 caixas A" é Pistache, 3 caixas A. */
+  function entender(escrito: Record<string, string>): Record<string, string> {
+    const q = lista.temQuantidade && oNome?.tipo === 'texto' && !escrito[COMO_ESCREVI] ? separarQuanto(escrito[oNome.id] ?? '', lista.unidades) : null;
+    return q ? { ...escrito, [oNome!.id]: q.nome, [PEDIDA]: q.pedida, [UNIDADE]: q.unidade } : escrito;
+  }
   /** Inclui a partir do que a pessoa escreveu, por campo. Devolve o que falta ou não serve, ou nulo se entrou. */
   function incluirEscrito(escrito: Record<string, string>, mais: Mais = {}): Record<string, string> | null {
-    const textos = { ...jaVeio(), ...escrito };
+    const textos = { ...jaVeio(), ...entender(escrito) };
     const { valores, erros } = lerCampos(lista, (id) => textos[id] ?? '');
     const pedida = lista.temQuantidade ? lerQuantidade(textos[PEDIDA]!) : 1000;
     if (pedida === null) erros[PEDIDA] = 'Digite um número, como 2 ou 2,5.';
@@ -249,6 +265,7 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
       guardarOpcoes(valores);
       const id = criarItem(ref, { ...resto, valores });
       depois?.(id, nome({ valores }));
+      mostrarChegada(id);
       if (!fonte && !passa(ver, { valores }, lista, hoje)) avisar(`${nome({ valores })} entrou na lista, mas o filtro não deixa aparecer.`, { rotulo: 'Mostrar tudo', fazer: () => setVer({ ...ver, so: {} }) });
       return true;
     } catch (erro) { avisar(erro instanceof RangeError ? erro.message : 'Não foi possível incluir. Tente de novo.'); return false; }
@@ -442,7 +459,7 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
     concluidaEm: tudoFeito && concluidos.every(concluidoPeloServidor) ? lista.concluidaEm?.toDate() : undefined, tudoFeito,
     nome, texto, casaCom, pinta: (i: Item) => pintura(lista, i, hoje), quem: (uid: string) => membros.get(uid) ?? DESCONHECIDA, opcoes,
     rascunho, selecao, setSelecao, selecionar, selecionados, emTodos, fechados, virar, novoCampo, criarSituacao, criarOpcao, trocarOpcoes, receber,
-    jaVeio, incluirEscrito, incluirLinhas, conferirLinhas, colarVarios, baixar, voltar, mudarItem, estrelar, noDia, virarDia, incluir, excluir, porEntre, casar, levar, mudarLista, mudarCara, seFalhar, criarNaOrigem,
+    jaVeio, entender, incluirEscrito, incluirLinhas, conferirLinhas, colarVarios, baixar, voltar, mudarItem, estrelar, noDia, virarDia, incluir, excluir, porEntre, casar, levar, mudarLista, mudarCara, seFalhar, criarNaOrigem,
     avisar, recuperar: (i: Item) => { recuperarItem(ref, i); avisar(`${nome(i)} voltou para a lista`); },
     desfazer: (i: Item, b: Parameters<typeof desfazerBaixa>[2]) => desfazerBaixa(ref, vivo(i), b),
   };

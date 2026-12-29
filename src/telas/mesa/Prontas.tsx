@@ -10,8 +10,8 @@ import { useHoje } from '../../ui/useHoje';
 import { Baixa, Cartao } from './Cartoes';
 import { arrasto, pararArrasto, useMesa, type Mesa, type Pronta } from './contexto';
 import { useUsos } from './Fontes';
-import { Caixinha, contarItens, Ic, Marca } from './pecas';
-import { RapidoNaVisao, useDestino } from './Rapido';
+import { Caixinha, contarItens, Folha, Ic, Marca } from './pecas';
+import { RapidoNaVisao } from './Rapido';
 import type { NomeIcone } from './tracos';
 import type { Mais, Uso } from './useUso';
 import { chave, MESES } from './valores';
@@ -77,17 +77,17 @@ function Folhinha({ hoje }: { hoje: string }) {
 
 export function VisaoPronta({ qual }: { qual: Pronta }) {
   const mesa = useMesa();
-  const { cel, abrirJan, dia, atual: { eu } } = mesa;
+  const { cel, dia, atual: { eu } } = mesa;
   const usos = useUsos();
   const data = useHoje();
   const hoje = diaDe(data);
   const conectado = useConectado();
   const [ordem, setOrdem] = useEscrito<Ordem>(`${eu.uid} ordem ${qual}`, qual === 'mim' ? 'prazo' : '');
   const [de, setDe] = useState<HTMLElement | null>(null);
+  const [escrevendo, setEscrevendo] = useState(false);
   const p = PRONTAS[qual];
   const linhas = useMemo(() => ordenar(daVisao(qual, usos, mesa, hoje), ordem, dia, usos), [qual, usos, dia, hoje, ordem]);
   const usaveis = recebem(qual, usos);
-  const [destino] = useDestino(usaveis);
   const carregando = usos.length === 0 || (linhas.length === 0 && usos.some((u) => u.dados.situacao === 'carregando' || u.dados.esperandoNomes));
   const falhou = usos.some((u) => u.dados.situacao === 'falhou');
   const feitos = qual === 'dia' ? usos.flatMap((uso) => uso.concluidos.filter((i) => dia.itens[i.id]?.d === hoje).map((i) => ({ i, uso }))) : [];
@@ -103,6 +103,8 @@ export function VisaoPronta({ qual }: { qual: Pronta }) {
         : <><Ic n={p.icone} g={30} /><h2>Nada por aqui</h2><p>{p.vazia}</p></>}
     </div>
   );
+  const rapido = (curto?: () => void) => <RapidoNaVisao curto={curto} qual={qual} usos={usaveis} rotulo={p.rotulo} comeca={(u) => comecaDe(qual, u, eu.uid)} mais={(u) => maisDe(qual, u, dia)} />;
+  const sair = () => setEscrevendo(false);
   return (
     <main className={`tela visao v-${qual}`} {...tocar}>
       <div className="cabeca">
@@ -119,7 +121,7 @@ export function VisaoPronta({ qual }: { qual: Pronta }) {
       <div className="conteudo">
         <div className={qual === 'dia' ? 'duas' : ''}>
           <div className="linhas">
-            {!cel && !semData && <RapidoNaVisao qual={qual} usos={usaveis} rotulo={p.rotulo} comeca={(u) => comecaDe(qual, u, eu.uid)} mais={(u) => maisDe(qual, u, dia)} />}
+            {!cel && !semData && rapido()}
             {recado && <p className="ajuda solto" role="status">{recado}</p>}
             {semData && !carregando ? <SemPrazo usos={usos} /> : qual === 'planejado' ? <PorFaixa linhas={linhas} hoje={hoje} /> : <Cartoes linhas={linhas} sem={qual === 'mim' ? 'pessoa' : null} semSol={qual === 'dia'} />}
             {vazio}
@@ -128,18 +130,19 @@ export function VisaoPronta({ qual }: { qual: Pronta }) {
           {qual === 'dia' && !carregando && <Sugestoes usos={usos} hoje={hoje} />}
         </div>
       </div>
-      {cel && destino && !semData && <div className="pe"><button type="button" className="b cheio grande" onClick={() => abrirJan({ qual: 'item', lista: destino.lista.id, id: null, vem: qual, comeca: comecaDe(qual, destino, eu.uid) })}><Ic n="mais" />{p.rotulo}</button></div>}
+      {cel && usaveis.length > 0 && !semData && <div className="pe"><button type="button" className="b cheio grande" onClick={() => setEscrevendo(true)}><Ic n="mais" />{p.rotulo}</button></div>}
+      {escrevendo && <Folha titulo={p.rotulo} aoFechar={sair}>{rapido(sair)}</Folha>}
     </main>
   );
 }
 
-function Feitos({ linhas }: { linhas: Linha[] }) {
+function Feitos({ linhas, origem = false }: { linhas: Linha[]; origem?: boolean }) {
   const { abrirJan } = useMesa();
   const [aberto, setAberto] = useState(true);
   return (
     <section className="feitos-dia">
       <button type="button" className="grupo" aria-expanded={aberto} onClick={() => setAberto(!aberto)}><Ic n="seta" g={18} /><b>Feitos</b><span className="conta">{contarItens(linhas.length)}</span></button>
-      {aberto && <ul className="feitos">{linhas.map(({ i, uso }) => <li key={i.id}><Baixa i={i} uso={uso} feito /><button type="button" className="nome" onClick={() => abrirJan({ qual: 'item', lista: uso.lista.id, id: i.id })}>{uso.nome(i)}</button></li>)}</ul>}
+      {aberto && <ul className="feitos">{linhas.map(({ i, uso }) => <li key={i.id}><Baixa i={i} uso={uso} feito /><button type="button" className="nome" onClick={() => abrirJan({ qual: 'item', lista: uso.lista.id, id: i.id })}>{uso.nome(i)}{origem && <small>{uso.lista.nome}</small>}</button></li>)}</ul>}
     </section>
   );
 }
@@ -224,18 +227,20 @@ export function Achados() {
   const nomes = listas.filter((l) => chave(l.nome).includes(q));
   const grupos = usos.map((uso) => ({ uso, itens: uso.abertos.filter((i) => uso.casaCom(i, q)) })).filter((g) => g.itens.length > 0);
   const n = grupos.reduce((s, g) => s + g.itens.length, 0);
-  const vazio: ReactNode = nomes.length + n === 0 && <div className="convite"><Ic n="busca" g={28} /><h2>Nada com “{busca.trim()}”</h2><p>A busca olha o nome das listas e os itens em aberto de todas elas.</p><button type="button" className="b" onClick={() => setBusca('')}>Limpar a busca</button></div>;
+  const feitos = usos.flatMap((uso) => uso.concluidos.filter((i) => uso.casaCom(i, q)).map((i) => ({ i, uso })));
+  const vazio: ReactNode = nomes.length + n + feitos.length === 0 && <div className="convite"><Ic n="busca" g={28} /><h2>Nada com “{busca.trim()}”</h2><p>A busca olha o nome das listas, os itens em aberto e os feitos mais recentes de todas elas.</p><button type="button" className="b" onClick={() => setBusca('')}>Limpar a busca</button></div>;
   const miolo = (
     <div className="linhas">
       {nomes.length > 0 && <section><h2 className="grupo"><b>Listas</b></h2><div className="achadas">{nomes.map((l) => <button type="button" key={l.id} className="b" onClick={() => { setBusca(''); irPara(`/lista/${l.id}`); }}><Marca lista={l} g={24} />{l.nome}</button>)}</div></section>}
       {grupos.map(({ uso, itens }) => <section key={uso.lista.id}><h2 className="grupo"><Marca lista={uso.lista} g={22} /><b>{uso.lista.nome}</b><span className="conta">{contarItens(itens.length)}</span></h2><ul className="cartoes">{itens.slice(0, 20).map((i) => <Cartao key={i.id} i={i} uso={uso} colunas={uso.colunas} />)}</ul>{itens.length > 20 && <button type="button" className="link" onClick={() => { setBusca(''); irPara(`/lista/${uso.lista.id}`); }}>Mais {itens.length - 20}. Abrir a lista</button>}</section>)}
+      {feitos.length > 0 && <Feitos key={q} linhas={feitos.slice(0, 30)} origem />}
       {vazio}
     </div>
   );
   if (cel) return <div className="visao v-busca" role="region" aria-label="Resultado da busca">{miolo}</div>;
   return (
     <main className="tela visao v-busca">
-      <div className="cabeca"><header className="topo"><span className="marca-visao" aria-hidden="true"><Ic n="busca" g={24} /></span><div className="nome-visao"><h1 id="titulo" tabIndex={-1}>Busca</h1><p role="status">{contarItens(n)} em aberto com “{busca.trim()}”</p></div><button type="button" className="b claro" onClick={() => setBusca('')}>Limpar</button></header></div>
+      <div className="cabeca"><header className="topo"><span className="marca-visao" aria-hidden="true"><Ic n="busca" g={24} /></span><div className="nome-visao"><h1 id="titulo" tabIndex={-1}>Busca</h1><p role="status">{contarItens(n)} em aberto{feitos.length > 0 && ` e ${feitos.length} ${feitos.length === 1 ? 'feito' : 'feitos'}`} com “{busca.trim()}”</p></div><button type="button" className="b claro" onClick={() => setBusca('')}>Limpar</button></header></div>
       <div className="conteudo">{miolo}</div>
     </main>
   );
