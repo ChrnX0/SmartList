@@ -214,11 +214,11 @@ test('toque com o app aberto: troca de lista e de empresa sem recarregar, e espe
 
   // No meio de um item: nada se perde; o pé da tela oferece abrir depois.
   await botao(page, 'Novo item').click();
-  await page.getByLabel('Produto').fill('Coco');
+  await page.getByRole('dialog').getByPlaceholder('Escreva o nome').fill('Coco');
   await avisar(empresaId, 'l1');
   await tocarNoAviso(context);
   await expect(page.getByText(ADIADO)).toBeAttached();
-  await expect(page.getByLabel('Produto')).toHaveValue('Coco');
+  await expect(page.getByRole('dialog').getByPlaceholder('Escreva o nome')).toHaveValue('Coco');
   await botao(page, 'Fechar').first().click();
   await botao(page, 'Abrir').click();
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
@@ -361,10 +361,10 @@ test('toque no aviso de uma empresa de que a pessoa saiu: explica, e nada salta 
   await expect(titulo(page, 'Pedido da semana')).toBeVisible();
 
   await botao(page, 'Novo item').click();
-  await page.getByLabel('Produto').fill('Coco');
+  await page.getByRole('dialog').getByPlaceholder('Escreva o nome').fill('Coco');
   await montarNa(outra, uid);
   await page.waitForTimeout(1500);
-  await expect(page.getByLabel('Produto')).toHaveValue('Coco');
+  await expect(page.getByRole('dialog').getByPlaceholder('Escreva o nome')).toHaveValue('Coco');
   await expect(page).toHaveURL('/lista/l1');
 
   // Com o app fechado: espera saber de quais empresas ela participa, e aí explica, no início.
@@ -388,10 +388,10 @@ test('a empresa do aviso só chega depois: com a pessoa no meio de algo, ela ofe
   await toqueNaPagina(page, outra.split('/')[1]!, 'l9');
   await expect(page.getByText(NAO_PARTICIPA)).toHaveCount(0);
   await botao(page, 'Novo item').click();
-  await page.getByLabel('Produto').fill('Coco');
+  await page.getByRole('dialog').getByPlaceholder('Escreva o nome').fill('Coco');
   await semInternet(page, false);
   await expect(page.getByText(ADIADO)).toBeAttached({ timeout: 20_000 });
-  await expect(page.getByLabel('Produto')).toHaveValue('Coco');
+  await expect(page.getByRole('dialog').getByPlaceholder('Escreva o nome')).toHaveValue('Coco');
   await page.waitForTimeout(600); // ver "ligar"
   await botao(page, 'Fechar').first().click();
   await botao(page, 'Abrir').click();

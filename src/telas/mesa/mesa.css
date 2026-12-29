@@ -836,7 +836,9 @@
 body:has(#mesa) #avisos { position: fixed; z-index: 25; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); width: max-content; max-width: min(34rem, calc(100vw - 32px)); translate: -50%; }
 body:has(#mesa) #avisos [class*='_aviso_'] { flex-wrap: nowrap; box-shadow: 0 8px 28px rgb(0 0 0 / 0.24); }
 body:has(#mesa) #avisos [class*='_aviso_'] { padding-inline: 18px 10px; }
-body:has(#mesa) #avisos [class*='_texto_'] { flex: 1 1 auto; text-wrap: pretty; }
+body:has(#mesa) #avisos [class*='_texto_'] { flex: 1 1 auto; max-height: 30dvh; overflow-y: auto; text-wrap: pretty; }
+/* Com a letra do aparelho muito grande, o botão desce para não espremer o texto. */
+@media (max-width: 16em) { body:has(#mesa) #avisos [class*='_aviso_'] { flex-wrap: wrap; justify-content: flex-end; } body:has(#mesa) #avisos [class*='_texto_'] { flex-basis: 100%; } }
 body:has(#mesa) #avisos [class*='_acao_'] { flex: none; min-height: 44px; }
 /* Sem internet, ou envio demorado: uma etiqueta no pé, que não empurra nada nem atrapalha o toque. */
 body:has(#mesa) [class*='_barra_'][class*='_barra_'] { position: fixed; z-index: 24; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 5px 14px; translate: -50%; border: 1px solid var(--cor-borda); border-radius: 16px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); font-size: 0.875rem; pointer-events: none; }
@@ -844,7 +846,7 @@ body:has(#mesa.f-celular) [class*='_barra_'][class*='_barra_'] { bottom: calc(80
 body:has(#mesa):has([class*='_barra_']) #avisos { bottom: calc(60px + env(safe-area-inset-bottom)); }
 body:has(#mesa.f-celular):has([class*='_barra_']) #avisos { bottom: calc(124px + env(safe-area-inset-bottom)) !important; }
 body:has(#mesa.f-celular) #avisos { bottom: calc(84px + env(safe-area-inset-bottom)); }
-/* Enquanto se arrasta, o aviso não pode tampar onde soltar. */
 /* Com a janela que sobe do pé aberta, o aviso vai para cima: embaixo ele tampava o campo e o botão. */
 body:has(#mesa.f-celular dialog[open], #mesa.f-celular ~ dialog[open]) #avisos { top: calc(12px + env(safe-area-inset-top)); bottom: auto !important; }
+/* Enquanto se arrasta, o aviso não pode tampar onde soltar. */
 body.arrastando #avisos { opacity: 0.25; pointer-events: none; }

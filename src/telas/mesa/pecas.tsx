@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { lerQuantidade, MAXIMO_MILESIMOS, mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo, Item, Membro } from '../../dominio/tipos';
 import { corDaOpcao } from '../../dominio/opcoes';
+import { levarAvisos } from '../../ui/Aviso';
 import { segurarSaida } from '../../ui/rota';
 import { Foto } from '../../ui/Foto';
 import { SEM_PESSOA } from '../lista/textos';
@@ -71,7 +72,7 @@ export function Folha({ titulo, antes, depois, aoFechar, pe, meio = false, prend
   const fechar = useRef(aoFechar);
   useEffect(() => { fechar.current = aoFechar; });
   // O `autoFocus` do React chega antes de a janela abrir, quando ela ainda não aceita o cursor.
-  useEffect(() => { janela.current?.showModal(); janela.current?.querySelector<HTMLElement>('[data-foco]')?.focus(); }, []);
+  useEffect(() => { janela.current?.showModal(); janela.current?.querySelector<HTMLElement>('[data-foco]')?.focus(); levarAvisos(); return levarAvisos; }, []); // ao fechar, os avisos saem dela antes de sumirem junto
   useEffect(() => segurarSaida(() => { fechar.current(); return true; }), []);
   // Ao lado da lista, o Esc fecha mesmo com o cursor na lista. Quem está escrevendo ou com outra janela aberta usa o Esc dela.
   useEffect(() => {
