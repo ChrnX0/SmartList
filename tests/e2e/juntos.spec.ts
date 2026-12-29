@@ -76,6 +76,8 @@ test.describe('no computador', () => {
   test('só com o teclado: incluir, dar baixa e desfazer', async ({ page }) => {
     const uid = await abrir(page, pessoa('Ana'));
     const e = await montar([membro(uid, 'Ana', true)], { 'espacos/s1': espaco('Loja A'), 'listas/l1': lista([uid], { agrupamento: [] }) });
+    await naLateral(page, 'Pedido da semana').focus();
+    await page.keyboard.press('Enter');
     await page.getByLabel('Novo item em Pedido da semana').focus();
     await page.keyboard.type('Coco');
     await page.keyboard.press('Enter');
@@ -137,8 +139,8 @@ for (const tema of ['light', 'dark'] as const) for (const [largura, altura] of [
       await page.locator('#titulo button.titulo').click();
       await conferir(page, 'opções da lista');
       await page.keyboard.press('Escape');
-      await linha(page, 'Chocolate').getByRole('button', { name: /^(Abrir )?Chocolate$/ }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await linha(page, 'Chocolate').getByRole('button', { name: /^(Abrir )?Chocolate$/ }).first().click();
+      await expect(page.locator('dialog[open], .presa')).toBeVisible(); // no notebook, o item abre ao lado da lista
       await conferir(page, 'item');
       await page.keyboard.press('Escape');
       await page.goto('/equipe');

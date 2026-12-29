@@ -110,7 +110,7 @@ export function RapidoNaVisao({ qual, usos, comeca, mais, rotulo, curto }: { cur
     <CtxUso.Provider value={uso}>
       <Rapido onde={qual} vem={qual} curto={curto} comeca={comeca(uso)} mais={mais(uso)} rotulo={rotulo}
         lugar={curto ? <label className="na-lista">Na lista<select value={uso.lista.id} onChange={(e) => { const u = usos.find((x) => x.lista.id === e.target.value); if (u) trocar(u); }}>{usos.map((u) => <option key={u.lista.id} value={u.lista.id}>{u.lista.nome}</option>)}</select></label>
-          : <button type="button" className="destino" aria-haspopup="dialog" aria-expanded={!!de} aria-label={`Entra na lista ${uso.lista.nome}. Trocar`} title="Em qual lista entra" onClick={(e) => setDe(de ? null : e.currentTarget)}><small>na lista</small><Marca lista={uso.lista} g={22} /><span>{uso.lista.nome}</span><Ic n="seta" g={16} /></button>} />
+          : <button type="button" className="destino" aria-haspopup="dialog" aria-expanded={!!de} title="Em qual lista entra" onClick={(e) => setDe(de ? null : e.currentTarget)}><small>na lista</small>{' '}<Marca lista={uso.lista} g={22} /><span>{uso.lista.nome}</span><Ic n="seta" g={16} /></button>} />
       {de && <Caixinha de={de} titulo="Em qual lista entra" aoFechar={() => setDe(null)}><div className="blocos menu">{usos.map((u) => <button type="button" key={u.lista.id} aria-pressed={u === uso} onClick={() => trocar(u)}><Marca lista={u.lista} g={24} />{u.lista.nome}{u === uso && <Ic n="check" g={18} />}</button>)}</div></Caixinha>}
     </CtxUso.Provider>
   );

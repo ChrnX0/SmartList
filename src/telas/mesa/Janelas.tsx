@@ -339,6 +339,13 @@ function JanColunas() {
 }
 
 function JanColuna({ jan }: { jan: Extract<Jan, { qual: 'coluna' }> }) {
+  // Coluna criada agora, pelas sugestões: o banco leva um instante para devolvê-la. Antes disso a janela abriria vazia.
+  const existe = !jan.id || !!useUso().lista.campos.some((c) => c.id === jan.id);
+  const [pronta, setPronta] = useState(existe);
+  if (existe && !pronta) setPronta(true);
+  return pronta ? <EditarColuna jan={jan} /> : null;
+}
+function EditarColuna({ jan }: { jan: Extract<Jan, { qual: 'coluna' }> }) {
   const uso = useUso();
   const { abrirJan } = useMesa();
   const listas = useListas();

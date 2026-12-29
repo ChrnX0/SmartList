@@ -288,7 +288,7 @@
   tbody tr { scroll-margin-block: 90px 60px; }
   /* Fora da lista dele, a cor é só um filete, ao lado do motivo escrito. */
   .cartao.filete { box-shadow: inset 3px 0 var(--v); border-start-start-radius: 0; border-end-start-radius: 0; }
-  .cartao .nome { display: block; width: 100%; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; hyphens: auto; }
+  .cartao .nome { display: block; width: 100%; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; }
   .cartao .nome::after { content: ''; position: absolute; inset: 0; border-radius: inherit; } /* o cartão todo abre o item */
   .cartao :is(.baixa, .quanto, .mover, .estrela, .acoes) { position: relative; z-index: 1; }
   .vals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; margin-block-start: 3px; color: var(--suave); font-size: 0.8125rem; }

@@ -4,7 +4,7 @@ import { abrir, botao, espaco, itemDe, ler, lista, membro, montar, mudar, pessoa
 
 const cartao = (page: Page, nome: string) => page.locator('[data-item]').filter({ has: page.getByRole('button', { name: nome, exact: true }) });
 const coluna = (page: Page, nome: string) => page.locator('.coluna').filter({ has: page.getByRole('button', { name: `Abrir ${nome}`, exact: true }) });
-const linha = (page: Page, nome: string) => page.locator('tr[data-item]').filter({ hasText: nome });
+const linha = (page: Page, nome: string) => page.locator('[data-item]').filter({ hasText: nome });
 
 /** Ana organiza a empresa, com duas listas em duas pastas. */
 async function empresa(page: Page) {
@@ -16,6 +16,7 @@ async function empresa(page: Page) {
     'listas/l1/itens/i1': itemDe(uid, { produto: 'Chocolate', tipo: 'Picolé', subtipo: 'Skimo' }, 6, 2),
     'listas/l1/itens/i2': itemDe(uid, { produto: 'Flocos', tipo: 'Massa' }, 3),
   });
+  await botao(page, 'Todas as listas').click();
   await expect(coluna(page, 'Compras')).toBeVisible();
   return { e, uid };
 }
@@ -52,6 +53,7 @@ test.describe('no computador', () => {
   test('configura a lista: cor, coluna, opção renomeada nos itens, quadro para todos', async ({ page }) => {
     const { e } = await empresa(page);
     await botao(page, 'Abrir Pedido da semana').click();
+    await botao(page, 'Tabela').click();
     await page.locator('.cabeca .titulo').click();
     await botao(page, 'Menta').click();
     await page.getByRole('button', { name: 'Caminhão' }).click();
@@ -83,6 +85,7 @@ test.describe('no computador', () => {
   test('cola de uma planilha, guarda uma visão e volta a ela', async ({ page }) => {
     const { e } = await empresa(page);
     await botao(page, 'Abrir Pedido da semana').click();
+    await botao(page, 'Tabela').click();
     await page.locator('.cabeca .titulo').click();
     await botao(page, 'Planilha: trazer ou baixar').click();
     await page.getByLabel('Trazer itens').fill('Produto\tTipo\tQuantidade\tCusto\nUva\tPicolé\t4 caixa A\tR$ 12,50\nCreme\tMassa\t2\tR$ 30,00');
@@ -133,8 +136,13 @@ test.describe('no celular', () => {
     await page.getByLabel('Nome da lista').fill('Festa');
     await botao(page, 'Criar lista').tap();
     await page.locator('.sugestoes').getByRole('button', { name: 'Tipo', exact: true }).tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).tap(); // a coluna abre para já escrever as opções
+    await page.waitForTimeout(600); // o toque logo depois de a tela trocar é ignorado de propósito
     await page.locator('.pe').getByRole('button', { name: 'Novo item' }).tap();
     const janela = page.getByRole('dialog', { name: 'Novo item em Festa' });
+    await page.waitForTimeout(600);
+    await janela.getByRole('button', { name: 'Mais dados' }).tap();
+    await page.waitForTimeout(600);
     await janela.getByLabel('Item', { exact: true }).fill('Balão');
     await janela.getByLabel('Achar ou criar em Tipo').fill('Enfeite'); // sem tocar em "Criar"
     await janela.getByRole('button', { name: 'Incluir' }).tap();
@@ -150,6 +158,24 @@ test.describe('no celular', () => {
     await page.reload();
     await expect(page.locator('#titulo')).toContainText('Festa');
     await expect(page.getByRole('button', { name: /^Feitos/ })).toBeVisible();
+  });
+
+  test('o "voltar" fecha a janela aberta, sem sair do app', async ({ page }) => {
+    await empresaCelular(page);
+    await botao(page, 'Nova lista').tap();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: /^Pedido da semana/ }).tap();
+    await expect(page.locator('.trilho')).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.locator('.pe').getByRole('button', { name: 'Novo item' }).tap();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.trilho')).toBeVisible();
+    await page.goBack();
+    await expect(botao(page, 'Nova lista')).toBeVisible();
   });
 });
 async function empresaCelular(page: Page) {

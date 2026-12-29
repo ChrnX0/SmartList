@@ -27,10 +27,11 @@ import { guardarEscrito } from '../../ui/useEscrito';
 import { lerColado, separarLinhas } from './colar';
 
 /** O item novo pode cair num grupo fora da tela: leva a tela até ele e o acende por um instante. */
-function mostrarChegada(id: string) {
+/** O banco pode levar um instante para devolver o item: tenta de novo por até um segundo. */
+function mostrarChegada(id: string, vezes = 16) {
   setTimeout(() => {
     const el = document.querySelector<HTMLElement>(`#mesa [data-item="${id}"]`);
-    if (!el) return;
+    if (!el) return void (vezes > 1 && mostrarChegada(id, vezes - 1));
     const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView?.({ block: 'nearest', behavior: calmo ? 'auto' : 'smooth' });
     el.animate?.([{ backgroundColor: 'var(--leve)' }, { backgroundColor: 'var(--leve)', offset: 0.6 }, {}], { duration: 1600, easing: 'ease-out' });
