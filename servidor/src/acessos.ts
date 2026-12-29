@@ -585,9 +585,9 @@ export async function limparMembro(db: Firestore, empresaId: string, uid: string
   if (!idValido(uid)) return;
   const membro = db.doc(`empresas/${empresaId}/membros/${uid}`);
   if ((await membro.get()).exists) return;
-  // Os aparelhos ficam abaixo do cadastro e não somem com ele. Saem primeiro: se o resto falhar, os avisos já pararam.
-  const aparelhos = await membro.collection('aparelhos').select().get();
-  await Promise.all(aparelhos.docs.map((a) => a.ref.delete()));
+  // Os aparelhos e o Meu Dia ficam abaixo do cadastro e não somem com ele. Saem primeiro: se o resto falhar, os avisos já pararam.
+  const dela = await Promise.all(['aparelhos', 'meu'].map((c) => membro.collection(c).select().get()));
+  await Promise.all(dela.flatMap((c) => c.docs).map((d) => d.ref.delete()));
   const { espacos, listas } = await ondeAparece(db, empresaId, uid);
   // Os cálculos já deixam de fora quem não é membro; basta refazê-los.
   await todos([

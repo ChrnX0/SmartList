@@ -1,11 +1,12 @@
 // Lista grande em celular lento: 500 itens, já guardados no aparelho, com a CPU 4 vezes mais lenta.
 import { expect, test, type Page } from '@playwright/test';
 import { doc, writeBatch } from 'firebase/firestore';
-import { abrir, elo, espaco, itemDe, lista, membro, montar, pessoa, semRegras } from './apoio';
+import { abrir, espaco, itemDe, lista, membro, montar, pessoa, semRegras } from './apoio';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 const TOTAL = 500;
+const LISTA = '#lista-l1';
 const LIMITE = 1500; // milissegundos
 
 /** Toca e conta até a tela estar pintada com `quantos` itens. O relógio é o da página, que também está lenta. */
@@ -33,30 +34,30 @@ test('500 itens, CPU 4× mais lenta: a lista já em cache abre em menos de 1,5 s
       await lote.commit();
     }
   });
-  await elo(page, 'Pedido da semana').click();
+  await page.locator(LISTA).click();
   await expect(page.locator('[data-item]')).toHaveCount(TOTAL, { timeout: 30_000 });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.goto('/');
-  await expect(elo(page, 'Pedido da semana')).toBeVisible();
+  await expect(page.locator(LISTA)).toBeVisible();
 
   await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const tempos: number[] = [];
   const sossegar = () => page.waitForTimeout(1500); // com a CPU lenta, desmontar a lista anterior ainda ocupa a página
   for (let vez = 0; vez < 5; vez++) {
     await sossegar();
-    tempos.push(await cronometrar(page, 'a[href="/lista/l1"]', TOTAL));
+    tempos.push(await cronometrar(page, LISTA, TOTAL));
     await page.goBack();
-    await expect(elo(page, 'Pedido da semana')).toBeVisible();
+    await expect(page.locator(LISTA)).toBeVisible();
   }
   // Dar baixa em uma lista deste tamanho também não pode demorar.
   await sossegar();
-  await cronometrar(page, 'a[href="/lista/l1"]', TOTAL);
+  await cronometrar(page, LISTA, TOTAL);
   await sossegar();
   // A linha aparece concluída na hora; sair da tela é de propósito um segundo depois.
-  const baixa = await cronometrar(page, '[data-item] button[aria-label^="Baixa de tudo"]', TOTAL - 1, '[data-item]:not([inert])');
+  const baixa = await cronometrar(page, '[data-item] button[aria-label^="Dar baixa em"]', TOTAL - 1, '[data-item]:not([inert])');
   await expect(page.locator('[data-item]')).toHaveCount(TOTAL - 1);
   await sossegar();
-  const sair = await cronometrar(page, '[data-item] button[aria-label^="Baixa de tudo"]', TOTAL - 2);
+  const sair = await cronometrar(page, '[data-item] button[aria-label^="Dar baixa em"]', TOTAL - 2);
   // Só para saber, sem limite: recarregar o app já dentro da lista, com o código e a sessão frios.
   const antes = Date.now();
   await page.reload();

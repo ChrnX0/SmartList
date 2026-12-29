@@ -1,7 +1,7 @@
 // O navegador morre de repente, como quando o Android fecha o app: o que a pessoa fez precisa continuar contado,
 // e uma recusa precisa ser avisada, uma vez só. O perfil fica no disco para o app abrir de novo com o que sobrou.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { comPerfil, entrarComo, ler, montarLista, mudar, naFila, semInternet, uidDe } from './apoio';
+import { comPerfil, entrarComo, esperarDentro, ler, montarLista, mudar, naFila, semInternet, uidDe } from './apoio';
 
 const ana = { sub: 'ana', email: 'ana@teste.com', nome: 'Ana' };
 const recusa = '1 alteração não foi aceita: Baixa de 2 em Morango';
@@ -19,7 +19,7 @@ async function comAna(contexto: BrowserContext) {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
   const uid = await uidDe(page);
   const ref = await montarLista([uid]);
   await page.evaluate((r) => window.bancada!.lerItem(r, 'i1'), ref);
@@ -31,7 +31,7 @@ async function reabrir(contexto: BrowserContext, sem: boolean): Promise<Page> {
   await contexto.setOffline(sem);
   const page = contexto.pages()[0]!;
   await page.goto('/');
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await esperarDentro(page, 'Ana');
   return page;
 }
 

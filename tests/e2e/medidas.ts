@@ -29,28 +29,29 @@ export const defeitos = (page: Page) => page.evaluate(() => {
   const lista: string[] = [];
   const largura = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > largura) lista.push(`rola de lado: ${document.documentElement.scrollWidth}`);
-  if (!document.querySelector('main li')) lista.push('a lista não apareceu');
-  const visiveis = [...document.querySelectorAll<HTMLElement>('main *, #avisos *')].filter((e) => !e.closest('[inert]') && e.getClientRects().length > 0);
+  // Com o dedo, 40px. Com o mouse, os 24px da WCAG 2.5.8: a tela do computador é mais junta de propósito.
+  const minimo = matchMedia('(pointer: coarse)').matches ? 39.5 : 23.5;
+  if (!document.querySelector('main li, main [data-item]')) lista.push('a lista não apareceu');
+  const visiveis = [...document.querySelectorAll<HTMLElement>('main *, #avisos *')].filter((e) => !e.closest('[inert], .so-leitor, .pular, option, svg') && e.getClientRects().length > 0);
   for (const e of visiveis) {
     const r = e.getBoundingClientRect();
     const nome = `${e.tagName} "${(e.getAttribute('aria-label') ?? e.textContent ?? '').slice(0, 40)}"`;
     // A faixa das visões rola para o lado de propósito: nela, sair da beira não é defeito.
-    const rola = !!e.closest('[data-rola]');
+    const rola = !!e.closest('[data-rola], .trilho, .colunas, .raias, .abas, .visoes');
     if (!rola && r.width > 0 && (r.left < -0.5 || r.right > largura + 0.5)) lista.push(`fora da tela: ${nome}`);
-    if (!e.matches('[data-rola]') && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) lista.push(`cortado: ${nome}`);
+    if (!rola && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1) lista.push(`cortado: ${nome}`);
     // Número que vaza do próprio botão: o começo some e ele parece outro número.
     const botao = e.parentElement?.closest('button')?.getBoundingClientRect();
     if (botao && (r.left < botao.left - 0.5 || r.right > botao.right + 0.5)) lista.push(`vaza do botão: ${nome}`);
-    // Exceção combinada: [−] e [+] podem ter 40px de largura. A altura e todo o resto continuam em 48px.
-    const larguraMinima = e.closest('[role="group"]') ? 39.5 : 47.5;
+    // O nome e a quantidade são texto dentro do cartão, e o cartão inteiro recebe o toque.
     // A caixa de marcar é pequena, mas o texto ao lado também recebe o toque: vale o tamanho do conjunto.
     const toque = e.matches('[type="checkbox"], [type="radio"]') ? e.closest('label')!.getBoundingClientRect() : r;
-    if (e.matches('button, input, select, textarea, a') && (toque.width < larguraMinima || toque.height < 47.5)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
+    if (e.matches('button:not(.nome, .quanto), input, select, textarea, a') && (toque.width < minimo || toque.height < minimo)) lista.push(`toque pequeno: ${nome} ${r.width}x${r.height}`);
   }
   // Dois botões da mesma linha nunca podem ocupar o mesmo lugar.
   for (const linha of document.querySelectorAll('li')) {
     if (linha.closest('[inert]')) continue;
-    const caixas = [...linha.querySelectorAll('button')].map((b) => [b, b.getBoundingClientRect()] as const);
+    const caixas = [...linha.querySelectorAll('button:not(.nome, .quanto)')].map((b) => [b, b.getBoundingClientRect()] as const);
     caixas.forEach(([a, ra], i) => caixas.slice(i + 1).forEach(([b, rb]) => {
       if (Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 1 && Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top) > 1) {
         lista.push(`sobrepostos: ${a.getAttribute('aria-label')} e ${b.getAttribute('aria-label')}`);

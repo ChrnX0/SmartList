@@ -31,10 +31,10 @@ describe('MODELOS', () => {
     });
   });
 
-  it('só Prioridade vem com opções', () => {
+  it('só Prioridade e Situação vêm com opções', () => {
     for (const m of Object.values(MODELOS)) {
       for (const c of m.campos.filter((c) => c.tipo === 'escolha')) {
-        expect(c.opcoes).toEqual(c.nome === 'Prioridade' ? ['Alta', 'Média', 'Baixa'] : []);
+        expect(c.opcoes).toEqual(c.nome === 'Prioridade' ? ['Alta', 'Média', 'Baixa'] : c.nome === 'Situação' ? ['A fazer', 'Fazendo', 'Esperando'] : []);
       }
     }
   });

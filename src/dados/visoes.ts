@@ -23,8 +23,10 @@ export interface Visoes {
   situacao: 'carregando' | 'copia' | 'pronta';
 }
 
-export function useVisoes(ref: Onde): Visoes {
-  const eu = useEmpresa()?.eu;
+/** `ligadas` falso: não busca nada, como no quadro com todas as listas. */
+export function useVisoes(ref: Onde, ligadas = true): Visoes {
+  const pessoa = useEmpresa()?.eu;
+  const eu = ligadas ? pessoa : undefined;
   const caminho = caminhoDe(ref);
   const soDoAparelho = useSoNoAparelho(caminho);
   const versao = soDoAparelho ? 'aparelho' : 'servidor';

@@ -34,7 +34,7 @@ export default defineConfig(({ mode }) => ({
       filename: 'sw.ts',
       // O formato padrão (es) usa uma opção que o Vite 8 marcou como obsoleta.
       // O arquivo de avisos também entra na cópia do aparelho: depois de uma publicação, a rede já não tem o da versão aberta.
-      injectManifest: { rollupFormat: 'iife' },
+      injectManifest: { rollupFormat: 'iife', globPatterns: ['**/*.{js,css,html,woff2}'] },
       // Quem usa decide quando atualizar: trocar a versão sozinho poderia recarregar a tela no meio do trabalho.
       registerType: 'prompt',
       includeAssets: ['icones/icone.svg'],
@@ -45,8 +45,8 @@ export default defineConfig(({ mode }) => ({
         lang: 'pt-BR',
         display: 'standalone',
         start_url: '/',
-        background_color: '#f3f3f7',
-        theme_color: '#f3f3f7',
+        background_color: '#ffffff',
+        theme_color: '#ffffff',
         icons: [
           { src: '/icones/icone-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icones/icone-512.png', sizes: '512x512', type: 'image/png' },

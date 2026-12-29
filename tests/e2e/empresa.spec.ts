@@ -2,7 +2,7 @@
 // continua no banco, como acontece de verdade nos instantes antes de o servidor liberar as listas.
 import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
-import { entrarComo, semRegras, uidDe, type Pessoa } from './apoio';
+import { entrarComo, irParaConta, semRegras, uidDe, type Pessoa } from './apoio';
 import { defeitos, usarLetra } from './medidas';
 
 /** Conta nova a cada teste: a mesma pessoa em dois testes levaria a empresa de um para o outro. */
@@ -27,9 +27,12 @@ async function semInternet(page: Page, sem: boolean) {
 }
 
 async function abrir(page: Page, quem: Pessoa) {
-  await page.goto('/');
+  await page.goto('/equipe');
   await entrarComo(page, quem);
 }
+
+/** Do início, sem nenhuma lista, até "Equipe e conta". */
+const abrirEquipe = (page: Page) => page.locator('#mesa .ao-indice[href="/equipe"]').click({ timeout: 20_000 });
 
 /** Outro celular, já com esta pessoa dentro. */
 async function outroAparelho(browser: Browser, quem: Pessoa): Promise<Page> {
@@ -42,7 +45,7 @@ async function outroAparelho(browser: Browser, quem: Pessoa): Promise<Page> {
 async function criarEmpresa(page: Page, nome: string): Promise<string> {
   await campoNome(page).fill(nome);
   await botao(page, 'Criar empresa').click();
-  await expect(page.getByRole('heading', { name: nome })).toBeVisible();
+  await expect(page.locator('#lateral, #mesa .ao-indice').first()).toBeVisible();
   const uid = await uidDe(page);
   return semRegras(async (b) => (await getDocs(query(collection(b, 'empresas'), where('criadoPor', '==', uid)))).docs[0]!.ref.path);
 }
@@ -465,7 +468,7 @@ test('Bia aceita com o app da Ana fechado: ao reabrir, Ana fica sabendo, em toda
   await context.setOffline(false);
   const [uma, outra] = [await context.newPage(), await context.newPage()];
   for (const aba of [uma, outra]) await vigiarTexto(aba, 'foi cancelado');
-  for (const aba of [uma, outra]) await aba.goto('/');
+  for (const aba of [uma, outra]) await aba.goto('/equipe');
   for (const aba of [uma, outra]) await expect(jaEntrou(aba, bia.email)).toBeVisible({ timeout: 20_000 });
   expect(await lerNoServidor(`${e}/convites/${bia.email}`)).toBeUndefined();
   await uma.reload(); // o aviso só some com toque
@@ -478,7 +481,7 @@ test('Bia aceita com o app da Ana fechado: ao reabrir, Ana fica sabendo, em toda
 test('a aba que cancelou fecha antes de a internet voltar: a outra aba dá o resultado', async ({ page, context }) => {
   const { bia, e } = await anaConvidouBia(page);
   const outra = await context.newPage();
-  await outra.goto('/');
+  await outra.goto('/equipe');
   await expect(convidados(outra)).toContainText(bia.email);
   await semInternet(page, true);
   await cancelar(page, bia.email).click();
@@ -507,7 +510,7 @@ test('convidar e cancelar sem internet, fechar e reabrir: nenhuma das duas vira 
   await page.close();
   await context.setOffline(false);
   const aba = await context.newPage();
-  await aba.goto('/');
+  await aba.goto('/equipe');
   await expect(aba.getByText(`O convite de ${bia} para Sorvetes Teste foi cancelado.`)).toBeVisible({ timeout: 20_000 });
   await tudoEnviado(aba);
   await expect(aba.getByText(/aceita/)).toBeHidden();
@@ -532,6 +535,7 @@ async function perderFila(page: Page, ana: Pessoa) {
   await botao(page, 'Sair').click();
   await expect(botao(page, 'Entrar com Google')).toBeVisible({ timeout: 20_000 });
   await entrarComo(page, ana);
+  await irParaConta(page); // quem entra começa no início
   await expect(page.getByRole('heading', { name: 'Sorvetes Teste' })).toBeVisible({ timeout: 20_000 });
 }
 const perguntaSair = (page: Page) => page.getByRole('dialog').filter({ has: botao(page, 'Continuar aqui') });
@@ -593,7 +597,7 @@ test('cancelar e convidar de novo sem internet, fechar e reabrir: vale o convite
   await page.close();
   await context.setOffline(false);
   const aba = await context.newPage();
-  await aba.goto('/');
+  await aba.goto('/equipe');
   await expect.poll(async () => (await lerNoServidor(`${e}/convites/${bia.email}`))?.papeisLista, { timeout: 20_000 }).toEqual({});
   await tudoEnviado(aba);
   await expect(aba.getByText(/aceita/)).toBeHidden();
@@ -730,7 +734,7 @@ test('convite apagado e refeito igual aparece de novo, com o app aberto ou fecha
   await page.close();
   await refazer(e, bia.email);
   const aba = await context.newPage();
-  await aba.goto('/');
+  await aba.goto('/equipe');
   await expect(convitesNaTela(aba)).toBeVisible();
   await expect(mostrarEscondidos(aba)).toBeHidden();
 });
@@ -1060,7 +1064,7 @@ test('quem tem empresa ou convite não vê "Criar empresa" piscar ao abrir', asy
 });
 
 test('reaberto sem internet, mostra a empresa guardada; sem nada guardado, não afirma que não há empresa', async ({ page, browser }) => {
-  await page.goto('/');
+  await page.goto('/equipe');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await entrarComo(page, pessoa('Ana'));
@@ -1074,7 +1078,7 @@ test('reaberto sem internet, mostra a empresa guardada; sem nada guardado, não 
   await expect(page.getByText('Sem internet, a lista pode estar incompleta.')).toBeHidden();
 
   const daCaio = await (await browser.newContext()).newPage();
-  await daCaio.goto('/');
+  await daCaio.goto('/equipe');
   await daCaio.evaluate(() => navigator.serviceWorker.ready);
   await daCaio.reload();
   await entrarComo(daCaio, pessoa('Caio'));
@@ -1111,7 +1115,7 @@ for (const usado of [false, true]) test(`removida com o app em duas abas, Bia sa
   await expect(linha(page, 'Olga')).toBeVisible();
   if (usado) await apagarConvite(e, bia); // o que o servidor faz depois de liberar as listas
   const outra = await context.newPage();
-  await outra.goto('/');
+  await outra.goto('/equipe');
   await expect(linha(outra, 'Olga')).toBeVisible();
   const uid = await uidDe(page);
 
@@ -1143,6 +1147,7 @@ for (const usado of [false, true]) test(`removida com o app em duas abas, Bia sa
   for (const aba of [page, outra]) await expect(convitesNaTela(aba)).toBeVisible({ timeout: 20_000 });
   await botao(outra, 'Aceitar convite').click();
   for (const aba of [outra, page]) {
+    await abrirEquipe(aba); // sair da empresa levou ao início
     await expect(linha(aba, 'Olga')).toBeVisible({ timeout: 8000 });
     await expect(convitesNaTela(aba)).toBeHidden();
   }
@@ -1157,7 +1162,7 @@ test('convite aberto em duas abas: aceito, usado e Bia removida, nenhuma aba con
   await convidarDireto(e, bia.email);
   await abrir(page, bia);
   const outra = await context.newPage();
-  await outra.goto('/');
+  await outra.goto('/equipe');
   for (const aba of [page, outra]) await expect(convitesNaTela(aba)).toBeVisible();
   await botao(page, 'Aceitar convite').click();
   for (const aba of [page, outra]) await expect(linha(aba, 'Olga')).toBeVisible();
@@ -1202,6 +1207,7 @@ test('"não faz mais parte" some quando Bia volta por outro aparelho', async ({ 
   const saiu = page.getByText('Você não faz mais parte de Sorvetes Teste.');
   await expect(saiu).toBeVisible({ timeout: 8000 });
   await entrarDireto(e, { ...bia, sub: uid });
+  await abrirEquipe(page);
   await expect(linha(page, 'Olga')).toBeVisible({ timeout: 20_000 });
   await expect(saiu).toBeHidden();
 });
@@ -1259,7 +1265,7 @@ test('Ana, sem internet, convida como organizadora quem já entrou: é avisada u
   await abrir(page, ana);
   const e = await criarEmpresa(page, 'Sorvetes Teste');
   const outra = await context.newPage();
-  await outra.goto('/');
+  await outra.goto('/equipe');
   await expect(linha(outra, 'Ana')).toBeVisible();
   await semInternet(page, true);
   await campoEmail(page).fill(bia.email);
@@ -1464,7 +1470,7 @@ test('sem internet, dois nomes seguidos: contam como pendentes, resistem a fecha
   expect((await lerNoServidor(e))!.nome).toBe('Teste');
   await page.close();
   const outra = await context.newPage();
-  await outra.goto('/');
+  await outra.goto('/equipe');
   await expect(titulo(outra, 'Sorvetes da Ana')).toBeVisible({ timeout: 20_000 });
   await expect(outra.getByText('Sem conexão · 2 alterações pendentes')).toBeVisible();
   await semInternet(outra, false);
@@ -1592,7 +1598,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await page.setViewportSize({ width: largura, height: 740 });
     // Igual a mudar o tamanho da letra nas configurações do navegador.
     await (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: fonte } });
-    await page.goto('/');
+    await page.goto('/equipe');
     await usarLetra(page, letra);
     const medir = async (menos = '') => expect((await defeitos(page)).filter((d) => d !== 'a lista não apareceu' && d !== menos)).toEqual([]);
 
@@ -1667,6 +1673,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await semRegras((b) => updateDoc(doc(b, e), { nome: `${EMPRESA} 3` }));
     await expect(page.getByText(/^O nome mudou para/)).toBeVisible();
     await medir('cortado: INPUT ""'); // o nome comprido rola dentro do campo
+    await respirar(page); // o aviso que acabou de surgir empurrou o botão
     await botao(page, 'Salvar').click();
     await expect(page.getByRole('heading', { name: EMPRESA.replaceAll(' ', '') })).toBeVisible();
     await medir();
@@ -1674,6 +1681,7 @@ for (const letra of ['do aparelho', 'larga'] as const) for (const [largura, font
     await respirar(page);
     await botao(page, 'Mudar meu nome').click();
     await page.getByRole('textbox', { name: 'Seu nome' }).fill('');
+    await respirar(page);
     await botao(page, 'Salvar').click();
     await expect(page.getByText('Digite o nome que a equipe vê.')).toBeVisible();
     await medir();

@@ -81,8 +81,8 @@ function porId(docs: Item[]): Map<string, Item> {
   return mapas.get(docs)!;
 }
 
-/** `verExcluidos`: só então eles são buscados. */
-export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: boolean } = {}): Itens {
+/** `verExcluidos` e `verConcluidos`: só então eles são buscados. */
+export function useItens(ref: Ref, { verExcluidos = false, verConcluidos = true }: { verExcluidos?: boolean; verConcluidos?: boolean } = {}): Itens {
   const dono = useDono(ref);
   const caminho = caminhoDe(ref.empresaId, ref.listaId);
   const soDoAparelho = useSoNoAparelho(caminho);
@@ -101,11 +101,11 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
   const zero = new Timestamp(0, 0); // "tem data": os sem data ficam de fora da comparação
   const buscas: Busca[] = [
     { nome: 'abertos', versao, soDoAparelho, montar: itens(caminho, where('excluidoEm', '==', null), where('concluidoEm', '==', null)) },
-    {
+    ...(verConcluidos ? [{
       // Um a mais, para saber se há outros.
       nome: 'concluidos', versao: `${versao}${quantos}`, soDoAparelho,
       montar: itens(caminho, where('excluidoEm', '==', null), where('concluidoEm', '>', zero), orderBy('concluidoEm', 'desc'), limit(quantos + 1)),
-    },
+    }] : []),
     ...(verExcluidos ? [{ nome: 'excluidos', versao, soDoAparelho, montar: itens(caminho, where('excluidoEm', '>', zero), orderBy('excluidoEm', 'desc')) }] : []),
     ...podeLer.map((id) => ({ nome: `ref:${id}`, versao: 'servidor', montar: itens(caminhoDe(ref.empresaId, id)) })),
   ];
@@ -143,7 +143,7 @@ export function useItens(ref: Ref, { verExcluidos = false }: { verExcluidos?: bo
 
   return {
     ...separados, buscarMais, excluidos: excluidosLidos.docs, refs, listasRef, semAcesso, faltando, esperandoNomes,
-    situacao: pior(abertosLidos.situacao, concluidosLidos.situacao),
+    situacao: verConcluidos ? pior(abertosLidos.situacao, concluidosLidos.situacao) : abertosLidos.situacao,
     situacaoExcluidos: excluidosLidos.situacao,
   };
 }

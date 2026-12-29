@@ -51,5 +51,8 @@ export function lerNumero(texto: string): number | null {
   return numero && sinal ? -numero : numero;
 }
 
+const DINHEIRO = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+export const mostrarDinheiro = (n: number): string => DINHEIRO.format(n).replace(/\u00a0/g, ' ');
+
 /** Sem ponto de milhar: o número pode ser um código. */
 export const mostrarNumero = (n: number): string => n.toLocaleString('pt-BR', { maximumFractionDigits: 3, useGrouping: false });

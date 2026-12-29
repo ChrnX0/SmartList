@@ -8,16 +8,22 @@ interface Props {
   vez?: number;
 }
 
+let guardado: HTMLElement | null = null;
 /** O lugar único dos avisos, no pé da página. Todos entram nele e se empilham, em vez de um cobrir o outro. */
 function lugarDosAvisos(): HTMLElement {
-  let lugar = document.getElementById('avisos');
-  if (!lugar) {
-    lugar = document.createElement('div');
-    lugar.id = 'avisos';
-    lugar.className = estilos.lugar!;
-    document.body.append(lugar);
+  if (!guardado) {
+    guardado = document.createElement('div');
+    guardado.id = 'avisos';
+    guardado.className = estilos.lugar!;
   }
-  return lugar;
+  if (!guardado.isConnected && !document.querySelector('dialog[open]')) document.body.append(guardado);
+  return guardado;
+}
+
+/** Com uma janela aberta, o resto da página não recebe toque: os avisos vão para a de cima, e voltam quando ela fecha. */
+export function levarAvisos(): void {
+  const lugar = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body;
+  if (guardado && guardado.parentElement !== lugar) lugar.append(guardado);
 }
 
 /** Recado curto no pé da tela, com uma ação opcional ("Desfazer"). Quem usa decide quando tirar: `texto` nulo. */

@@ -17,6 +17,7 @@ import { Cancelamentos } from './Cancelamentos';
 import { MudarNome } from './MudarNome';
 import { nomeDe, porNome } from './Papeis';
 import estilos from './Pessoas.module.css';
+import { useEscrito } from '../../ui/useEscrito';
 
 /** O que o organizador pode fazer com outra pessoa. Remover pede confirmação: a pessoa perde o acesso a tudo. */
 function Acoes({ membro, remover, aoTerminar }: { membro: Membro; remover: boolean; aoTerminar: (removeu: boolean) => void }) {
@@ -82,7 +83,7 @@ function CompartilharLink({ email, nomeEmpresa }: { email: string; nomeEmpresa: 
 function Convidar({ atual, convidados, confirmando, setConfirmando }: {
   atual: EmpresaAtual; convidados: Convite[]; confirmando: string | null; setConfirmando: (email: string | null) => void;
 }) {
-  const [texto, setTexto] = useState('');
+  const [texto, setTexto] = useEscrito(`${atual.eu.uid} convite ${atual.empresa.id}`, '');
   const [organizador, setOrganizador] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ email: string; jaTinha: boolean } | null>(null);

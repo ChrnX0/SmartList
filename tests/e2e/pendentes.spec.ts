@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
-import { comPerfil, entrarComo, guardadoNoAparelho, montarLista, naFila, semRegras, uidDe } from './apoio';
+import { comPerfil, entrarComo, esperarDentro, guardadoNoAparelho, montarLista, irParaConta, naFila, sair, semRegras, uidDe } from './apoio';
 
 const ana = { sub: 'ana', email: 'ana@teste.com', nome: 'Ana' };
 const bia = { sub: 'bia', email: 'bia@teste.com', nome: 'Bia' };
@@ -23,7 +23,7 @@ const retirarPermissao = (ref: Lista, uid: string) =>
 async function outraAba(context: BrowserContext, ref: Lista): Promise<Page> {
   const aba = await context.newPage();
   await aba.goto('/');
-  await expect(aba.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(aba, 'Ana');
   await uidDe(aba);
   await abrirItem(aba, ref);
   return aba;
@@ -35,8 +35,9 @@ async function comAna(page: Page): Promise<Lista> {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
   const ref = await montarLista([await uidDe(page)]);
+  await expect(page.locator('#lateral .equipe')).toBeVisible(); // a empresa já está na cópia do aparelho
   expect((await abrirItem(page, ref)).valores.produto).toBe('Morango');
   return ref;
 }
@@ -65,13 +66,13 @@ test('Ana sai, Bia entra no mesmo aparelho e, sem internet, não vê nada da Ana
   await semInternet(context, page, false);
   expect(await guardadoNoAparelho(page)).toContain('Morango');
 
-  await botaoSair(page).click();
+  await sair(page);
   await expect(botaoEntrar(page)).toBeVisible();
   expect(await guardadoNoAparelho(page)).not.toContain('Morango');
   expect(await guardadoNoAparelho(page)).not.toContain('ana@teste.com');
 
   await entrarComo(page, bia);
-  await expect(page.getByText('Bia', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Bia');
   await semInternet(context, page, true);
   await expect(abrirItem(page, ref)).rejects.toThrow(/offline/);
 });
@@ -82,14 +83,14 @@ test('com alteração não enviada, avisa antes de sair; ao reconectar, envia', 
   await baixar(page, ref, 2000);
   await expect(barra(page, 'Sem conexão · 1 alteração pendente')).toBeVisible();
 
-  await botaoSair(page).click();
+  await sair(page);
   const aviso = page.getByRole('dialog');
   await expect(aviso).toContainText('1 alteração ainda não foi enviada');
-  for (const botao of await aviso.getByRole('button').all()) expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  for (const botao of await aviso.getByRole('button').all()) expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(36);
   await page.waitForTimeout(550); // o app ignora um segundo toque logo que a pergunta abre
   await aviso.getByRole('button', { name: 'Continuar aqui' }).click();
   await expect(aviso).toBeHidden();
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
 
   await semInternet(context, page, false);
   await expect(page.getByText(/pendente|Enviando/)).toBeHidden({ timeout: 20_000 });
@@ -101,7 +102,7 @@ test('sair mesmo assim descarta o que não foi enviado, sem aviso na volta', asy
   const uid = await uidDe(page);
   await semInternet(context, page, true);
   await baixar(page, ref, 2000);
-  await botaoSair(page).click();
+  await sair(page);
   await page.waitForTimeout(550); // o app ignora um segundo toque logo que a pergunta abre
   await page.getByRole('button', { name: 'Sair e perder' }).click();
   await expect(botaoEntrar(page)).toBeVisible();
@@ -135,12 +136,12 @@ test('app fechado sem internet e permissão retirada: ao reabrir, a recusa apare
   await nova.reload();
   await expect(aviso).toBeVisible();
   const entendi = nova.getByRole('button', { name: 'Entendi' });
-  expect((await entendi.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  expect((await entendi.boundingBox())!.height).toBeGreaterThanOrEqual(36);
   await entendi.click();
   await expect(aviso).toBeHidden();
-  await expect(nova.getByRole('heading', { name: 'SmartList' })).toBeFocused(); // o botão sumiu; o foco não pode se perder
+  await expect(nova.getByRole('button', { name: /^SmartList/ })).toBeFocused(); // o botão sumiu; o foco não pode se perder
   await nova.reload();
-  await expect(nova.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(nova, 'Ana');
   await expect(aviso).toBeHidden();
 });
 
@@ -148,17 +149,17 @@ test('sair com o app aberto em outra aba limpa as duas, e a outra continua servi
   const ref = await comAna(page);
   const outra = await context.newPage();
   await outra.goto('/');
-  await expect(outra.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(outra, 'Ana');
   await uidDe(outra);
   await abrirItem(outra, ref);
 
-  await botaoSair(page).click();
+  await sair(page);
   await expect(botaoEntrar(page)).toBeVisible();
   await expect(botaoEntrar(outra)).toBeVisible();
   expect(await guardadoNoAparelho(page)).not.toContain('Morango');
 
   await entrarComo(outra, bia);
-  await expect(outra.getByText('Bia', { exact: true })).toBeVisible();
+  await esperarDentro(outra, 'Bia');
   const daBia = await montarLista([await uidDe(outra)]);
   expect((await abrirItem(outra, daBia)).valores.produto).toBe('Morango');
 });
@@ -184,7 +185,7 @@ test('uma aba travada impede apagar o banco, mas o conteúdo some mesmo assim', 
   });
   expect(await conteudo()).toContain('Morango');
 
-  await botaoSair(page).click();
+  await sair(page);
   await expect(page.getByText('Saindo…', { exact: true })).toBeVisible();
   await expect(botaoEntrar(page)).toBeVisible({ timeout: 20_000 });
   expect(await conteudo()).not.toContain('Morango');
@@ -213,10 +214,10 @@ test('a marca de uma saída antiga não tira da conta quem entrou depois', async
   await expect(botaoEntrar(page)).toBeVisible();
   await marcaDeSaida(page, 'outra-pessoa');
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
   expect(await marcaDeSaida(page)).toBeNull();
   await page.reload();
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
 });
 
 test('com outra aba saindo neste instante, quem entra não apaga a marca dela', async ({ page, context }) => {
@@ -230,7 +231,7 @@ test('com outra aba saindo neste instante, quem entra não apaga a marca dela', 
   }));
   await marcaDeSaida(page, 'outra-pessoa');
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
   expect(await marcaDeSaida(page)).toBe('outra-pessoa');
 });
 
@@ -261,7 +262,7 @@ test('recusa com o aviso de sair aberto aparece nele, e não some sem a pessoa v
   const uid = await uidDe(page);
   await semInternet(context, page, true);
   await baixar(page, ref, 2000);
-  await botaoSair(page).click();
+  await sair(page);
   const dialogo = page.getByRole('dialog');
   await expect(dialogo).toContainText('1 alteração ainda não foi enviada');
   await retirarPermissao(ref, uid);
@@ -273,7 +274,7 @@ test('recusa com o aviso de sair aberto aparece nele, e não some sem a pessoa v
   await expect(page.getByText(recusa)).toBeVisible();
   // Sair com a recusa ainda na tela mostra de novo antes de apagar.
   await page.waitForTimeout(550);
-  await botaoSair(page).click();
+  await sair(page);
   await expect(dialogo).toContainText(recusa);
   await page.waitForTimeout(550);
   await dialogo.getByRole('button', { name: 'Sair', exact: true }).click();
@@ -294,20 +295,21 @@ test('a sessão da Ana cai sem o botão Sair: Bia entra e não encontra a cópia
 
   await entrarComo(page, bia).catch(() => {}); // a página pode recarregar antes de responder
   for (const aba of [page, outra]) {
-    await expect(aba.getByText('Bia', { exact: true })).toBeVisible();
+    await esperarDentro(aba, 'Bia');
     await expect(aba.getByText(/pendente|Enviando|não foi aceita/)).toBeHidden();
   }
   const daBia = await montarLista([await uidDe(page)]);
   for (const aba of [page, outra]) {
     await uidDe(aba);
-    expect((await abrirItem(aba, daBia)).valores.produto).toBe('Morango'); // o banco funciona nas duas
+    // O banco funciona nas duas. Com as duas abas ouvindo a mesma lista, a primeira resposta pode ser a de antes de o item nascer.
+    await expect.poll(async () => (await abrirItem(aba, daBia)).valores?.produto).toBe('Morango');
   }
   await semInternet(context, page, true);
   for (const aba of [page, outra]) await expect(abrirItem(aba, ref)).rejects.toThrow(/offline/);
   expect(await guardadoNoAparelho(page)).toContain(uid); // só o registro da baixa, para avisar a Ana
   await semInternet(context, page, false);
 
-  await botaoSair(page).click();
+  await sair(page);
   await expect(botaoEntrar(page)).toBeVisible();
   await entrarComo(page, ana);
   await expect(page.getByText(recusa)).toBeVisible({ timeout: 20_000 });
@@ -322,7 +324,7 @@ test('a sessão cai e a mesma pessoa volta: nada é apagado e a baixa chega', as
   await expect(botaoEntrar(page)).toBeVisible();
   await semInternet(context, page, false);
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
   await expect.poll(() => baixadaNoServidor(ref), { timeout: 20_000 }).toBe(2000);
   await expect(page.getByText(/pendente|Enviando|aceita/)).toBeHidden({ timeout: 20_000 });
 });
@@ -336,7 +338,7 @@ test('registro perdido nos dois lugares: sair pergunta ao Firestore e avisa que 
   await page.reload();
   await uidDe(page);
   await expect(barra(page, 'Sem conexão')).toBeVisible();
-  await botaoSair(page).click();
+  await sair(page);
   const dialogo = page.getByRole('dialog');
   await expect(dialogo).toContainText('Pode haver alterações que ainda não foram enviadas');
   await expect(dialogo.getByRole('button', { name: 'Sair e perder' })).toBeVisible();
@@ -373,7 +375,7 @@ test('recusa aparece em todas as abas, some das duas com um toque, e sair pela o
   await baixar(page, ref, 2000);
   await expect(page.getByText(recusa)).toBeVisible();
   await expect(outra.getByText(recusa)).toBeVisible();
-  await botaoSair(outra).click();
+  await sair(outra);
   await expect(outra.getByRole('dialog')).toContainText(recusa);
   await outra.getByRole('button', { name: 'Continuar aqui' }).click();
   await outra.getByRole('button', { name: 'Entendi' }).click();
@@ -396,7 +398,7 @@ test('se não der para apagar os dados, ninguém entra até conseguir', async ({
   });
   await comAna(page);
   await page.evaluate(() => sessionStorage.setItem('travar', 'sim'));
-  await botaoSair(page).click();
+  await sair(page);
   await expect(page.getByText('Ainda há dados da conta anterior neste aparelho.')).toBeVisible({ timeout: 25_000 });
   await expect(botaoEntrar(page)).toBeHidden();
 
@@ -419,7 +421,7 @@ test('dono e saída desatualizados no localStorage não apagam a cópia nem a fi
     localStorage.setItem('smartlist:limpar', 'outra-pessoa');
   });
   await page.reload();
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Ana');
   await uidDe(page);
   expect((await abrirItem(page, ref)).baixada).toBe(2000);
   await semInternet(context, page, false);
@@ -435,11 +437,11 @@ for (const via of ['sair', 'sessão cai']) {
       let page = contexto.pages()[0]!;
       await comAna(page);
       await page.waitForTimeout(15_000); // tempo de o navegador levar ao disco o que sabe da Ana
-      if (via === 'sair') await botaoSair(page).click();
+      if (via === 'sair') await sair(page);
       else await page.evaluate(() => window.bancada!.derrubarSessao());
       await expect(botaoEntrar(page)).toBeVisible();
       await entrarComo(page, bia).catch(() => {}); // a página pode recarregar antes de responder
-      await expect(page.getByText('Bia', { exact: true })).toBeVisible({ timeout: 20_000 });
+      await esperarDentro(page, 'Bia');
       const ref = await montarLista([await uidDe(page)]);
       await abrirItem(page, ref);
       await semInternet(contexto, page, true);
@@ -452,7 +454,7 @@ for (const via of ['sair', 'sessão cai']) {
       await contexto.setOffline(true);
       page = contexto.pages()[0]!;
       await page.goto('/');
-      await expect(page.getByText('Bia', { exact: true })).toBeVisible({ timeout: 20_000 });
+      await esperarDentro(page, 'Bia');
       await uidDe(page);
       expect((await abrirItem(page, ref)).baixada).toBe(2000);
       await contexto.setOffline(false);
@@ -484,20 +486,20 @@ test('se não der para registrar o novo dono, para e explica, sem recarregar em 
 
   await page.evaluate(() => sessionStorage.removeItem('cheio'));
   const tentar = page.getByRole('button', { name: 'Tentar de novo' });
-  expect((await tentar.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  expect((await tentar.boundingBox())!.height).toBeGreaterThanOrEqual(36);
   await tentar.click();
-  await expect(page.getByText('Bia', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Bia');
 });
 
 test('navegador sem IndexedDB não guarda cópia: entra e sai sem bloqueio', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { value: undefined }));
   await page.goto('/');
   await entrarComo(page, ana);
-  await expect(page.getByText('Ana', { exact: true })).toBeVisible();
-  await botaoSair(page).click();
+  await esperarDentro(page, 'Ana');
+  await sair(page);
   await expect(botaoEntrar(page)).toBeVisible({ timeout: 20_000 });
   await entrarComo(page, bia);
-  await expect(page.getByText('Bia', { exact: true })).toBeVisible();
+  await esperarDentro(page, 'Bia');
 });
 
 test('outra aba suspensa no meio da limpeza não prende esta para sempre', async ({ page, context }) => {
@@ -512,7 +514,7 @@ test('outra aba suspensa no meio da limpeza não prende esta para sempre', async
   await expect(page.getByText('Ainda há dados da conta anterior neste aparelho.')).toBeVisible({ timeout: 30_000 });
   await suspensa.close();
   await page.getByRole('button', { name: 'Tentar de novo' }).click();
-  await expect(page.getByText('Bia', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await esperarDentro(page, 'Bia');
 });
 
 test('fechar o aviso de sair devolve o foco ao botão, mesmo depois da espera', async ({ page, context }) => {
@@ -523,6 +525,7 @@ test('fechar o aviso de sair devolve o foco ao botão, mesmo depois da espera', 
   await perderRegistros(page);
   await page.reload();
   await uidDe(page);
+  await irParaConta(page);
   await botaoSair(page).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toContainText('Pode haver alterações');

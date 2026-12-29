@@ -2,9 +2,9 @@
 import { collection, doc, getDocFromServer, getDocs, query, updateDoc, where, type Firestore } from 'firebase/firestore';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ler } from '../../src/dados/itens';
-import { arquivarEspaco, arquivarLista, criarEspaco, criarLista, salvarEstrutura } from '../../src/dados/listas';
+import { arquivarEspaco, arquivarLista, criarEspaco, criarLista, mudarJeito, ordenarEspaco, salvarEstrutura } from '../../src/dados/listas';
 import { aoRecusar, contarPendentes, esquecerPessoa, type Operacao } from '../../src/dados/pendentes';
-import { arrumarCampos, arrumarLista, incluirCampo, moverCampo, mudarCampos, removerCampo, type Estrutura } from '../../src/dominio/estrutura';
+import { arrumarCampos, arrumarLista, incluirCampo, levarCampo, mudarCampos, removerCampo, type Estrutura } from '../../src/dominio/estrutura';
 import { tituloItem } from '../../src/dominio/item';
 import { MODELOS } from '../../src/dominio/modelos';
 import type { Campo, Espaco, Lista } from '../../src/dominio/tipos';
@@ -54,6 +54,24 @@ test('organizadora cria espaço e, nele, lista de cada modelo; arquiva e desarqu
   await respondido();
   expect((await lista(ids[0]!)).arquivada).toBe(true);
   expect((await noServidor<Espaco>(`espacos/${s}`)).arquivado).toBe(true);
+});
+
+test('cor, ícone e lugar: nascem com a lista e mudam um a um, sem desfazer o que outra pessoa acertou', async () => {
+  entrar('olga');
+  const id = criarLista('s1', 'Nova', 'vazia', { cor: 3, modo: 'quadro' });
+  await respondido();
+  const vista = await lista(id);
+  expect(vista.jeito).toEqual({ cor: 3, modo: 'quadro' });
+  mudarJeito(vista, { icone: 'caixa', modo: null });
+  entrar('otto');
+  mudarJeito(vista, { cor: 5, lugar: 1.5 });
+  await respondido();
+  expect((await lista(id)).jeito).toEqual({ cor: 5, icone: 'caixa', lugar: 1.5 });
+  mudarJeito(await lista('l1'), { cor: 1 }); // lista antiga, que não tem nada disto
+  ordenarEspaco(await noServidor<Espaco>('espacos/s1'), 0.5);
+  await respondido();
+  expect((await lista('l1')).jeito).toEqual({ cor: 1 });
+  expect((await noServidor<Espaco>('espacos/s1')).ordem).toBe(0.5);
 });
 
 test('quem está em `criadores` cria só no espaço liberado; quem não está, em nenhum', async () => {
@@ -118,8 +136,8 @@ describe('cada uma mexe numa coisa', () => {
   });
 
   test('os dois movem campos diferentes: valem as duas mudanças', async () => {
-    const l = await asDuas((x) => moverCampo(x, 'produto', 1), (x) => moverCampo(x, 'quantidade', -1));
-    expect(nomes(l)).toEqual(['Tipo', 'Produto', 'Quantidade', 'Subtipo']);
+    const l = await asDuas((x) => levarCampo(x, 'tipo', 'quantidade'), (x) => levarCampo(x, 'quantidade', 'subtipo'));
+    expect(nomes(l)).toEqual(['Produto', 'Quantidade', 'Subtipo', 'Tipo']);
   });
 
   test('grupo que o Otto pôs fica quando a Olga só mexe em campos', async () => {

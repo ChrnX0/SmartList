@@ -217,6 +217,29 @@ export function editarItem(ref: Ref, item: Item, mudancas: Partial<DadosItem>): 
   gravarComHistorico(ref, { descricao: `Edição de ${nome(ref, item)}`, itemId: item.id, tipo: 'edicao', mudancas: dePara, campos });
 }
 
+/**
+ * Leva o item para outra lista: cria lá e exclui aqui, na mesma gravação, que vale inteira ou não vale. O que já tinha saído
+ * é baixado lá logo depois, porque item nenhum nasce com baixa. Devolve o código dele na outra lista.
+ */
+export function levarItem(de: Ref, para: Ref, item: Item, dados: Pick<DadosItem, 'valores' | 'pedida' | 'unidade'>, jaSaiu: number): string {
+  exigirQuantidade(dados.pedida);
+  const { id } = doc(collection(db, `${caminhoLista(para)}/itens`));
+  const lote = writeBatch(db);
+  const registro = porNoLote(lote, para, { itemId: id, tipo: 'criacao', novo: itemNovo({ ...dados, dataPedido: item.dataPedido }) });
+  porNoLote(lote, de, { itemId: item.id, tipo: 'exclusao', campos: [['excluidoEm', serverTimestamp()]] });
+  enviar({ caminho: registro.path, descricao: `Levar ${nome(de, item)} para outra lista`, historicoNovo: true }, () => lote.commit());
+  if (jaSaiu > 0) gravarComHistorico(para, { descricao: `Baixa de ${mostrarQuantidade(jaSaiu)} em ${nome(para, dados)}`, itemId: id, tipo: 'baixa', quantidade: jaSaiu });
+  return id;
+}
+
+/** O contrário de `levarItem`: exclui lá e recupera aqui, também numa gravação só. */
+export function trazerItem(de: Ref, para: Ref, item: Item, levadoId: string): void {
+  const lote = writeBatch(db);
+  porNoLote(lote, para, { itemId: levadoId, tipo: 'exclusao', campos: [['excluidoEm', serverTimestamp()]] });
+  const registro = porNoLote(lote, de, { itemId: item.id, tipo: 'recuperacao', campos: [['excluidoEm', null]] });
+  enviar({ caminho: registro.path, descricao: `Trazer ${nome(de, item)} de volta`, historicoNovo: true }, () => lote.commit());
+}
+
 /** Soma ao pedido (negativo diminui). O resultado precisa ser uma quantidade válida; senão lança `RangeError`. Devolve o `id` do registro. */
 export function somarPedido(ref: Ref, item: Item, delta: number): string | null {
   if (delta === 0) return null;

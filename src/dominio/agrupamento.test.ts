@@ -68,10 +68,10 @@ describe('agrupar', () => {
     expect(depois[0]!.grupos[0]!.chave).not.toBe(depois[1]!.grupos[0]!.chave);
   });
 
-  it('marcação mostra Sim e Não', () => {
+  it('marcação junta os marcados e os outros', () => {
     const campo: Campo = { id: 'm', nome: 'Urgente', tipo: 'marcacao' };
     const itens = [um('1', { m: true }), um('2', { m: false }), um('3', {})];
-    expect(por(campo, itens).map((g) => g.titulo)).toEqual(['Não', 'Sim', 'Sem Urgente']);
+    expect(por(campo, itens).map((g) => g.titulo)).toEqual(['Urgente', 'Sem Urgente']);
   });
 
   it('pessoa agrupa por uid e mostra o nome quando informado', () => {

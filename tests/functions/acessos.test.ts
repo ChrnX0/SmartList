@@ -772,6 +772,7 @@ describe('entrar e sair da empresa', () => {
     await e.gravar('listas/l1', lista({ campos: [campoRef('produtos')] }));
     await e.gravar('listas/l2', lista({ espacoId: 's2', papeis: { bia: 'baixa', ana: 'editor' } }));
     await e.gravar('membros/bia/aparelhos/f1', { atualizadoEm: 1 });
+    await e.gravar('membros/bia/meu/dia', { itens: {} });
     await recalcular(e, 'l1', 'l2');
     expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana', 'bia']);
     await db.doc(`${e.caminho}/membros/bia`).delete();
@@ -781,6 +782,7 @@ describe('entrar e sair da empresa', () => {
     expect((await e.ler('listas/l2')).papeis).toEqual({ ana: 'editor' });
     expect((await e.ler('listas/produtos')).leitoresRef).toEqual(['ana']);
     expect(await e.existe('membros/bia/aparelhos/f1')).toBe(false);
+    expect(await e.existe('membros/bia/meu/dia')).toBe(false);
   });
 
   test('quem saiu e voltou antes da limpeza começa só com o convite novo', async () => {

@@ -7,12 +7,17 @@ const avisar = () => observadores.forEach((f) => f());
 /** Quem pergunta antes de sair, como um formulário com mudanças. Devolve `true` para ficar. */
 let segurar: (() => boolean) | null = null;
 let aqui = '';
+/** Na primeira tela não há para onde voltar, e o "voltar" sairia do app com a janela aberta. A guarda é um passo a mais, só enquanto ela está aberta. */
+type Passo = { dentro?: boolean; guarda?: boolean } | null;
+const passo = () => window.history.state as Passo;
+let comGuarda = false;
 
 window.addEventListener('popstate', () => {
   if (segurar?.()) {
-    window.history.pushState({ dentro: true }, '', aqui); // o navegador já tinha voltado: desfaz
+    window.history.pushState(comGuarda ? { guarda: true } : { dentro: true }, '', aqui); // o navegador já tinha voltado: desfaz
     return;
   }
+  comGuarda = false;
   avisar();
 });
 
@@ -29,14 +34,16 @@ export const useRota = (): string => useSyncExternalStore(observar, endereco);
 export function irPara(caminho: string, trocar = false): void {
   if (caminho === endereco()) return;
   if (trocar) window.history.replaceState(window.history.state, '', caminho);
+  else if (passo()?.guarda) window.history.replaceState({ dentro: true }, '', caminho); // a guarda vira a tela nova
   else window.history.pushState({ dentro: true }, '', caminho);
+  if (!trocar) comGuarda = false;
   if (!trocar) window.scrollTo(0, 0);
   avisar();
 }
 
 /** Volta uma tela. Aberta direto pelo endereço, não há para onde voltar: vai para `senao`. */
 export function voltar(senao = '/'): void {
-  if ((window.history.state as { dentro?: boolean } | null)?.dentro) window.history.back();
+  if (passo()?.dentro) window.history.back();
   else irPara(senao, true);
 }
 
@@ -53,5 +60,11 @@ export function noMeioDeAlgo(): boolean {
 export function segurarSaida(perguntar: () => boolean): () => void {
   segurar = perguntar;
   aqui = endereco();
-  return () => { if (segurar === perguntar) segurar = null; };
+  if (!passo()?.dentro && !passo()?.guarda) window.history.pushState({ guarda: true }, '');
+  comGuarda = !!passo()?.guarda;
+  return () => {
+    if (segurar === perguntar) segurar = null;
+    // Depois, porque uma janela pode fechar para abrir outra: aí a guarda continua valendo.
+    setTimeout(() => { if (!segurar && passo()?.guarda) window.history.back(); });
+  };
 }

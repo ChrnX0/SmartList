@@ -296,6 +296,20 @@ describe('aparelho', () => {
     await assertSucceeds(deleteDoc(meu));
   });
 
+  test('o Meu Dia é só de quem o montou', async () => {
+    const meu = doc(como('ana'), `${e}/membros/ana/meu/dia`);
+    const dia = { itens: { i1: { l: 'l1', d: '2026-12-29', t: 1 } } };
+    await assertSucceeds(setDoc(meu, dia, { merge: true }));
+    await assertSucceeds(getDocs(collection(como('ana'), `${e}/membros/ana/meu`)));
+    for (const uid of ['bia', 'olga']) {
+      await assertFails(getDoc(doc(como(uid), `${e}/membros/ana/meu/dia`)));
+      await assertFails(setDoc(doc(como(uid), `${e}/membros/ana/meu/dia`), dia));
+    }
+    await assertFails(setDoc(meu, { ...dia, extra: 1 }));
+    await assertFails(setDoc(meu, { itens: 'nada' }));
+    await assertFails(setDoc(doc(como('ana'), `${e}/membros/ana/meu/outra`), dia));
+  });
+
   test('quem não é membro não registra aparelho', async () => {
     await assertFails(setDoc(doc(como('estranho'), `${e}/membros/estranho/aparelhos/f1`), { atualizadoEm: serverTimestamp() }));
     await assertSucceeds(setDoc(doc(como('nina'), `${e}/membros/nina/aparelhos/f1`), { atualizadoEm: serverTimestamp() }));

@@ -2,7 +2,7 @@ import type { User } from 'firebase/auth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { vigiarAvisos } from './dados/avisos';
 import { vigiarCancelamentos } from './dados/cancelamentos';
-import { abrirEmpresa, mostrarConvites, useSituacao, vigiarEmpresa, type EmpresaAtual, type Situacao } from './dados/empresa';
+import { abrirEmpresa, mostrarConvites, useSituacao, vigiarEmpresa, type Situacao } from './dados/empresa';
 import { configFaltando } from './dados/firebase';
 import { vigiarListas } from './dados/listas';
 import { dispensarRecusas, usePendentes, useRecusas, vigiarAntigas } from './dados/pendentes';
@@ -10,18 +10,10 @@ import { useSessao, type Sessao } from './dados/sessao';
 import { esquecerToque, toqueDoEndereco, useToque, type Toque } from './dados/toque';
 import { nomeOuEmail } from './dominio/convite';
 import { estaVazio } from './dominio/nome';
-import { EditorLista } from './telas/editor-lista/EditorLista';
-import { NovaLista } from './telas/editor-lista/NovaLista';
-import { Lateral } from './telas/casca/Lateral';
 import { Entrar } from './telas/entrar/Entrar';
 import { AceitarConvite, NAO_VALE } from './telas/inicio/AceitarConvite';
 import { CriarEmpresa } from './telas/inicio/CriarEmpresa';
-import { Arquivadas } from './telas/inicio/Arquivadas';
-import { CompartilharEspaco } from './telas/inicio/CompartilharEspaco';
-import { Inicio } from './telas/inicio/Inicio';
-import { Compartilhar } from './telas/lista/Compartilhar';
-import { Duplicar } from './telas/lista/Duplicar';
-import { TelaLista } from './telas/lista/Lista';
+import { Mesa } from './telas/mesa/Mesa';
 import { useAvisosDeCancelamento } from './telas/pessoas/Cancelamentos';
 import { Pessoas } from './telas/pessoas/Pessoas';
 import { Aviso } from './ui/Aviso';
@@ -32,17 +24,18 @@ import { Bloco } from './ui/Bloco';
 import { Botao } from './ui/Botao';
 import { BotaoSair } from './ui/BotaoSair';
 import { Escolha } from './ui/Campo';
+import { focarTitulo, titulo } from './ui/focarTitulo';
 import { irPara, noMeioDeAlgo, podeSair, useRota } from './ui/rota';
 import { useConectado } from './ui/useConectado';
 import { useFocoDeVolta } from './ui/useFocoDeVolta';
 import estilos from './App.module.css';
 
-/** A empresa aberta ou, para quem não tem, como conseguir uma. */
+/** Convites e, para quem não tem empresa, como conseguir uma. */
 function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMostrar }: {
   situacao: Situacao; email: string; aoEntrar: (empresaId: string) => void;
   aoRecusar: (empresaId: string, botao: Element) => void; aoEsconder: (botao: Element) => void; aoMostrar: (botao: Element) => void;
 }) {
-  const { estado, atual, empresas, convites, escondidos, convidados, aberta, daCopia } = situacao;
+  const { estado, convites, escondidos } = situacao;
   const conectado = useConectado();
   return (
     <>
@@ -52,23 +45,6 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
         <Bloco className={estilos.conteudo}><Botao onClick={(e) => aoMostrar(e.currentTarget)}>Mostrar convites escondidos</Botao></Bloco>
       )}
       {estado === 'sem-empresa' && <CriarEmpresa principal={convites.length === 0} escondido={escondidos > 0} email={email} />}
-      {/* Fica na tela enquanto a outra empresa carrega: se sumisse, quem usa teclado perderia o lugar. */}
-      {aberta && empresas.length > 1 && (
-        <Bloco className={estilos.conteudo}>
-          <Escolha rotulo="Empresa" valor={aberta} aoEscolher={abrirEmpresa}
-            opcoes={empresas.map((e) => ({ id: e.id, nome: e.nome || 'Carregando…' }))} />
-        </Bloco>
-      )}
-      {atual && (
-        <>
-          <h2 className={estilos.empresa}>{atual.empresa.nome}</h2>
-          {/* Lado a lado no notebook; uma embaixo da outra onde não cabem as duas. */}
-          <div className={estilos.colunas} data-largo>
-            <div><Inicio key={`listas ${atual.empresa.id}`} eu={atual.eu} /></div>
-            <div><Pessoas key={atual.empresa.id} atual={atual} convidados={convidados} incompleta={!conectado && daCopia} /></div>
-          </div>
-        </>
-      )}
       {estado === 'procurando' && (
         <Bloco className={estilos.conteudo}>
           {/* A cópia vazia do aparelho não prova que não há empresa: sem internet, o app diz que não sabe. */}
@@ -86,21 +62,6 @@ function MinhaEmpresa({ situacao, email, aoEntrar, aoRecusar, aoEsconder, aoMost
 
 const Titulo = () => <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>SmartList</h1>;
 
-/** A tela de dentro que o endereço pede, ou null para o início. */
-function telaDaRota(rota: string, atual: EmpresaAtual): ReactNode {
-  const { eu } = atual;
-  const { pathname, search } = new URL(rota, window.location.origin);
-  const [, onde, id, parte] = pathname.split('/');
-  if (onde === 'nova') return <NovaLista eu={eu} busca={search} />;
-  if (onde === 'arquivadas') return <Arquivadas eu={eu} />;
-  if (onde === 'espaco' && id && parte === 'compartilhar') return <CompartilharEspaco key={id} id={id} atual={atual} />;
-  if (onde === 'lista' && id && parte === 'compartilhar') return <Compartilhar key={id} id={id} atual={atual} />;
-  if (onde === 'lista' && id && parte === 'duplicar') return <Duplicar key={id} id={id} atual={atual} />;
-  if (onde === 'lista' && id && parte === 'campos') return <EditorLista key={id} id={id} eu={eu} />;
-  if (onde === 'lista' && id) return <TelaLista key={id} id={id} atual={atual} />;
-  return null;
-}
-
 /** O que aparece para quem entrou. */
 function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const recusas = useRecusas();
@@ -110,10 +71,10 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   const [recusado, setRecusado] = useState<string | null>(null); // a empresa do convite que o servidor não aceitou
   const [entrouEm, setEntrouEm] = useState<string | null>(null);
   const antes = useRef({ estado, atual });
-  const sumindo = useFocoDeVolta(() => document.getElementById('titulo'));
+  const sumindo = useFocoDeVolta(titulo);
   const cancelamentos = useAvisosDeCancelamento();
   const rota = useRota();
-  const tela = atual && telaDaRota(rota, atual);
+  const conectado = useConectado();
 
   useEffect(() => vigiarEmpresa(usuario), [usuario]);
   useEffect(() => vigiarListas(), [usuario]);
@@ -160,13 +121,15 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
   }, [rota]);
 
   // A lista do endereço é da empresa que estava aberta: trocar de empresa, ou sair dela, leva ao início.
+  // "Equipe e conta" existe em todas: fica onde está, senão a escolha da empresa ou o aviso de sair sumiriam na mão da pessoa.
+  const naConta = rota === '/equipe';
   const abertaAntes = useRef(situacao.aberta);
   useEffect(() => {
     const alvo = destino.current;
     if (alvo && alvo.empresaId === situacao.aberta) {
       destino.current = null;
       irPara(`/lista/${alvo.listaId}`, true);
-    } else if (abertaAntes.current && abertaAntes.current !== situacao.aberta) irPara('/', true);
+    } else if (abertaAntes.current && abertaAntes.current !== situacao.aberta && !(naConta && situacao.aberta)) irPara('/', true);
     abertaAntes.current = situacao.aberta;
   }, [situacao.aberta]);
 
@@ -177,7 +140,7 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
     if (era && !empresas.some((e) => e.id === era.empresa.id)) setAviso({ texto: `Você não faz mais parte de ${era.empresa.nome}.`, saiuDe: era.empresa.id });
     // Trocou a tela inteira e o botão tocado sumiu com ela. Na abertura do app não há foco a recuperar.
     const trocou = estadoAntes !== 'procurando' && era?.empresa.id !== atual?.empresa.id;
-    if (trocou && document.activeElement === document.body) document.getElementById('titulo')?.focus();
+    if (trocou && document.activeElement === document.body) focarTitulo();
   }, [estado, atual, empresas]);
 
   // Voltou, por outro aparelho ou por outra aba.
@@ -204,39 +167,65 @@ function Dentro({ usuario, pendentes }: { usuario: User; pendentes: number }) {
     return vigiarAntigas();
   }, [usuario.uid]);
 
+  const recusa = (
+    <AvisoRecusa
+      recusas={recusas}
+      aoDispensar={(vistas) => {
+        dispensarRecusas(vistas);
+        // O botão tocado some; sem isto, quem usa teclado ou leitor de tela perderia o lugar na página.
+        focarTitulo();
+      }}
+    />
+  );
+  const convitesEEmpresa = (
+    <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm}
+      aoRecusar={(empresaId, botao) => { sumindo.current = botao; setRecusado(empresaId); }}
+      aoEsconder={(botao) => {
+        sumindo.current = botao;
+        setAviso({ texto: 'Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".' });
+      }}
+      aoMostrar={(botao) => {
+        sumindo.current = botao;
+        setAviso(null);
+        mostrarConvites();
+      }} />
+  );
+  const conta = (
+    <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
+      <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{!estaVazio(usuario.displayName ?? '') && usuario.email && <small>{usuario.email}</small>}</p>
+      <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
+    </Bloco>
+  );
+  // Enquanto a outra empresa carrega, a conta continua na tela, em volta do nome da anterior e sem as pessoas dela.
+  const ultima = useRef(atual);
+  if (atual || !situacao.aberta) ultima.current = atual;
+  const naMesa = atual ?? (naConta ? ultima.current : null);
   return (
     <>
-      {!tela && <Titulo />}
-      <AvisoRecusa
-        recusas={recusas}
-        aoDispensar={(vistas) => {
-          dispensarRecusas(vistas);
-          // O botão tocado some; sem isto, quem usa teclado ou leitor de tela perderia o lugar na página.
-          document.getElementById('titulo')?.focus();
-        }}
-      />
-      {tela ?? (
-        <>
-          <MinhaEmpresa situacao={situacao} email={usuario.email ?? ''} aoEntrar={setEntrouEm}
-            aoRecusar={(empresaId, botao) => { sumindo.current = botao; setRecusado(empresaId); }}
-            aoEsconder={(botao) => {
-              sumindo.current = botao;
-              setAviso({ texto: 'Convite escondido só neste aparelho. Para ver de novo, toque em "Mostrar convites escondidos".' });
-            }}
-            aoMostrar={(botao) => {
-              sumindo.current = botao;
-              setAviso(null);
-              mostrarConvites();
-            }} />
-          <Bloco className={`${estilos.conteudo} ${estilos.conta}`}>
-            <p><span>{nomeOuEmail(usuario.displayName, usuario.email)}</span>{!estaVazio(usuario.displayName ?? '') && usuario.email && <small>{usuario.email}</small>}</p>
-            <BotaoSair pendentes={pendentes} recusas={recusas} avisos={cancelamentos.textos} conferindo={cancelamentos.conferindo} />
-          </Bloco>
-        </>
-      )}
+      {naMesa ? (
+        <Mesa key={usuario.uid} atual={naMesa}
+          topo={<>{recusa}{convites.length > 0 && <div className={estilos.convites}>{convitesEEmpresa}</div>}</>}
+          equipe={
+            <>
+              <h1 id="titulo" className={estilos.titulo} tabIndex={-1}>Equipe e conta</h1>
+              <h2 className={estilos.empresa}>{naMesa.empresa.nome}</h2>
+              {/* Fica na tela enquanto a outra empresa carrega: se sumisse, quem usa teclado perderia o lugar. */}
+              {situacao.aberta && empresas.length > 1 && (
+                <Bloco className={estilos.conteudo}>
+                  <Escolha rotulo="Empresa" valor={situacao.aberta} aoEscolher={abrirEmpresa} opcoes={empresas.map((e) => ({ id: e.id, nome: e.nome || 'Carregando…' }))} />
+                </Bloco>
+              )}
+              {atual
+                ? <Pessoas key={atual.empresa.id} atual={atual} convidados={situacao.convidados} incompleta={!conectado && situacao.daCopia} />
+                : <Bloco className={estilos.conteudo}>{estado === 'falhou' ? <Parado texto="Não foi possível carregar sua empresa." /> : <p role="status">Carregando a empresa…</p>}</Bloco>}
+              {convites.length === 0 && situacao.escondidos > 0 && convitesEEmpresa}
+              {conta}
+            </>
+          } />
+      ) : <div className={estilos.fora}><Titulo />{recusa}{convitesEEmpresa}{conta}</div>}
       <Aviso texto={adiado && 'Você tocou em um aviso. Termine aqui e depois toque em Abrir para ver a lista dele.'}
         acao={{ rotulo: 'Abrir', aoTocar: () => { if (adiado && podeSair()) irPeloToque(adiado); } }} />
-      <Aviso texto={aviso?.texto ?? null} acao={{ rotulo: 'Fechar', aoTocar: () => { setAviso(null); document.getElementById('titulo')?.focus(); } }} />
+      <Aviso texto={aviso?.texto ?? null} acao={{ rotulo: 'Fechar', aoTocar: () => { setAviso(null); focarTitulo(); } }} />
     </>
   );
 }
@@ -272,14 +261,13 @@ function Conteudo({ sessao }: { sessao: Exclude<Sessao, { estado: 'dentro' }> })
   }
 }
 
-function Casca({ pendentes, lateral, children }: { pendentes: number; lateral?: ReactNode; children: ReactNode }) {
+function Casca({ pendentes, children }: { pendentes: number; children: ReactNode }) {
   return (
     <>
-      {lateral}
       <BarraConexao pendentes={pendentes} />
-      <main className={estilos.tela}>
+      <div className={estilos.tela}>
         {children}
-      </main>
+      </div>
       <AvisoVersao />
     </>
   );
@@ -299,10 +287,10 @@ function AppConfigurado() {
     if (sessao.estado === 'fora') esquecerToque(); // o aviso era de quem saiu
   }, [sessao.estado]);
   return (
-    <Casca pendentes={pendentes} lateral={sessao.estado === 'dentro' && <Lateral />}>
+    <Casca pendentes={pendentes}>
       {sessao.estado === 'dentro'
         ? <Dentro usuario={sessao.usuario} pendentes={pendentes} />
-        : <><Titulo /><Bloco className={estilos.conteudo}><Conteudo sessao={sessao} /></Bloco></>}
+        : <main className={estilos.fora}><Titulo /><Bloco className={estilos.conteudo}><Conteudo sessao={sessao} /></Bloco></main>}
     </Casca>
   );
 }
@@ -311,10 +299,12 @@ export function App() {
   if (configFaltando.length === 0) return <AppConfigurado />;
   return (
     <Casca pendentes={0}>
-      <Titulo />
-      <Bloco className={estilos.conteudo}>
-        <p role="alert">O app ainda não foi configurado. Faltam: {configFaltando.join(', ')}.</p>
-      </Bloco>
+      <main className={estilos.fora}>
+        <Titulo />
+        <Bloco className={estilos.conteudo}>
+          <p role="alert">O app ainda não foi configurado. Faltam: {configFaltando.join(', ')}.</p>
+        </Bloco>
+      </main>
     </Casca>
   );
 }

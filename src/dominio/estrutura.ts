@@ -1,7 +1,7 @@
 // Os campos, os grupos e as unidades de uma lista: o que pode mudar e como juntar o que duas pessoas mudaram.
 // Nada é apagado: campo que sai fica marcado com `removido`, e os valores dele continuam nos itens.
 import { estaVazio } from './nome';
-import type { Campo, Lista, NivelGrupo } from './tipos';
+import type { Campo, Lista, NivelGrupo, TipoCampo } from './tipos';
 
 export type Estrutura = Pick<Lista, 'campos' | 'agrupamento' | 'unidades' | 'temQuantidade'>;
 
@@ -32,6 +32,8 @@ export function igual(a: unknown, b: unknown): boolean {
 export const referenciasDe = (campos: Campo[]): string[] =>
   [...new Set(ativos(campos).flatMap((c) => (c.tipo === 'referencia' && c.listaRef ? [c.listaRef] : [])))];
 
+const SO_TEXTO: TipoCampo[] = ['texto', 'escolha'];
+
 /** Lança `RangeError`, com o texto que a pessoa lê, se `depois` não puder ficar no lugar de `antes`. */
 export function conferirEstrutura(antes: Campo[], depois: Campo[]): void {
   if (depois.filter(ehQuantidade).length > 1) throw new RangeError(UMA_QUANTIDADE);
@@ -42,8 +44,8 @@ export function conferirEstrutura(antes: Campo[], depois: Campo[]): void {
     const era = existentes.get(campo.id);
     // O servidor apagou a ligação e nunca mais aceita outra neste mesmo campo.
     if (campo.tipo === 'referencia' && ((era && !era.listaRef && campo.listaRef) || (!campo.listaRef && !campo.removido))) throw new RangeError(NAO_VOLTA);
-    // Os itens já guardam valores deste tipo, ou itens daquela lista: com outro, virariam lixo.
-    if (era && (era.tipo !== campo.tipo || era.listaRef !== campo.listaRef)) throw new RangeError('O tipo de um campo não pode mudar');
+    // Os itens já guardam valores deste tipo, ou itens daquela lista: com outro, virariam lixo. Texto e opção guardam o mesmo texto.
+    if (era && ((era.tipo !== campo.tipo && !(SO_TEXTO.includes(era.tipo) && SO_TEXTO.includes(campo.tipo))) || era.listaRef !== campo.listaRef)) throw new RangeError('O tipo de um campo não pode mudar');
   }
 }
 
@@ -62,11 +64,17 @@ function trocarCampos<T extends Estrutura>(e: T, campos: Campo[]): T {
 }
 
 /** O que se configura num campo. `null` tira a configuração: o banco não aceita `undefined`. */
-export interface MudancaCampo { nome?: string; opcoes?: string[]; cores?: Record<string, number>; padrao?: string | null; obrigatorio?: boolean }
-export function configurarCampo(campo: Campo, { padrao, obrigatorio, ...resto }: MudancaCampo): Campo {
-  const novo: Campo = { ...campo, ...resto };
-  if (padrao) novo.padrao = padrao; else if (padrao === null) delete novo.padrao;
-  if (obrigatorio) novo.obrigatorio = true; else if (obrigatorio === false) delete novo.obrigatorio;
+export interface MudancaCampo {
+  nome?: string; opcoes?: string[]; cores?: Record<string, number>; padrao?: string | null; obrigatorio?: boolean;
+  largura?: number | null; pinta?: string[]; ajuda?: string | null; escondido?: boolean; formato?: 'dinheiro' | null;
+}
+export function configurarCampo(campo: Campo, { nome, opcoes, cores, ...soltos }: MudancaCampo): Campo {
+  const novo: Campo = { ...campo, ...(nome !== undefined && { nome }), ...(opcoes && { opcoes }), ...(cores && { cores }) };
+  for (const chave of Object.keys(soltos) as (keyof typeof soltos)[]) {
+    const valor = soltos[chave];
+    if (valor === undefined) continue;
+    if (valor && !(Array.isArray(valor) && valor.length === 0)) Object.assign(novo, { [chave]: valor }); else delete novo[chave];
+  }
   return novo;
 }
 
@@ -84,29 +92,39 @@ export function trazerDeVolta(e: Estrutura, id: string): Estrutura {
   return nova;
 }
 
-/**
- * Passa para o outro lado do campo vizinho que está na tela: os removidos no meio do caminho não contam.
- * Muda a `ordem` só deste campo, para não disputar com o que outra pessoa fizer nos outros.
- */
-export function moverCampo(e: Estrutura, id: string, passo: -1 | 1): Estrutura {
-  const naTela = ativos(e.campos);
-  const vizinho = naTela[naTela.findIndex((c) => c.id === id) + passo];
-  const este = e.campos.find((c) => c.id === id);
-  if (!vizinho || !este) return e;
-  const resto = e.campos.filter((c) => c !== este);
-  const onde = resto.indexOf(vizinho) + (passo === 1 ? 1 : 0);
-  const [antes, depois] = [resto[onde - 1], resto[onde]];
-  const [de, ate] = [antes ? lugar(antes) : lugar(depois!) - 2, depois ? lugar(depois) : lugar(antes!) + 2];
-  const meio = (de + ate) / 2;
-  if (meio > de && meio < ate) return trocarCampos(e, [...resto, { ...este, ordem: meio }]);
-  // Não cabe mais número entre os dois: empurra os seguintes, só até onde for preciso.
-  let ultimo = de;
-  const seguintes = [este, ...resto.slice(onde)].map((c) => {
-    const ordem = c !== este && lugar(c) > ultimo ? lugar(c) : ultimo + 1;
+/** O campo que dá nome ao item: aparece sempre primeiro, e nenhum outro passa na frente dele. */
+export const campoNome = (campos: Campo[]): Campo | undefined => ativos(campos).find((c) => c.tipo === 'texto' || c.tipo === 'referencia');
+/** Os campos na ordem da tela, com o do nome na frente. */
+export function naTela(campos: Campo[]): Campo[] {
+  const nome = campoNome(campos);
+  return nome ? [nome, ...ativos(campos).filter((c) => c !== nome)] : ativos(campos);
+}
+
+/** Leva o campo para logo antes de outro ou, com null, para o fim. O do nome não sai do lugar. */
+export function levarCampo(e: Estrutura, id: string, antesDe: string | null): Estrutura {
+  const atuais = naTela(e.campos);
+  const nome = campoNome(e.campos);
+  const este = atuais.find((c) => c.id === id);
+  if (!este || este === nome || id === antesDe || antesDe === nome?.id) return e;
+  const nova = atuais.filter((c) => c !== este);
+  const onde = nova.findIndex((c) => c.id === antesDe);
+  nova.splice(onde < 0 ? nova.length : onde, 0, este);
+  if (nova.every((c, i) => c === atuais[i])) return e;
+  // Muda a `ordem` do menor número de campos: quem já está depois do anterior fica como está.
+  let ultimo = -Infinity;
+  const ordens = new Map<string, number>();
+  nova.forEach((c, i) => {
+    const seguinte = nova[i + 1];
+    let ordem = lugar(c);
+    if (c === este || ordem <= ultimo) {
+      const teto = seguinte && lugar(seguinte) > ultimo ? lugar(seguinte) : Infinity;
+      ordem = ultimo === -Infinity ? Math.min(...e.campos.map(lugar)) - 1 : teto === Infinity ? ultimo + 1 : (ultimo + teto) / 2;
+      if (ordem <= ultimo) ordem = ultimo + 1;
+    }
     ultimo = ordem;
-    return ordem === c.ordem ? c : { ...c, ordem };
+    if (ordem !== c.ordem) ordens.set(c.id, ordem);
   });
-  return trocarCampos(e, [...resto.slice(0, onde), ...seguintes]);
+  return trocarCampos(e, e.campos.map((c) => (ordens.has(c.id) ? { ...c, ordem: ordens.get(c.id)! } : c)));
 }
 
 // ---------- Duas pessoas ao mesmo tempo ----------
@@ -128,7 +146,8 @@ export function juntarEstrutura(base: Estrutura, minha: Estrutura, atual: Estrut
     if (meu.nome !== era.nome) junto.nome = meu.nome;
     if (meu.opcoes && !igual(meu.opcoes, era.opcoes)) junto.opcoes = meu.opcoes;
     if (meu.ordem !== era.ordem) junto.ordem = meu.ordem;
-    for (const chave of ['cores', 'obrigatorio', 'padrao'] as const) {
+    if (meu.tipo !== era.tipo) junto.tipo = meu.tipo;
+    for (const chave of ['cores', 'obrigatorio', 'padrao', 'largura', 'pinta', 'ajuda', 'escondido', 'formato'] as const) {
       if (igual(meu[chave], era[chave])) continue;
       if (meu[chave] === undefined) delete junto[chave]; else Object.assign(junto, { [chave]: meu[chave] });
     }
@@ -168,22 +187,18 @@ export const arrumarLista = (l: Lista): Lista => trocarCampos(l, arrumarCampos(l
 
 const chave = (nome: string) => nome.trim().toLocaleLowerCase('pt-BR');
 const comNome = (campos: Campo[], nome: string) => ativos(campos).find((c) => chave(c.nome) === nome);
-const campoProduto = (e: Estrutura) => ativos(e.campos).find((c) => c.tipo === 'texto' && (c.id === 'produto' || chave(c.nome) === 'produto'));
-
-export const podePuxarProdutos = (e: Estrutura): boolean => !!campoProduto(e);
-
 /** Listas que podem servir de origem: outra, em uso, e com um campo de texto que dê nome aos itens. */
 export const servemDeOrigem = (listas: Lista[], daqui: string): Lista[] =>
   listas.filter((l) => l.id !== daqui && !l.arquivada && ativos(l.campos).some((c) => c.tipo === 'texto'));
 
 /**
- * Troca o Produto digitado por um campo que puxa os itens de `origem`, e agrupa pelo Tipo e pelo Subtipo de lá.
+ * Troca o nome digitado, como Produto, por um campo que puxa os itens de `origem`, e agrupa pelo Tipo e pelo Subtipo de lá.
  * Os outros grupos, como Cliente, continuam.
  * Os campos trocados vão para os removidos: o que já foi preenchido neles não se perde.
  */
 export function puxarProdutos(e: Estrutura, origem: Lista, novoId: string): Estrutura {
-  const produto = campoProduto(e);
-  if (!produto) return e;
+  const produto = campoNome(e.campos);
+  if (produto?.tipo !== 'texto') return e;
   const niveis: NivelGrupo[] = [];
   const saem = new Set([produto.id]);
   for (const nome of ['tipo', 'subtipo']) {
@@ -215,8 +230,6 @@ export function textoSemAcesso(campo: Pick<Campo, 'listaRefNome'>, nome = campo.
 
 // ---------- Agrupar ----------
 
-const mesmoNivel = (a: NivelGrupo, b: NivelGrupo) => a.campoId === b.campoId && (a.campoRefId ?? '') === (b.campoRefId ?? '');
-
 /** O nome de um nível: "Tipo" ou, se vem da lista puxada, "Tipo, de Produtos". */
 export function nomeDoNivel(nivel: NivelGrupo, e: Pick<Lista, 'campos'>, listasRef: Map<string, Lista>): string {
   const campo = e.campos.find((c) => c.id === nivel.campoId);
@@ -226,10 +239,10 @@ export function nomeDoNivel(nivel: NivelGrupo, e: Pick<Lista, 'campos'>, listasR
   return la ? `${la.nome.trim()}, de ${origem!.nome}` : campo ? textoSemAcesso(campo) : 'Campo removido';
 }
 
-/** Por onde ainda dá para agrupar. Quantidade fica de fora: quase todo item teria o próprio grupo. */
-export function niveisPossiveis(e: Estrutura, listasRef: Map<string, Lista>): { nivel: NivelGrupo; nome: string }[] {
+/** Por onde dá para agrupar. Quantidade fica de fora: quase todo item teria o próprio grupo. */
+export function niveisTodos(e: Pick<Estrutura, 'campos'>, listasRef: Map<string, Lista>): { nivel: NivelGrupo; nome: string }[] {
   return ativos(e.campos).filter((c) => c.tipo !== 'quantidade').flatMap((c) => {
     const deLa = c.tipo === 'referencia' ? listasRef.get(c.listaRef ?? '')?.campos ?? [] : [];
     return [{ campoId: c.id }, ...ativos(deLa).filter((r) => r.tipo !== 'quantidade').map((r) => ({ campoId: c.id, campoRefId: r.id }))];
-  }).filter((n) => !e.agrupamento.some((a) => mesmoNivel(a, n))).map((nivel) => ({ nivel, nome: nomeDoNivel(nivel, e, listasRef) }));
+  }).map((nivel) => ({ nivel, nome: nomeDoNivel(nivel, e, listasRef) }));
 }

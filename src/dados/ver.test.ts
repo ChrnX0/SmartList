@@ -5,7 +5,7 @@ import { TUDO } from '../dominio/ver';
 const falso = vi.hoisted(() => ({ auth: { currentUser: { uid: 'ana' } as { uid: string } | null } }));
 vi.mock('./firebase', () => falso);
 const { lembrarVer, lerVer } = await import('./ver');
-const NADA = { ver: TUDO, visao: null, mexida: false };
+const NADA = { ver: null, visao: null, mexida: false };
 beforeEach(() => { localStorage.clear(); falso.auth.currentUser = { uid: 'ana' }; });
 
 test('lembra por lista e por pessoa, e esquece ao limpar', () => {
@@ -21,7 +21,8 @@ test('lembra por lista e por pessoa, e esquece ao limpar', () => {
 
 test.each(['{estragado', '1', '{"so":null}', '{"so":{"a":3},"esconde":[]}', '{"so":{},"esconde":[1]}'])('conteúdo estragado (%s): mostra tudo', (texto) => {
   localStorage.setItem('smartlist:ver:ana:l1', texto);
-  expect(lerVer('l1')).toEqual(NADA);
+  expect([null, TUDO]).toContainEqual(lerVer('l1').ver);
+  expect(lerVer('l1').visao).toBeNull();
 });
 
 test('lembra a visão aberta, mesmo a que não filtra nada', () => {

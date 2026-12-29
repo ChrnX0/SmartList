@@ -4,7 +4,7 @@ import {
   waitForPendingWrites, WriteBatch, writeBatch, type Firestore,
 } from 'firebase/firestore';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, ler, recuperarItem, restaurar, somarPedido, type Ref } from '../../src/dados/itens';
+import { baixarTudo, criarItem, darBaixa, desfazerBaixa, editarItem, excluirItem, ler, levarItem, recuperarItem, restaurar, somarPedido, trazerItem, type Ref } from '../../src/dados/itens';
 import { aoRecusar, conferirAntigas, contarPendentes, enviar, esquecerPessoa, type Operacao } from '../../src/dados/pendentes';
 import { MAXIMO_MILESIMOS as TETO } from '../../src/dominio/quantidade';
 import type { Historico, Item } from '../../src/dominio/tipos';
@@ -171,6 +171,28 @@ describe('cada função é aceita pelas regras', () => {
     expect((await noServidor()).excluidoEm).toBeNull();
     expect((await historicoDe()).map((h) => h.tipo).sort()).toEqual(['criacao', 'exclusao', 'recuperacao']);
   });
+});
+
+test('levar para outra lista cria lá, com o que já saiu, e exclui aqui; trazer desfaz os dois', async () => {
+  entrar('olga');
+  const outra: Ref = { ...ref, listaId: 'l2' };
+  const la = async (id: string) => ler<Item>(await getDocFromServer(doc(como('olga'), `${l.replace('/l1', '/l2')}/itens/${id}`)));
+  const antes = await noServidor();
+  const novo = levarItem(ref, outra, antes, { valores: { produto: 'Morango' }, pedida: 6000, unidade: 'unidade' }, 2000);
+  await aceito();
+  expect((await noServidor()).excluidoEm).not.toBeNull();
+  expect(await la(novo)).toMatchObject({ pedida: 6000, baixada: 2000, excluidoEm: null, dataPedido: antes.dataPedido });
+  trazerItem(ref, outra, antes, novo);
+  await aceito();
+  expect((await noServidor()).excluidoEm).toBeNull();
+  expect((await la(novo)).excluidoEm).not.toBeNull();
+});
+
+test('levar para lista em que a pessoa não edita não muda nenhuma das duas', async () => {
+  levarItem(ref, { ...ref, listaId: 'l2' }, await noServidor(), { valores: { produto: 'Morango' }, pedida: 1000, unidade: '' }, 0);
+  await tudoEnviado();
+  expect(recusas).toHaveLength(1);
+  expect((await noServidor()).excluidoEm).toBeNull();
 });
 
 test('quantidade impossível lança erro e não grava nada', async () => {

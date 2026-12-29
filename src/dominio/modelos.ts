@@ -8,7 +8,7 @@ const campo = (id: string, nome: string, tipo: TipoCampo, opcoes?: string[]): Ca
   ({ id, nome, tipo, ...(tipo === 'escolha' && { opcoes: opcoes ?? [] }) });
 const quantidade = () => campo('quantidade', 'Quantidade', 'quantidade');
 
-export const MODELOS: Readonly<Record<'pedidoLoja' | 'compras' | 'manutencao' | 'pedidoCliente', Modelo>> = {
+export const MODELOS: Readonly<Record<'pedidoLoja' | 'compras' | 'manutencao' | 'pedidoCliente' | 'tarefas', Modelo>> = {
   pedidoLoja: {
     campos: [campo('produto', 'Produto', 'texto'), campo('tipo', 'Tipo', 'escolha'), campo('subtipo', 'Subtipo', 'escolha'), quantidade()],
     agrupamento: [{ campoId: 'tipo' }, { campoId: 'subtipo' }],
@@ -35,5 +35,14 @@ export const MODELOS: Readonly<Record<'pedidoLoja' | 'compras' | 'manutencao' | 
     agrupamento: [{ campoId: 'cliente' }],
     temQuantidade: true,
     unidades: ['unidade', 'caixa A', 'caixa B'],
+  },
+  tarefas: {
+    campos: [
+      campo('tarefa', 'Tarefa', 'texto'), { ...campo('situacao', 'Situação', 'escolha', ['A fazer', 'Fazendo', 'Esperando']), cores: { 'A fazer': 5, Fazendo: 2, Esperando: 3 } },
+      campo('responsavel', 'Responsável', 'pessoa'), { ...campo('prazo', 'Prazo', 'data'), pinta: ['@atrasado'] },
+    ],
+    agrupamento: [],
+    temQuantidade: false,
+    unidades: [],
   },
 };
