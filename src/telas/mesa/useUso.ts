@@ -8,6 +8,7 @@ import { mudarJeito, salvarEstrutura } from '../../dados/listas';
 import { useItens } from '../../dados/useItens';
 import { mudarVisao, useVisoes } from '../../dados/visoes';
 import { agrupar } from '../../dominio/agrupamento';
+import { etapasDe, extrasDe, IMPORTANTE, importante, notaDe } from '../../dominio/dia';
 import { ativos, campoNome, incluirCampo, naTela, type Estrutura } from '../../dominio/estrutura';
 import { concluidoPeloServidor, situacao, tituloItem } from '../../dominio/item';
 import { comOpcao, corDaOpcao, opcoesDe } from '../../dominio/opcoes';
@@ -29,9 +30,15 @@ export type Uso = ReturnType<typeof useUsoDaLista>;
 export interface Opcao { id: string; nome: string; cor?: number }
 
 const estruturaDe = ({ campos, agrupamento, unidades, temQuantidade }: Lista): Estrutura => ({ campos, agrupamento, unidades, temQuantidade });
+/** O que a visão acrescenta ao item incluído nela: a estrela, no Importante; e o que fazer com ele, como pôr no Meu Dia. */
+export interface Mais { valores?: Record<string, Valor>; depois?: (id: string, nome: string) => void }
 const DESCONHECIDA = { nome: SEM_PESSOA, fotoUrl: '' };
 
-export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>, inteira: boolean) {
+/**
+ * `inteira`: a tela da lista, com concluídos e visões. `fonte`: de onde as visões que juntam listas tiram os itens; o filtro
+ * da lista não vale para elas. `feitos`: o mesmo, com os concluídos.
+ */
+export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>, inteira: boolean | 'fonte' | 'feitos') {
   const mesa = useMesa();
   const { avisar, jan, atual: { eu, membros, empresa } } = mesa;
   // Arquivada é só leitura para todos. Sem papel, a lista está saindo da tela: até lá, também.
@@ -40,13 +47,14 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
   const baixa = papel !== 'leitor';
   const configura = eu.organizador && !lista.arquivada;
   const hoje = diaDe(useHoje());
+  const fonte = inteira === 'fonte' || inteira === 'feitos';
 
   const [verFeitos, setVerFeitos] = useState(false);
   const [verExcluidos, setVerExcluidos] = useState(false);
   // Mexer numa coluna alcança também os concluídos e as visões guardadas, mesmo a partir do quadro.
-  const tudo = inteira || (jan?.qual === 'coluna' && jan.lista === lista.id);
+  const tudo = inteira === true || (jan?.qual === 'coluna' && jan.lista === lista.id);
   const base: Ref = { empresaId: empresa.id, listaId: lista.id };
-  const dados = useItens(base, { verExcluidos: verExcluidos && edita, verConcluidos: tudo || verFeitos });
+  const dados = useItens(base, { verExcluidos: verExcluidos && edita, verConcluidos: tudo || verFeitos || inteira === 'feitos' });
   const { refs, listasRef } = dados;
   const nomes = useMemo<Nomes>(() => ({ lista, pessoas: new Map([...membros].map(([uid, m]) => [uid, nomeDe(m)])), refs, listasRef }), [lista, membros, refs, listasRef]);
   const nome = (i: Pick<Item, 'valores'>) => tituloItem(i, lista, refs, listasRef);
@@ -74,7 +82,9 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
 
   const texto = (i: Pick<Item, 'valores'>, c: Campo) => mostrarValor(c, i.valores[c.id], nomes) ?? '';
   const acha = chave(busca);
-  const aparece = (i: Item) => passa(ver, i, lista, hoje) && (!acha || chave(nome(i)).includes(acha) || ativos(lista.campos).some((c) => chave(texto(i, c)).includes(acha)));
+  /** Tem este texto, já sem acento, no nome, nas colunas, nas etapas ou na anotação? */
+  const casaCom = (i: Item, q: string) => [nome(i), notaDe(i), ...etapasDe(i).map((e) => e.texto), ...ativos(lista.campos).map((c) => texto(i, c))].some((t) => chave(t).includes(q));
+  const aparece = (i: Item) => passa(ver, i, lista, hoje) && (!acha || casaCom(i, acha));
   const comparar = comparador(ver, lista, texto);
   const porOrdem = (a: Item, b: Item) => comparar(a, b) || lugarDe(a) - lugarDe(b) || (a.id < b.id ? -1 : 1);
   const vistos = useMemo(() => abertos.filter(aparece).sort(porOrdem), [abertos, ver, acha, nomes, hoje]);
@@ -133,10 +143,19 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
       if (Object.keys(resto).length > 0) editarItem(ref, i, resto);
       // Soma, e não troca: se outra pessoa mudar o pedido ao mesmo tempo, as duas mudanças valem.
       if (pedida !== undefined && pedida !== i.pedida) somarPedido(ref, i, pedida - i.pedida);
-      const sumiu = !passa(ver, { valores: { ...i.valores, ...mudou.valores } }, lista, hoje) && passa(ver, i, lista, hoje);
+      const sumiu = !fonte && !passa(ver, { valores: { ...i.valores, ...mudou.valores } }, lista, hoje) && passa(ver, i, lista, hoje);
       const recado = sumiu ? `${nome(i)} mudou e saiu do filtro.` : diz;
       if (recado) avisar(recado, { rotulo: 'Desfazer', fazer: () => editarItem(ref, agora.current(i), antes) });
     });
+  }
+
+  const estrelar = (i: Item) => mudarItem(i, { valores: { [IMPORTANTE]: importante(vivo(i)) ? null : true } });
+  const noDia = (i: Pick<Item, 'id'>) => mesa.dia.itens[i.id]?.d === hoje;
+  /** Põe ou tira do Meu Dia, que é só desta pessoa: quem só vê a lista também pode. */
+  function virarDia(i: Item) {
+    const n = nome(i);
+    const [por, tirar] = [() => mesa.dia.por(lista.id, i.id, n), () => mesa.dia.tirar(i.id, n)];
+    if (noDia(i)) { tirar(); avisar(`${n} saiu do Meu Dia`, { rotulo: 'Desfazer', fazer: por }); } else { por(); avisar(`${n} está no Meu Dia`, { rotulo: 'Desfazer', fazer: tirar }); }
   }
 
   /** O que já vem num item novo. A unidade é a do último incluído: quase sempre se repete. */
@@ -145,13 +164,13 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
     return { ...jaVem(lista, eu.uid), ...(ultimo && lista.unidades.includes(ultimo.unidade) && { [UNIDADE]: ultimo.unidade }) };
   }
   /** Inclui a partir do que a pessoa escreveu, por campo. Devolve o que falta ou não serve, ou nulo se entrou. */
-  function incluirEscrito(escrito: Record<string, string>): Record<string, string> | null {
+  function incluirEscrito(escrito: Record<string, string>, mais: Mais = {}): Record<string, string> | null {
     const textos = { ...jaVeio(), ...escrito };
     const { valores, erros } = lerCampos(lista, (id) => textos[id] ?? '');
     const pedida = lista.temQuantidade ? lerQuantidade(textos[PEDIDA]!) : 1000;
     if (pedida === null) erros[PEDIDA] = 'Digite um número, como 2 ou 2,5.';
     if (Object.keys(erros).length > 0) return erros;
-    return incluir({ valores, pedida: pedida!, unidade: lista.temQuantidade ? textos[UNIDADE]! : '', dataPedido: textos[DATA] }) ? null : {};
+    return incluir({ valores: { ...valores, ...mais.valores }, pedida: pedida!, unidade: lista.temQuantidade ? textos[UNIDADE]! : '', dataPedido: textos[DATA] }, mais.depois) ? null : {};
   }
 
   /** Uma linha colada, lida campo a campo. `problemas`: o que não dá para entender, com a coluna de onde veio (-1: falta). */
@@ -225,11 +244,12 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
     return true;
   }
 
-  function incluir({ valores, ...resto }: Omit<DadosItem, 'dataPedido'> & Partial<DadosItem>): boolean {
+  function incluir({ valores, ...resto }: Omit<DadosItem, 'dataPedido'> & Partial<DadosItem>, depois?: Mais['depois']): boolean {
     try {
       guardarOpcoes(valores);
-      criarItem(ref, { ...resto, valores });
-      if (!passa(ver, { valores }, lista, hoje)) avisar(`${nome({ valores })} entrou na lista, mas o filtro não deixa aparecer.`, { rotulo: 'Mostrar tudo', fazer: () => setVer({ ...ver, so: {} }) });
+      const id = criarItem(ref, { ...resto, valores });
+      depois?.(id, nome({ valores }));
+      if (!fonte && !passa(ver, { valores }, lista, hoje)) avisar(`${nome({ valores })} entrou na lista, mas o filtro não deixa aparecer.`, { rotulo: 'Mostrar tudo', fazer: () => setVer({ ...ver, so: {} }) });
       return true;
     } catch (erro) { avisar(erro instanceof RangeError ? erro.message : 'Não foi possível incluir. Tente de novo.'); return false; }
   }
@@ -280,7 +300,7 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
     const i = vivo(item);
     const nomeLa = campoNome(para.campos);
     if (!nomeLa) return `A lista ${para.nome} não tem um campo de texto para o nome do item.`;
-    const valores: Item['valores'] = {};
+    const valores: Item['valores'] = extrasDe(i);
     const sobra: Leva['sobra'] = [];
     if (nomeLa.tipo === 'texto') valores[nomeLa.id] = nome(i);
     else {
@@ -323,7 +343,10 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
       const refPara: Ref = { empresaId: empresa.id, listaId: para.id, titulo: () => n };
       const novo = levarItem(ref, refPara, item, { valores: vao, pedida: comQuantidade ? item.pedida : 1000, unidade: comQuantidade ? item.unidade || para.unidades[0] || '' : '' }, comQuantidade ? item.baixada : 0);
       const pede = ativos(para.campos).find((c) => c.obrigatorio && !vao[c.id]);
-      avisar(`${n} foi para ${para.nome}${pede ? `. Falta preencher ${pede.nome}` : ''}`, { rotulo: 'Desfazer', fazer: () => trazerItem(ref, refPara, item, novo) });
+      // No Meu Dia o item continua, com o código que ganhou na outra lista.
+      const noDia = mesa.dia.itens[item.id]?.d === hoje;
+      if (noDia) mesa.dia.por(para.id, novo, n, item.id);
+      avisar(`${n} foi para ${para.nome}${pede ? `. Falta preencher ${pede.nome}` : ''}`, { rotulo: 'Desfazer', fazer: () => { trazerItem(ref, refPara, item, novo); if (noDia) mesa.dia.por(lista.id, item.id, n, novo); } });
     });
   }
 
@@ -417,9 +440,9 @@ export function useUsoDaLista(lista: Lista, raiz: RefObject<HTMLElement | null>,
     ver, visao, visoes: visoes.visoes, mexida, verBase, setVer, abrirVisao: abrir, guardada, busca, setBusca, aparece, comparar: porOrdem,
     verFeitos, setVerFeitos, verExcluidos, setVerExcluidos,
     concluidaEm: tudoFeito && concluidos.every(concluidoPeloServidor) ? lista.concluidaEm?.toDate() : undefined, tudoFeito,
-    nome, texto, pinta: (i: Item) => pintura(lista, i, hoje), quem: (uid: string) => membros.get(uid) ?? DESCONHECIDA, opcoes,
+    nome, texto, casaCom, pinta: (i: Item) => pintura(lista, i, hoje), quem: (uid: string) => membros.get(uid) ?? DESCONHECIDA, opcoes,
     rascunho, selecao, setSelecao, selecionar, selecionados, emTodos, fechados, virar, novoCampo, criarSituacao, criarOpcao, trocarOpcoes, receber,
-    jaVeio, incluirEscrito, incluirLinhas, conferirLinhas, colarVarios, baixar, voltar, mudarItem, incluir, excluir, porEntre, casar, levar, mudarLista, mudarCara, seFalhar, criarNaOrigem,
+    jaVeio, incluirEscrito, incluirLinhas, conferirLinhas, colarVarios, baixar, voltar, mudarItem, estrelar, noDia, virarDia, incluir, excluir, porEntre, casar, levar, mudarLista, mudarCara, seFalhar, criarNaOrigem,
     avisar, recuperar: (i: Item) => { recuperarItem(ref, i); avisar(`${nome(i)} voltou para a lista`); },
     desfazer: (i: Item, b: Parameters<typeof desfazerBaixa>[2]) => desfazerBaixa(ref, vivo(i), b),
   };

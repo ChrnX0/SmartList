@@ -17,13 +17,14 @@ import { Caixinha, EscolherNoCampo, Ic, Marca, useAbrePop } from './pecas';
 import { Popups } from './Popups';
 import { porQueFaltam, recadoDosItens } from './recados';
 import { Tabela } from './Tabela';
+import { Rapido } from './Rapido';
 import { useUsoDaLista } from './useUso';
 import { lerValor } from './valores';
 import { arquivarLista } from '../../dados/listas';
 import type { NomeIcone } from './tracos';
 
 const MODOS: { modo: Modo; nome: string; icone: NomeIcone }[] = [
-  { modo: 'tabela', nome: 'Tabela', icone: 'tabela' }, { modo: 'quadro', nome: 'Quadro', icone: 'quadro' }, { modo: 'galeria', nome: 'Galeria', icone: 'galeria' }, { modo: 'calendario', nome: 'Calendário', icone: 'calendario' },
+  { modo: 'lista', nome: 'Lista', icone: 'lista' }, { modo: 'tabela', nome: 'Tabela', icone: 'tabela' }, { modo: 'quadro', nome: 'Quadro', icone: 'quadro' }, { modo: 'galeria', nome: 'Galeria', icone: 'galeria' }, { modo: 'calendario', nome: 'Calendário', icone: 'calendario' },
 ];
 
 export function Tela({ lista }: { lista: Lista }) {
@@ -35,8 +36,9 @@ export function Tela({ lista }: { lista: Lista }) {
   const abre = useAbrePop();
   const [buscando, setBuscando] = useState(false);
   const { ver, setVer } = uso;
-  const modo = ver.modo ?? 'tabela';
   const larga = faixa === 'notebook' || faixa === 'monitor';
+  // Onde as colunas não cabem lado a lado, a tabela é a própria lista.
+  const modo = (!larga && ver.modo === 'tabela' ? 'lista' : ver.modo) ?? 'lista';
   const nf = quantosFiltros(ver);
   const recado = recadoDosItens(uso, conectado);
   const faltas = porQueFaltam(uso);
@@ -46,15 +48,14 @@ export function Tela({ lista }: { lista: Lista }) {
   const agrupa = uso.vista.agrupamento.length > 0 || !!ver.ordem;
   const seletor = (
     <div className="modos" role="group" aria-label="Ver esta lista como">
-      {MODOS.map((m) => <button type="button" key={m.modo} aria-pressed={modo === m.modo} aria-label={m.modo === 'tabela' && !larga ? 'Lista' : m.nome} title={m.modo === 'tabela' && !larga ? 'Lista' : m.nome} onClick={() => setVer({ ...ver, modo: m.modo })}>
-        <Ic n={m.modo === 'tabela' && !larga ? 'lista' : m.icone} g={18} /><span>{m.modo === 'tabela' && !larga ? 'Lista' : m.nome}</span></button>)}
+      {MODOS.filter((m) => larga || m.modo !== 'tabela').map((m) => <button type="button" key={m.modo} aria-pressed={modo === m.modo} aria-label={m.nome} title={m.nome} onClick={() => { if (modo !== m.modo) setVer({ ...ver, modo: m.modo }); }}><Ic n={m.icone} g={18} /><span>{m.nome}</span></button>)}
     </div>
   );
   const fim = <Fim />;
-  const corpo = modo === 'quadro' ? <><Raias />{fim}</> : modo === 'calendario' ? <><Calendario />{fim}</> : modo === 'galeria' ? <><Linhas galeria />{fim}</> : larga ? <Tabela>{fim}</Tabela> : <><Linhas />{fim}</>;
+  const corpo = modo === 'quadro' ? <><Raias />{fim}</> : modo === 'calendario' ? <><Calendario />{fim}</> : modo === 'galeria' ? <><Linhas galeria />{fim}</> : modo === 'tabela' ? <Tabela>{fim}</Tabela> : <>{!cel && uso.edita && !uso.busca && <Rapido onde="rapido" />}<Linhas />{fim}</>;
   return (
     <CtxUso.Provider value={uso}>
-      <main ref={raiz} className={`tela m-${modo} ${larga && modo === 'tabela' ? 'em-tabela' : ''}`} onPointerDownCapture={uso.parada.aoEncostar} onClickCapture={uso.parada.aoTocar}>
+      <main ref={raiz} className={`tela m-${modo} ${modo === 'tabela' ? 'em-tabela' : ''}`} onPointerDownCapture={uso.parada.aoEncostar} onClickCapture={uso.parada.aoTocar}>
         <div className="cabeca">
           {cel ? (
             <nav className="alto" aria-label="Trocar de lista">
@@ -72,7 +73,7 @@ export function Tela({ lista }: { lista: Lista }) {
               {larga && !lista.arquivada && uso.edita && <><button type="button" className="b claro" title="Trazer itens de uma planilha ou baixar os da lista" onClick={() => abrirJan({ qual: 'planilha', lista: lista.id })}><Ic n="tabela" g={18} />Planilha</button>
                 <button type="button" className="b claro" title="A lista como um formulário, para o balcão ou para mandar o link" onClick={() => irPara(`/lista/${lista.id}/formulario`)}><Ic n="lapis" g={18} />Formulário</button></>}
               {uso.configura && <button type="button" className="b compartilhar" onClick={() => abrirJan({ qual: 'gente', lista: lista.id })}><span className="fotos">{gente.slice(0, 3).map((u) => <Foto key={u} membro={uso.quem(u)} />)}</span>Compartilhar</button>}
-              {uso.edita && <button type="button" className="b cheio" onClick={() => abrirJan({ qual: 'item', lista: lista.id, id: null })}><Ic n="mais" />Novo item</button>}
+              {uso.edita && modo !== 'lista' && <button type="button" className="b cheio" onClick={() => abrirJan({ qual: 'item', lista: lista.id, id: null })}><Ic n="mais" />Novo item</button>}
             </header>
           )}
           {lista.arquivada && <p className="faixa">Lista arquivada: só para leitura. {(mesa.atual.eu.organizador || lista.criadoPor === mesa.atual.eu.uid) && <button type="button" className="limpa" onClick={() => arquivarLista(lista, false)}>Trazer de volta</button>}</p>}
@@ -113,7 +114,7 @@ function FaixaDeVisoes() {
   const base = uso.verBase;
   const soModo = mexida && !visao && mesmoVer({ ...ver, modo: base.modo, raia: base.raia, dia: base.dia }, base);
   if (soModo && uso.visoes.length === 0 && !uso.configura) return null;
-  const nomeDoModo = MODOS.find((m) => m.modo === (ver.modo ?? 'tabela'))!.nome.toLowerCase();
+  const nomeDoModo = MODOS.find((m) => m.modo === (ver.modo ?? 'lista'))!.nome.toLowerCase();
   function sempreAssim() {
     const { modo = null, raia = null, dia = null } = lista.jeito ?? {};
     uso.mudarCara({ modo: ver.modo ?? null, raia: ver.raia ?? null, dia: ver.dia ?? null });
@@ -154,7 +155,7 @@ function Fim(): ReactNode {
   const nf = quantosFiltros(ver);
   const filtrada = !!uso.busca || nf > 0;
   const conectado = useConectado();
-  const naTabela = (ver.modo ?? 'tabela') === 'tabela';
+  const naTabela = !ver.modo || ver.modo === 'lista' || ver.modo === 'tabela';
   return (
     <div className="fim">
       {filtrada && uso.vistos.length === 0 && <p className="solto">Nenhum item em aberto {uso.busca ? `com “${uso.busca}”` : 'com este filtro'}. <button type="button" className="limpa" onClick={() => { uso.setBusca(''); uso.setVer({ ...ver, so: {} }); }}>Mostrar tudo</button></p>}

@@ -2,23 +2,25 @@
 import { useState } from 'react';
 import { arquivarEspaco, lugarDaLista, mudarJeito, definirCriador, definirPapel, definirPapelEspaco, ordenarEspaco, renomearEspaco, useEspacos, useListas, useSituacaoListas } from '../../dados/listas';
 import { useSituacao } from '../../dados/empresa';
+import { importante } from '../../dominio/dia';
 import { erroNoNome, NOME_MAXIMO } from '../../dominio/nome';
 import { nomeDoPapel, PAPEL_SUGERIDO_NAS_PUXADAS, puxadasSemPapel } from '../../dominio/permissao';
 import type { Espaco, Lista } from '../../dominio/tipos';
 import { Foto } from '../../ui/Foto';
 import { irPara, useRota } from '../../ui/rota';
 import { nomeDe } from '../pessoas/Papeis';
-import { arrasto, comecarArrasto, pararArrasto, useMesa } from './contexto';
+import { arrasto, comecarArrasto, pararArrasto, useMesa, type Pronta } from './contexto';
 import { ConvidarDeFora, Gente } from './Janelas';
 import { Caixinha, Folha, Ic, Marca, useAbrePop } from './pecas';
 import { passarParaPasta, pousarLista } from './pastas';
-import { chave } from './valores';
-import { usePrevias } from '../../dados/usePrevias';
-
-const NENHUMA: Lista[] = [];
+import { useUsos } from './Fontes';
+import { Achados, PRONTAS, useContagens, useTemPessoa } from './Prontas';
 
 export function Lateral() {
-  const { cel, pastas, listas, abrirJan, atual, pop, abrirPop, avisar } = useMesa();
+  const { cel, pastas, listas, abrirJan, atual, pop, abrirPop, avisar, busca, setBusca } = useMesa();
+  const usos = useUsos();
+  const contagens = useContagens();
+  const temPessoa = useTemPessoa();
   const abre = useAbrePop();
   const rota = useRota();
   const espacos = useEspacos();
@@ -27,7 +29,6 @@ export function Lateral() {
   const todas = useListas();
   const arquivadas = todas.filter((l) => l.arquivada);
   const pastasArquivadas = atual.eu.organizador ? espacos.filter((e) => e.arquivado && !listas.some((l) => l.espacoId === e.id)) : [];
-  const [q, setQ] = useState('');
   const [sobre, setSobre] = useState<string | null>(null);
   const [verArq, setVerArq] = useState(false);
   const { eu } = atual;
@@ -60,36 +61,50 @@ export function Lateral() {
     if (ultima) mudarJeito(l, { lugar: lugarDaLista(ultima) + 1 });
     passarParaPasta(l, p, espacos, { atual, avisar });
   }
+  const doMenu = (l: Lista) => usos.find((u) => u.lista.id === l.id);
   // No celular há lugar para dizer o que falta em cada lista, sem abrir.
-  const previas = usePrevias(cel ? listas : NENHUMA);
   function espia(l: Lista): string {
-    const p = previas.get(l.id);
-    if (!p) return '';
-    const nomes = p.itens.map((i) => i.nome).join(', ');
-    return nomes ? `${nomes}${p.haMais ? '…' : ''}` : p.pronta && !p.haMais ? 'Nada em aberto' : '';
+    const u = doMenu(l);
+    if (!u || u.dados.esperandoNomes) return '';
+    const nomes = u.abertos.slice(0, 3).map(u.nome).join(', ');
+    return nomes ? `${nomes}${u.abertos.length > 3 ? '…' : ''}` : u.dados.situacao === 'carregando' ? '' : 'Nada em aberto';
   }
+  function conta(l: Lista) {
+    const u = doMenu(l);
+    const n = u?.comBaixa ? u.abertos.filter((i) => !u.paradas.has(i.id)).length : 0;
+    return n > 0 && <em aria-label={`${n} em aberto`}>{n}{u!.haMais && '+'}</em>;
+  }
+  /** Soltar um item no Meu Dia ou em Importante faz o mesmo que o botão dele. */
+  const recebe = (p: Pronta) => { const a = arrasto.agora; return a?.tipo === 'item' && ((p === 'dia' && a.uso.comBaixa && !a.uso.noDia(a.item)) || (p === 'importante' && a.uso.edita && !importante(a.item))) ? a : null; };
+  const pronta = (p: Pronta) => (
+    <li key={p}>
+      <button type="button" className={`ir pronta p-${p} ${sobre === p ? 'sobre' : ''}`} aria-current={aqui(onde === PRONTAS[p].rota.slice(1) || (p === 'dia' && !cel && !onde))} onClick={() => irPara(p === 'dia' && !cel ? '/' : PRONTAS[p].rota)}
+        onDragOver={(e) => { if (recebe(p)) { e.preventDefault(); setSobre(p); } }} onDragLeave={() => setSobre(null)} onDrop={() => { const a = recebe(p); setSobre(null); pararArrasto(); if (a) (p === 'dia' ? a.uso.virarDia(a.item) : a.uso.estrelar(a.item)); }}>
+        <Ic n={PRONTAS[p].icone} g={cel ? 22 : 19} /><span className="nm">{PRONTAS[p].nome}</span>{contagens[p] > 0 && <em aria-label={`${contagens[p]} em aberto`}>{contagens[p]}</em>}
+      </button>
+    </li>
+  );
   const linha = (l: Lista) => (
     <li key={l.id}>
       <button type="button" id={`lista-${l.id}`} className={`ir ${sobre === l.id ? 'sobre' : sobre === `antes ${l.id}` ? 'antes' : sobre === `depois ${l.id}` ? 'depois' : ''}`} draggable={!cel && eu.organizador && !l.arquivada} aria-current={aqui(onde === 'lista' && id === l.id)} title={l.nome} onClick={() => irPara(`/lista/${l.id}`)}
         onDragStart={(e) => comecarArrasto(e, { tipo: 'lista', id: l.id })} onDragEnd={pararArrasto}
-        onDragOver={(e) => { const a = arrasto.agora; if (a?.tipo === 'item' && a.uso.lista.id !== l.id && !l.arquivada) { e.preventDefault(); e.stopPropagation(); setSobre(l.id); } else if (movendo() && !l.arquivada && !q) { e.preventDefault(); e.stopPropagation(); setSobre(`${lado(e)} ${l.id}`); } }} onDragLeave={() => setSobre(null)}
-        onDrop={(e) => { if (arrasto.agora?.tipo === 'item') { e.stopPropagation(); soltarNaLista(l); return; } const m = movendo(); if (m && !l.arquivada && !q) { e.stopPropagation(); setSobre(null); pararArrasto(); pousarLista(m, l, lado(e), listas, espacos, { atual, avisar }); } }}>
-        <Marca lista={l} g={cel ? 40 : 26} /><span className="nm">{l.nome}{cel && <small>{espia(l)}</small>}</span>{cel && <Ic n="abre" g={18} />}
+        onDragOver={(e) => { const a = arrasto.agora; if (a?.tipo === 'item' && a.uso.lista.id !== l.id && !l.arquivada) { e.preventDefault(); e.stopPropagation(); setSobre(l.id); } else if (movendo() && !l.arquivada) { e.preventDefault(); e.stopPropagation(); setSobre(`${lado(e)} ${l.id}`); } }} onDragLeave={() => setSobre(null)}
+        onDrop={(e) => { if (arrasto.agora?.tipo === 'item') { e.stopPropagation(); soltarNaLista(l); return; } const m = movendo(); if (m && !l.arquivada) { e.stopPropagation(); setSobre(null); pararArrasto(); pousarLista(m, l, lado(e), listas, espacos, { atual, avisar }); } }}>
+        <Marca lista={l} g={cel ? 40 : 26} /><span className="nm">{l.nome}{cel && <small>{espia(l)}</small>}</span>{conta(l)}
       </button>
     </li>
   );
-  const achadas = listas.filter((l) => chave(l.nome).includes(chave(q)));
   return (
     <nav id="lateral" className="lateral" aria-label="Listas">
       <button type="button" className="pular" onClick={() => document.getElementById('titulo')?.focus()}>Pular para o conteúdo</button>
       <header>
         <button type="button" className="casa" onClick={() => irPara('/')}><span className="logo" aria-hidden="true"><Ic n="check" g={17} /></span><span><b>SmartList</b><small>{atual.empresa.nome}</small></span></button>
       </header>
-      {cria && <button type="button" className="b cheio nova-lista" onClick={() => abrirJan({ qual: 'nova' })}><Ic n="mais" />Nova lista</button>}
-      {listas.length > 5 && <label className="busca"><Ic n="busca" g={18} /><input type="search" aria-label="Buscar lista" placeholder="Buscar lista" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
-      <div className="rola">
-        <button type="button" className="ir todas" aria-current={aqui(rota === '/')} onClick={() => irPara(cel ? '/quadro' : '/')}><Ic n="quadro" g={20} /><span className="nm">Todas as listas{cel && <small>Uma ao lado da outra</small>}</span>{cel && <Ic n="abre" g={18} />}</button>
-        {q ? <><ul>{achadas.map(linha)}</ul>{achadas.length === 0 && <p className="ajuda">Nenhuma lista com “{q}”.</p>}</> : pastas.map(({ pasta, listas: dela }) => {
+      {listas.length > 0 && <label className="busca"><Ic n="busca" g={18} /><input type="search" aria-label="Buscar em tudo" placeholder="Buscar em tudo" enterKeyHint="search" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setBusca(''); if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>}
+      {cel && busca.trim() ? <div className="rola"><Achados /></div> : <div className="rola">
+        {listas.length > 0 && <ul className="prontas" aria-label="Visões prontas">{(Object.keys(PRONTAS) as Pronta[]).filter((p) => p !== 'mim' || temPessoa).map(pronta)}</ul>}
+        <button type="button" className="ir todas" aria-current={aqui(onde === 'quadro')} onClick={() => irPara('/quadro')}><Ic n="quadro" g={cel ? 22 : 19} /><span className="nm">Todas as listas{cel && <small>Uma ao lado da outra</small>}</span>{cel && <Ic n="abre" g={18} />}</button>
+        {pastas.map(({ pasta, listas: dela }) => {
           const espaco = espacos.find((e) => e.id === pasta.id);
           return (
             <section key={pasta.id} aria-label={pasta.nome} className={sobre === `p${pasta.id}` ? 'sobre' : ''} onDragOver={(e) => { if (arrasto.agora?.tipo === 'lista') { e.preventDefault(); setSobre(`p${pasta.id}`); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setSobre(null); }} onDrop={() => soltarNaPasta(espaco)}>
@@ -104,14 +119,15 @@ export function Lateral() {
             </section>
           );
         })}
-        {!q && eu.organizador && (confirmado || espacos.length > 0) && <button type="button" className="ir fraca" onClick={() => abrirJan({ qual: 'pasta' })}><Ic n="mais" g={18} /><span className="nm">Nova pasta</span></button>}
-        {!q && arquivadas.length + pastasArquivadas.length > 0 && (
+        {eu.organizador && (confirmado || espacos.length > 0) && <button type="button" className="ir fraca" onClick={() => abrirJan({ qual: 'pasta' })}><Ic n="mais" g={18} /><span className="nm">Nova pasta</span></button>}
+        {arquivadas.length + pastasArquivadas.length > 0 && (
           <>
             <button type="button" className="ir fraca" aria-expanded={verArq} onClick={() => setVerArq(!verArq)}><Ic n="caixa" g={18} /><span className="nm">Arquivadas</span><em>{arquivadas.length + pastasArquivadas.length}</em></button>
             {verArq && <ul>{arquivadas.map(linha)}{pastasArquivadas.map((p) => <li key={p.id}><button type="button" className="ir fraca" title="Trazer a pasta de volta" onClick={() => { arquivarEspaco(p, false); avisar(`Pasta ${p.nome} de volta`); }}><Ic n="pasta" g={18} /><span className="nm">{p.nome}<small>Trazer de volta</small></span></button></li>)}</ul>}
           </>
         )}
-      </div>
+      </div>}
+      {cria && <button type="button" className="ir nova-lista" onClick={() => abrirJan({ qual: 'nova' })}><Ic n="mais" g={20} /><span className="nm">Nova lista</span></button>}
       <button type="button" className="ir equipe" aria-current={aqui(onde === 'equipe')} onClick={() => irPara('/equipe')}><Foto membro={{ ...eu, nome: nomeDe(eu) }} /><span className="nm">Equipe e conta<small>{empresas.length > 1 ? `${nomeDe(eu)}. Trocar de empresa` : nomeDe(eu)}</small></span></button>
       {pop?.qual === 'pasta' && espacos.some((e) => e.id === pop.id) && <Caixinha de={pop.el} titulo="Esta pasta" aoFechar={() => abrirPop(null)}><MenuDaPasta pasta={espacos.find((e) => e.id === pop.id)!} /></Caixinha>}
     </nav>

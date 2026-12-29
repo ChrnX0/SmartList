@@ -1,13 +1,15 @@
 // O item em cartão: o mesmo no quadro com todas as listas, na lista do celular, no quadro por situação e na galeria.
 import { useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import type { Grupo } from '../../dominio/agrupamento';
+import { campoPrazo, etapasDe, notaDe, prazoDe } from '../../dominio/dia';
 import { situacao } from '../../dominio/item';
 import { corDaOpcao } from '../../dominio/opcoes';
 import { mostrarQuantidade } from '../../dominio/quantidade';
 import type { Campo, Item, Valor } from '../../dominio/tipos';
 import { raiaDe } from '../../dominio/ver';
 import { arrasto, comecarArrasto, pararArrasto, useMesa, useUso } from './contexto';
-import { contarItens, dataBr, Ic, Pessoa, Selo, uns, useAbrePop, Valor as MostrarValor } from './pecas';
+import { contarItens, dataBr, Ic, Marca, Pessoa, Selo, uns, useAbrePop, Valor as MostrarValor } from './pecas';
+import { Estrela } from './Detalhe';
 import type { Uso } from './useUso';
 import { chave } from './valores';
 import { useEscrito } from '../../ui/useEscrito';
@@ -112,28 +114,46 @@ export const classeDaPintura = (uso: Pick<Uso, 'pinta'>, i: Item): string => {
 };
 
 /** `raia`: no quadro, o campo que o botão "Mover" muda, para quem não pode ou não quer arrastar. */
-export function Cartao({ i, uso, colunas, raia, rotulos = false, vaga, classe = '' }: {
-  i: Item; uso: Uso; colunas: Campo[]; raia?: Campo; rotulos?: boolean; vaga?: { onDragOver: (e: DragEvent) => void }; classe?: string;
+export function Cartao({ i, uso, colunas, raia, rotulos = false, vaga, classe = '', origem = false, semSol = false }: {
+  i: Item; uso: Uso; colunas: Campo[]; raia?: Campo; rotulos?: boolean;
+  /** Numa visão que junta listas: diz de qual ele é. */
+  origem?: boolean;
+  /** No Meu Dia todos estão no dia: não precisa dizer. */
+  semSol?: boolean; vaga?: { onDragOver: (e: DragEvent) => void }; classe?: string;
 }) {
   const { abrirJan, jan } = useMesa();
   const abre = useAbrePop();
   const parada = uso.paradas.get(i.id);
   const comValor = colunas.filter((c) => c.tipo !== 'quantidade' && uso.texto(i, c) && i.valores[c.id] !== false);
   const aberto = jan?.qual === 'item' && jan.id === i.id;
+  const etapas = etapasDe(i);
+  const prazo = uso.comBaixa ? campoPrazo(uso.lista) : undefined;
+  const dia = prazoDe(i, uso.lista);
+  const extras = [
+    etapas.length > 0 && <span key="e" className="extra" title="Etapas"><Ic n="etapas" g={15} />{etapas.filter((e) => e.feita).length} de {etapas.length}<span className="so-leitor"> etapas feitas</span></span>,
+    notaDe(i) && <span key="n" className="extra" title="Tem anotação"><Ic n="nota" g={15} /><span className="so-leitor">Tem anotação</span></span>,
+    !semSol && uso.noDia(i) && <span key="d" className="extra sol" title="No Meu Dia"><Ic n="sol" g={15} /><span className="so-leitor">No Meu Dia</span></span>,
+  ].filter(Boolean);
+  const menu = abre({ qual: 'acoes', lista: uso.lista.id, item: i.id } as never);
   return (
     <li className={`cartao ${uso.comBaixa || uso.selecao ? '' : 'sem-baixa'} ${classeDaPintura(uso, i)} ${parada ? 'parada' : ''} ${aberto ? 'sel' : ''} ${classe}`} {...vaga} data-item={i.id} inert={!!parada} style={{ height: parada?.altura }}
-      draggable={uso.edita && !parada} onDragStart={(e) => comecarArrasto(e, { tipo: 'item', item: i, uso })} onDragEnd={pararArrasto}>
+      draggable={uso.edita && !parada} onDragStart={(e) => comecarArrasto(e, { tipo: 'item', item: i, uso })} onDragEnd={pararArrasto}
+      onContextMenu={(e) => { const b = e.currentTarget.querySelector<HTMLElement>('.acoes'); if (b && !(e.target as Element).closest('a, input')) { e.preventDefault(); menu({ currentTarget: b }); } }}>
       <Baixa i={i} uso={uso} />
       <div className="corpo-cartao">
         <button type="button" className="nome" onClick={() => abrirJan({ qual: 'item', lista: uso.lista.id, id: i.id })}>{uso.nome(i)}</button>
-        {(comValor.length > 0 || uso.quantidade) && (
+        {(comValor.length > 0 || uso.quantidade || extras.length > 0 || origem) && (
           <div className={rotulos ? 'fichas' : 'vals'}>
+            {origem && <span className="origem"><Marca lista={uso.lista} g={17} />{uso.lista.nome}</span>}
             {uso.quantidade && (rotulos ? <p><small>{uso.quantidade.nome}</small><Quanto i={i} uso={uso} /></p> : <Quanto i={i} uso={uso} />)}
-            {comValor.map((c) => (rotulos && c.tipo !== 'marcacao' ? <p key={c.id}><small>{c.nome}</small><MostrarValor c={c} i={i} uso={uso} /></p> : <MostrarValor key={c.id} c={c} i={i} uso={uso} comNome />))}
+            {comValor.map((c) => (rotulos && c.tipo !== 'marcacao' ? <p key={c.id}><small>{c.nome}</small><MostrarValor c={c} i={i} uso={uso} /></p> : c === prazo && dia ? <span key={c.id} className={`prazo ${dia < uso.hoje ? 'passou' : dia === uso.hoje ? 'hoje' : ''}`} title={c.nome}><Ic n="data" g={15} />{dia === uso.hoje ? 'Hoje' : dataBr(dia)}</span> : <MostrarValor key={c.id} c={c} i={i} uso={uso} comNome />))}
+            {extras}
           </div>
         )}
       </div>
       {raia && uso.edita && <button type="button" className="icone peq mover" aria-label={`Mover ${uso.nome(i)}: mudar ${raia.nome}`} title={`Mudar ${raia.nome}`} onClick={abre({ qual: 'celula', lista: uso.lista.id, id: raia.id, item: i.id } as never)}><Ic n="dir" g={18} /></button>}
+      {!uso.selecao && <button type="button" className="icone peq acoes" aria-haspopup="dialog" aria-label={`Ações de ${uso.nome(i)}`} title="Mais ações" onClick={menu}><Ic n="pontos" g={18} /></button>}
+      <Estrela i={i} uso={uso} />
     </li>
   );
 }

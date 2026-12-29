@@ -22,7 +22,7 @@ const PRONTAS: { base: Base; nome: string; icone: NomeIcone; tem: string }[] = [
   { base: 'pedidoCliente', nome: 'Encomendas', icone: 'caixa', tem: 'Produto, cliente, entrega e quantidade' },
 ];
 const JEITOS: { modo: Modo; nome: string; explica: string }[] = [
-  { modo: 'tabela', nome: 'Tabela', explica: 'Uma linha por item' }, { modo: 'quadro', nome: 'Quadro', explica: 'Arraste entre colunas' },
+  { modo: 'lista', nome: 'Lista', explica: 'Escreva e risque' }, { modo: 'tabela', nome: 'Tabela', explica: 'Colunas, como planilha' }, { modo: 'quadro', nome: 'Quadro', explica: 'Arraste entre colunas' },
   { modo: 'galeria', nome: 'Galeria', explica: 'Um cartão por item' }, { modo: 'calendario', nome: 'Calendário', explica: 'Cada item no seu dia' },
 ];
 const EM_BRANCO: Estrutura = { campos: [{ id: 'nome', nome: 'Item', tipo: 'texto' }], agrupamento: [], temQuantidade: false, unidades: [] };
@@ -31,6 +31,7 @@ const EM_BRANCO: Estrutura = { campos: [{ id: 'nome', nome: 'Item', tipo: 'texto
 export const Miniatura = ({ modo }: { modo: Modo }) => (
   <svg className="mini-ver" viewBox="0 0 96 56" aria-hidden="true">
     {modo === 'quadro' ? [0, 1, 2].map((k) => <g key={k}><rect x={6 + k * 30} y="5" width="24" height="46" rx="4" className="m1" /><rect x={9 + k * 30} y="9" width="12" height="4" rx="2" className={`mc${k}`} />{Array.from({ length: 3 - k }, (_, n) => <rect key={n} x={9 + k * 30} y={17 + n * 11} width="18" height="8" rx="2" className="m2" />)}</g>)
+      : modo === 'lista' ? [0, 1, 2, 3].map((k) => <g key={k}><circle cx="12" cy={10 + k * 12} r="3.6" className={`mc${k % 3}`} /><rect x="21" y={8 + k * 12} width={[44, 34, 52, 28][k]} height="4" rx="2" className="m2" /></g>)
       : modo === 'tabela' ? [0, 1, 2, 3].map((k) => <g key={k}><rect x="6" y={5 + k * 12} width="84" height="10" rx="3" className="m1" /><rect x="11" y={8.5 + k * 12} width={[34, 26, 38, 22][k]} height="3" rx="1.5" className="m2" /><rect x="66" y={7.5 + k * 12} width="19" height="5" rx="2.5" className={`mc${k % 3}`} /></g>)
       : modo === 'galeria' ? [0, 1, 2, 3, 4, 5].map((k) => <g key={k}><rect x={6 + (k % 3) * 30} y={5 + Math.floor(k / 3) * 25} width="24" height="21" rx="4" className="m1" /><rect x={9 + (k % 3) * 30} y={9 + Math.floor(k / 3) * 25} width="15" height="3" rx="1.5" className="m2" /><rect x={9 + (k % 3) * 30} y={16 + Math.floor(k / 3) * 25} width="11" height="5" rx="2.5" className={`mc${k % 3}`} /></g>)
       : <><rect x="6" y="5" width="84" height="46" rx="4" className="m1" />{[1, 2, 3, 4].map((k) => <path key={k} d={`M${6 + k * 16.8} 5v46`} className="ml" />)}{[1, 2].map((k) => <path key={k} d={`M6 ${5 + k * 15.3}h84`} className="ml" />)}{[[9, 10, 0], [43, 25, 1], [59.5, 41, 2], [26, 41, 0]].map(([x, y, c]) => <rect key={x} x={x} y={y} width="11" height="5" rx="2" className={`mc${c}`} />)}</>}
@@ -40,7 +41,7 @@ export const Miniatura = ({ modo }: { modo: Modo }) => (
 export function NovaLista({ pasta, aoCriar }: { pasta?: string; aoCriar?: () => void }) {
   const { listas, atual, pastas } = useMesa();
   const espacos = useEspacos().filter((e) => !e.arquivado && (atual.eu.organizador || e.criadores.includes(atual.eu.uid)));
-  const [r, setR] = useEscrito(`${atual.eu.uid} nova-lista`, { nome: '', modo: 'tabela' as Modo, de: '' }); // `de`: "m:pedidoLoja" ou "l:<id da lista>"
+  const [r, setR] = useEscrito(`${atual.eu.uid} nova-lista`, { nome: '', modo: 'lista' as Modo, de: '' }); // `de`: "m:pedidoLoja" ou "l:<id da lista>"
   const { nome, modo, de } = r;
   const [setNome, setModo, setDe] = [(x: string) => setR((a) => ({ ...a, nome: x })), (x: Modo) => setR((a) => ({ ...a, modo: x })), (x: string) => setR((a) => ({ ...a, de: x }))];
   const [p, setP] = useState(pasta ?? espacos[0]?.id ?? '');
@@ -59,9 +60,9 @@ export function NovaLista({ pasta, aoCriar }: { pasta?: string; aoCriar?: () => 
     if (modo === 'quadro' && servemDeRaia(base).length === 0) base = incluirCampo(base, { id: novoId(), nome: 'Situação', tipo: 'escolha', opcoes: ['A fazer', 'Fazendo', 'Esperando'], cores: { 'A fazer': 5, Fazendo: 2, Esperando: 3 } });
     if (modo === 'calendario' && !base.campos.some((c) => c.tipo === 'data')) base = incluirCampo(base, { id: novoId(), nome: 'Prazo', tipo: 'data', pinta: ['@atrasado'] });
     const { lugar: _, modo: __, ...cara } = igual?.jeito ?? {};
-    const jeito: Jeito = { cor: listas.length % 8, ...cara, ...(pronta && { icone: pronta.icone }), ...(modo !== 'tabela' && { modo }) };
+    const jeito: Jeito = { cor: listas.length % 8, ...cara, ...(pronta && { icone: pronta.icone }), ...(modo !== 'lista' && { modo }) };
     const id = criarLista(espaco?.id ?? criarEspaco('Geral'), nome, base, jeito);
-    setR({ nome: '', modo: 'tabela', de: '' });
+    setR({ nome: '', modo: 'lista', de: '' });
     aoCriar?.();
     irPara(`/lista/${id}${de === 'planilha' ? '?planilha' : ''}`);
   }

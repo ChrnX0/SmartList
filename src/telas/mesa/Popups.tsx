@@ -19,6 +19,7 @@ import { useConectado } from '../../ui/useConectado';
 import { emTexto } from '../lista/textos';
 import { useMesa, useUso, type Pop } from './contexto';
 import { marcasDoCampo } from './filtros';
+import { AcoesDoItem } from './Detalhe';
 import { Caixinha, Contador, corDaLista, Cores, EscolherNoCampo, Ic, Icones, uns } from './pecas';
 import { larguraDe, larguraValida, lerValor } from './valores';
 
@@ -46,6 +47,10 @@ export function Popups({ pop }: { pop: Pop }) {
     );
   };
 
+  if (pop.qual === 'acoes') {
+    const i = uso.porId.get(pop.item);
+    return i && caixa(uso.nome(i), <AcoesDoItem i={i} fechar={fechar} />);
+  }
   if (pop.qual === 'filtrar') {
     const campos = uso.todas.filter((c) => c !== uso.oNome && servePraFiltrar(c) && !c.escondido && (c.tipo !== 'texto' || (marcasDoCampo(uso, c).length > 1 && marcasDoCampo(uso, c).length < 13)));
     return caixa('Filtrar', (
@@ -139,7 +144,7 @@ export function Pinta({ c, aoMudar }: { c: Campo; aoMudar: (v: string[]) => void
 function Organizar() {
   const uso = useUso();
   const { ver, setVer, lista, configura } = uso;
-  const modo: Modo = ver.modo ?? 'tabela';
+  const modo: Modo = ver.modo ?? 'lista';
   const { abrirJan, abrirPop } = useMesa();
   const possiveis = niveisTodos(lista, uso.dados.listasRef).filter(({ nivel }) => nivel.campoId !== uso.oNome?.id || nivel.campoRefId);
   const ligados = uso.vista.agrupamento.map(chaveNivel);
@@ -152,7 +157,7 @@ function Organizar() {
     <div className="blocos">
       {modo === 'quadro' && <section><h3>Cada coluna do quadro é</h3>{raia ? <div className="escolher">{servemDeRaia(lista).filter((c) => c !== uso.oNome).map((c) => marcar(c.id, c.nome, c === raia, () => setVer({ ...ver, raia: c.id })))}</div> : criar('Falta uma coluna de opções, como Situação.')}</section>}
       {modo === 'calendario' && <section><h3>O dia de cada item é</h3>{dia ? <div className="escolher">{datas.map((c) => marcar(c.id, c.nome, c === dia, () => setVer({ ...ver, dia: c.id })))}</div> : criar('Falta uma coluna de data, como Prazo.')}</section>}
-      {(modo === 'tabela' || modo === 'galeria') && (
+      {(modo === 'lista' || modo === 'tabela' || modo === 'galeria') && (
         <section>
           <h3>Juntar os itens por</h3>
           {possiveis.length > 0 ? (
@@ -268,7 +273,7 @@ function MenuDaLista({ pop }: { pop: Pop }) {
       <button type="button" onClick={e(() => abrirJan({ qual: 'colunas', lista: lista.id }))}><Ic n="colunas" />Colunas</button>
       <div className="par"><button type="button" onClick={() => abrirPop({ ...pop, qual: 'filtrar', lista: lista.id } as Pop)}><Ic n="funil" />Filtrar</button><button type="button" onClick={() => abrirPop({ ...pop, qual: 'organizar', lista: lista.id } as Pop)}><Ic n="grupos" />Organizar</button></div>
       </>}
-      {uso.baixa && naTela && uso.vistos.length > 1 && <button type="button" onClick={e(() => { uso.setSelecao(new Set()); if ((uso.ver.modo ?? 'tabela') === 'calendario') uso.setVer({ ...uso.ver, modo: 'tabela' }); })}><Ic n="marcacao" />Selecionar vários itens</button>}
+      {uso.baixa && naTela && uso.vistos.length > 1 && <button type="button" onClick={e(() => { uso.setSelecao(new Set()); if (uso.ver.modo === 'calendario') uso.setVer({ ...uso.ver, modo: 'lista' }); })}><Ic n="marcacao" />Selecionar vários itens</button>}
       {configura && <button type="button" onClick={e(() => abrirJan({ qual: 'gente', lista: lista.id }))}><Ic n="gente" />Compartilhar</button>}
       {(uso.edita || uso.itens.length > 0) && <button type="button" onClick={e(() => abrirJan({ qual: 'planilha', lista: lista.id }))}><Ic n="tabela" />Planilha: trazer ou baixar</button>}
       {uso.edita && <button type="button" onClick={e(() => irPara(`/lista/${lista.id}/formulario`))}><Ic n="lapis" />Abrir como formulário</button>}

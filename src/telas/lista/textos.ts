@@ -1,3 +1,4 @@
+import { ehEtapa, IMPORTANTE, lerEtapa, NOTA } from '../../dominio/dia';
 import { tituloItem } from '../../dominio/item';
 import { estaVazio } from '../../dominio/nome';
 import { mostrarDinheiro, mostrarNumero, mostrarQuantidade } from '../../dominio/quantidade';
@@ -64,9 +65,19 @@ export function contarHistorico(h: Historico, n: Nomes): string[] {
   }
 }
 
+function contarEtapa(antes: ReturnType<typeof lerEtapa>, depois: ReturnType<typeof lerEtapa>): string {
+  if (!depois) return `apagou a etapa “${antes?.texto ?? ''}”`;
+  if (!antes) return `criou a etapa “${depois.texto}”`;
+  if (antes.feita !== depois.feita) return `${depois.feita ? 'concluiu' : 'reabriu'} a etapa “${depois.texto}”`;
+  return `mudou a etapa “${antes.texto}” para “${depois.texto}”`;
+}
+
 function contarMudanca(id: string, { de, para }: { de: Valor; para: Valor }, n: Nomes): string {
   const { campos } = n.lista;
   if (id === LUGAR) return 'mudou o item de lugar';
+  if (id === IMPORTANTE) return para === true ? 'marcou como importante' : 'tirou de importante';
+  if (id === NOTA) return para === null ? 'apagou a anotação' : de === null ? 'escreveu uma anotação' : 'mudou a anotação';
+  if (ehEtapa(id)) return contarEtapa(lerEtapa(de), lerEtapa(para));
   if (id === 'pedida') return `mudou ${campos.find((c) => c.tipo === 'quantidade')?.nome ?? 'Quantidade'} de ${mostrarQuantidade(Number(de))} para ${mostrarQuantidade(Number(para))}`;
   const campo = id === 'unidade' ? { id, nome: 'Unidade', tipo: 'texto' as const }
     : id === 'dataPedido' ? { id, nome: 'Data do pedido', tipo: 'data' as const } : campos.find((c) => c.id === id);

@@ -8,13 +8,12 @@ import { useConectado } from '../../ui/useConectado';
 import { Baixa, Linhas } from './Cartoes';
 import { arrasto, comecarArrasto, CtxUso, pararArrasto, useMesa, useUso } from './contexto';
 import { JanelasDaLista } from './Janelas';
-import { CampoOpcao, Ic, Marca, corDaLista, useAbrePop } from './pecas';
+import { Ic, Marca, corDaLista, useAbrePop } from './pecas';
 import { pousarLista } from './pastas';
 import { Popups } from './Popups';
+import { Rapido } from './Rapido';
 import { recadoDosItens } from './recados';
 import { useUsoDaLista } from './useUso';
-import { PEDIDA, UNIDADE } from './valores';
-import { useEscrito } from '../../ui/useEscrito';
 
 export function Quadro({ pasta }: { pasta: string | null }) {
   const { pastas, abrirJan, atual, avisar } = useMesa();
@@ -97,59 +96,4 @@ function Abrir({ id, nome }: { id: string; nome: string }) {
   const { abrirJan } = useMesa();
   const { lista } = useUso();
   return <button type="button" className="nome" onClick={() => abrirJan({ qual: 'item', lista: lista.id, id })}>{nome}</button>;
-}
-
-/** Incluir sem sair do quadro. Ao escrever o nome, aparecem os campos desta lista. */
-function Rapido() {
-  const uso = useUso();
-  const { abrirJan, atual } = useMesa();
-  const { lista, oNome, colunas } = uso;
-  const [v, setV] = useEscrito<Record<string, string>>(`${atual.eu.uid} rapido ${lista.id}`, {});
-  const [erros, setErros] = useState<Record<string, string>>({});
-  const entrada = useRef<HTMLInputElement>(null);
-  if (oNome?.tipo !== 'texto') return <div className="rapido"><button type="button" className="nr" onClick={() => abrirJan({ qual: 'item', lista: lista.id, id: null })}><Ic n="mais" g={18} />Novo item</button></div>;
-  const viva = !!v[oNome.id]?.trim();
-  const textos = viva ? { ...uso.jaVeio(), ...v } : {};
-  const por = (id: string, t: string) => { setV((x) => ({ ...x, [id]: t })); setErros(({ [id]: _, ...resto }) => resto); };
-  function incluir() {
-    if (!viva) return;
-    const faltam = uso.incluirEscrito(v);
-    if (faltam) {
-      if (Object.keys(faltam).some((id) => id !== PEDIDA && id !== oNome!.id && !colunas.some((c) => c.id === id))) { abrirJan({ qual: 'item', lista: lista.id, id: null, comeca: v }); return setV({}); }
-      return setErros(faltam);
-    }
-    // O grupo fica para o próximo: quase sempre se repete.
-    setV(Object.fromEntries(Object.entries(v).filter(([id]) => lista.agrupamento[0]?.campoId === id)));
-    setErros({});
-    entrada.current?.focus();
-  }
-  const tecla = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } if (e.key === 'Escape') { setV({}); setErros({}); } };
-  return (
-    <div className={`rapido ${viva ? 'viva' : ''}`}>
-      <label className="nr"><Ic n="mais" g={18} /><input ref={entrada} aria-label={`Novo item em ${lista.nome}`} placeholder="Novo item" value={v[oNome.id] ?? ''} onChange={(e) => por(oNome.id, e.target.value)} onPaste={(e) => { if (uso.colarVarios(e, {})) setV({}); }} onKeyDown={tecla} /></label>
-      {viva && (
-        <>
-          <div className="campos">
-            {colunas.map((c) => {
-              const k = `r-${lista.id}-${c.id}`;
-              const erro = erros[c.tipo === 'quantidade' ? PEDIDA : c.id];
-              if (c.tipo === 'marcacao') return <label key={c.id} className="caixa"><input type="checkbox" checked={textos[c.id] === 'sim'} onChange={(e) => por(c.id, e.target.checked ? 'sim' : '')} />{c.nome}</label>;
-              return (
-                <div key={c.id} className={c.tipo === 'quantidade' ? 'inteiro' : ''}>
-                  <label htmlFor={k}>{c.nome}</label>
-                  {c.tipo === 'quantidade' ? (
-                    <span className="qr"><input id={k} inputMode="decimal" value={textos[PEDIDA]} aria-invalid={!!erro} onFocus={(e) => e.target.select()} onChange={(e) => por(PEDIDA, e.target.value)} onKeyDown={tecla} />
-                      {lista.unidades.length > 0 && <select aria-label="Unidade" value={textos[UNIDADE]} onChange={(e) => por(UNIDADE, e.target.value)}>{lista.unidades.map((u) => <option key={u}>{u}</option>)}</select>}</span>
-                  ) : c.tipo === 'escolha' || c.tipo === 'pessoa' || c.tipo === 'referencia' ? <CampoOpcao c={c} id={k} valor={textos[c.id] ?? ''} preenchido={textos} aoEscolher={(t) => por(c.id, t)} />
-                    : <input id={k} type={c.tipo === 'data' ? 'date' : 'text'} inputMode={c.tipo === 'numero' ? 'decimal' : undefined} value={textos[c.id] ?? ''} aria-invalid={!!erro} onChange={(e) => por(c.id, e.target.value)} onKeyDown={tecla} />}
-                  {erro && <p className="erro" role="alert">{erro}</p>}
-                </div>
-              );
-            })}
-          </div>
-          <div className="lado"><button type="button" className="b cheio mini" onClick={incluir}>Incluir</button><button type="button" className="b mini claro" onClick={() => { setV({}); setErros({}); }}>Cancelar</button></div>
-        </>
-      )}
-    </div>
-  );
 }

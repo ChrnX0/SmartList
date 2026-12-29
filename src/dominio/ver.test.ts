@@ -55,7 +55,7 @@ test('como a lista abre vem dela; o que não vale mais é ignorado', () => {
 });
 
 test('o mesmo jeito de ver é o mesmo em qualquer ordem, e o que está desligado não conta', () => {
-  expect(mesmoVer({ ...TUDO, so: { a: ['1', '2'], b: [] } }, { ...TUDO, so: { a: ['2', '1'] }, modo: 'tabela', raia: 'x' })).toBe(true);
+  expect(mesmoVer({ ...TUDO, so: { a: ['1', '2'], b: [] } }, { ...TUDO, so: { a: ['2', '1'] }, modo: 'lista', raia: 'x' })).toBe(true);
   expect(mesmoVer({ ...TUDO, modo: 'quadro' }, TUDO)).toBe(false);
 });
 

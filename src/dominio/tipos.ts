@@ -80,8 +80,8 @@ export interface Espaco {
   arquivado: boolean;
 }
 
-/** A mesma lista, vista de quatro jeitos. */
-export type Modo = 'tabela' | 'quadro' | 'galeria' | 'calendario';
+/** A mesma lista, vista de cinco jeitos. */
+export type Modo = 'lista' | 'tabela' | 'quadro' | 'galeria' | 'calendario';
 export interface Ordem { campoId: string; desc: boolean }
 
 /** A cara da lista e como ela abre para todos. Tudo é opcional: lista antiga não tem nada disto. */

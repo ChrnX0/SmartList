@@ -132,6 +132,15 @@ service cloud.firestore {
           allow create, update: if meuAparelho()
             && temExatamente(depois(), ['atualizadoEm']) && depois().atualizadoEm is timestamp;
         }
+
+        // O que a pessoa pôs no Meu Dia: nem o organizador vê.
+        match /meu/{qual} {
+          function meuDia() { return ehMembro() && uid == request.auth.uid; }
+
+          allow read, delete: if meuDia();
+          allow create, update: if meuDia() && qual == 'dia'
+            && temExatamente(depois(), ['itens']) && depois().itens is map && depois().itens.size() <= 500;
+        }
       }
 
       match /convites/{email} {
@@ -421,7 +430,7 @@ service cloud.firestore {
               && depois().dono is string && depois().equipe is bool
               && ver is map && ver.keys().hasAll(['so', 'ordem', 'esconde', 'grupos'])
               && ver.keys().hasOnly(['so', 'ordem', 'esconde', 'grupos', 'modo', 'raia', 'dia'])
-              && ver.get('modo', 'tabela') in ['tabela', 'quadro', 'galeria', 'calendario']
+              && ver.get('modo', 'lista') in ['lista', 'tabela', 'quadro', 'galeria', 'calendario']
               && ver.get('raia', '') is string && ver.get('dia', '') is string
               && ver.so is map && ver.so.size() <= 100
               && (ver.ordem == null || ver.ordem is map)

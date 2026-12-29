@@ -7,6 +7,7 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { arrumarCampos, arrumarLista, conferirEstrutura, conferirTamanho, igual, juntarEstrutura, referenciasDe, type Estrutura } from '../dominio/estrutura';
 import { nomeOuEmail } from '../dominio/convite';
+import { extrasDe } from '../dominio/dia';
 import { tituloItem } from '../dominio/item';
 import { MODELOS } from '../dominio/modelos';
 import { exigirNome, NOME_MAXIMO } from '../dominio/nome';
@@ -234,7 +235,7 @@ export function duplicarLista(lista: Lista, nome: string, itens: Item[] | null, 
   const { campos, agrupamento, temQuantidade, unidades } = structuredClone(arrumarLista(lista));
   // A cópia fica ao lado da original, com a mesma cara. Os itens vão numerados: sem isso, todos teriam a mesma hora.
   const { lugar: _, ...jeito } = lista.jeito ?? {};
-  const pelaOrdem = itens && [...itens].sort(comparador(TUDO, lista)).map((i, n) => ({ ...i, valores: { ...i.valores, [LUGAR]: n } }));
+  const pelaOrdem = itens && [...itens].sort(comparador(TUDO, lista)).map((i, n) => ({ ...i, valores: { ...i.valores, ...extrasDe(i, true), [LUGAR]: n } }));
   return gravarNova({
     campos, agrupamento, temQuantidade, unidades, jeito, nome, espacoId: lista.espacoId, referencias: referenciasDe(campos), duplicadaDe: lista.id,
     papeis: { [uid]: 'editor' },

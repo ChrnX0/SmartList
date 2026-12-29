@@ -71,4 +71,8 @@ test('dinheiro aparece como dinheiro, e o lugar do item tem frase própria', () 
   expect(mostrarValor(preco, 1490, nomes())).toBe('R$ 1.490,00');
   expect(mostrarValor({ ...preco, formato: undefined }, 1490, nomes())).toBe('1490');
   expect(mudanca('#lugar', null, 3)).toEqual(['Ana mudou o item de lugar']);
+  expect(mudanca('#importante', null, true)).toEqual(['Ana marcou como importante']);
+  expect(mudanca('#nota', 'a', null)).toEqual(['Ana apagou a anotação']);
+  expect([['0|a', '1|a'], [null, '0|a'], ['0|a', null], ['0|a', '0|b']].map(([de, para]) => mudanca('#etapax', de!, para!)[0]))
+    .toEqual(['Ana concluiu a etapa “a”', 'Ana criou a etapa “a”', 'Ana apagou a etapa “a”', 'Ana mudou a etapa “a” para “b”']);
 });

@@ -8,12 +8,12 @@ export interface Ver {
   ordem: Ordem | null; // nulo: a ordem da lista, que muda ao arrastar
   esconde: string[]; // campos que não aparecem para esta pessoa
   grupos: string[] | null; // `chaveNivel`, de fora para dentro; nulo: os da lista
-  modo?: Modo; // sem nada: tabela
+  modo?: Modo; // sem nada: lista
   raia?: string; // o campo que separa o quadro
   dia?: string; // o campo de data do calendário
 }
 export const TUDO: Ver = { so: {}, ordem: null, esconde: [], grupos: null };
-export const MODOS: Modo[] = ['tabela', 'quadro', 'galeria', 'calendario'];
+export const MODOS: Modo[] = ['lista', 'tabela', 'quadro', 'galeria', 'calendario'];
 
 /** O que veio do aparelho ou do banco. Estragado ou de outro formato: mostra tudo. */
 export function verDe(x: unknown): Ver {
@@ -133,7 +133,7 @@ export function comparador(ver: Ver, lista: Pick<Lista, 'campos'>, nome: (i: Ite
 export function mesmoVer(a: Ver, b: Ver): boolean {
   const chave = (v: Ver) => JSON.stringify([
     Object.entries(v.so).filter(([, o]) => o.length > 0).map(([id, o]) => [id, [...o].sort()]).sort(), v.ordem && [v.ordem.campoId, v.ordem.desc], [...v.esconde].sort(), v.grupos,
-    v.modo ?? 'tabela', v.modo === 'quadro' ? v.raia ?? '' : '', v.modo === 'calendario' ? v.dia ?? '' : '',
+    v.modo ?? 'lista', v.modo === 'quadro' ? v.raia ?? '' : '', v.modo === 'calendario' ? v.dia ?? '' : '',
   ]);
   return chave(a) === chave(b);
 }

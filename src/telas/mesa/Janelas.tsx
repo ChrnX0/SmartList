@@ -20,12 +20,18 @@ import { Foto } from '../../ui/Foto';
 import { useConectado } from '../../ui/useConectado';
 import { contarHistorico, emTexto, mostrarHora } from '../lista/textos';
 import { nomeDe, porNome } from '../pessoas/Papeis';
-import { useMesa, useUso, type Jan, type Leva, type RascunhoDeColuna } from './contexto';
+import { useMesa, useUso, type Jan, type Leva, type Pronta, type RascunhoDeColuna } from './contexto';
 import { Contador, Cores, EscolherNoCampo, Folha, Ic, Valor } from './pecas';
 import { Planilha } from './Planilha';
 import { BaixaEmParte, esconder, Pinta, PINTAM } from './Popups';
 import { chave, DATA, ehDinheiro, EU, HOJE, lerValor, nomeDoTipo, novoId, palpite, PEDIDA, TIPOS, UNIDADE, UNIDADES } from './valores';
 import { esquecerEscritos, useEscrito } from '../../ui/useEscrito';
+import { campoPrazo } from '../../dominio/dia';
+import { Baixa } from './Cartoes';
+import { Atalhos, BotaoDoDia, Estrela, Etapas, Nota, useDestinos, useMudarDeLista } from './Detalhe';
+import { useUsos } from './Fontes';
+import { comecaDe, maisDe, recebem } from './Prontas';
+import { useDestino } from './Rapido';
 
 export function JanelasDaLista({ jan }: { jan: Extract<Jan, { lista: string }> }) {
   if (jan.qual === 'item') return <JanItem key={jan.id ?? 'novo'} jan={jan} />;
@@ -46,7 +52,7 @@ function JanItem({ jan }: { jan: Extract<Jan, { qual: 'item' }> }) {
   const achado = jan.id ? uso.porId.get(jan.id) : undefined;
   if (achado) ultimo.current = achado;
   const fechar = () => abrirJan(null);
-  if (!jan.id) return <NovoItem comeca={jan.comeca ?? {}} aoFechar={fechar} />;
+  if (!jan.id) return <NovoItem comeca={jan.comeca ?? {}} vem={jan.vem} aoFechar={fechar} />;
   const i = achado ?? ultimo.current;
   if (!i || i.excluidoEm) return <Folha titulo="Item" prender aoFechar={fechar}><p role="status">{uso.dados.situacao === 'carregando' ? 'Carregando o item…' : 'Este item não está mais na lista. Alguém pode ter excluído.'}</p></Folha>;
   return <ItemAberto i={i} aoFechar={fechar} />;
@@ -55,8 +61,9 @@ function JanItem({ jan }: { jan: Extract<Jan, { qual: 'item' }> }) {
 /** Tudo o que se muda aqui é gravado na hora, como na tabela: não há o que esquecer de salvar. */
 function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
   const uso = useUso();
-  const { abrirJan, listas, atual } = useMesa();
+  const { abrirJan } = useMesa();
   const { lista, edita, oNome } = uso;
+  const prazo = campoPrazo(lista);
   const comBaixa = uso.baixa && uso.comBaixa;
   const feito = situacao(i).concluido;
   const preenchido = Object.fromEntries(Object.entries(i.valores).map(([k, v]) => [k, emTexto(v)]));
@@ -68,18 +75,10 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
       return null;
     } catch (erro) { return (erro as Error).message; }
   };
-  const destinos = listas.filter((l) => l.id !== lista.id && (atual.eu.organizador || l.papeis[atual.eu.uid] === 'editor' || l.papeisEspaco[atual.eu.uid] === 'editor'));
-  function mudarDeLista(id: string) {
-    const para = listas.find((l) => l.id === id);
-    if (!para) return;
-    const leva = uso.casar(i, para);
-    if (typeof leva === 'string') return uso.avisar(leva);
-    if (leva.sobra.length > 0) return abrirJan({ qual: 'levar', lista: lista.id, leva });
-    aoFechar();
-    uso.levar(leva, false);
-  }
+  const destinos = useDestinos();
+  const mudarDeLista = useMudarDeLista(i, aoFechar);
   return (
-    <Folha titulo={uso.nome(i)} prender aoFechar={aoFechar} pe={
+    <Folha titulo={uso.nome(i)} prender aoFechar={aoFechar} antes={<Baixa i={i} uso={uso} feito={feito} />} depois={<Estrela i={i} uso={uso} g={22} />} pe={
       <>
         {comBaixa && !lista.temQuantidade && !feito && <button type="button" className="b cheio" onClick={() => { uso.baixar(i, 'tudo'); aoFechar(); }}><Ic n="check" />Dar baixa</button>}
         {feito && edita && <button type="button" className="b" onClick={() => uso.voltar(i)}><Ic n="voltaUma" />Voltar para a lista</button>}
@@ -88,6 +87,8 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
       </>
     }>
       {lista.temQuantidade && comBaixa && <BaixaEmParte i={i} />}
+      <Etapas i={i} />
+      {!feito && <BotaoDoDia i={i} />}
       {!edita ? (
         <dl className="so-ler">{uso.todas.map((c) => <div key={c.id}><dt>{c.nome}</dt><dd>{c.tipo === 'quantidade' ? `${mostrarQuantidade(i.pedida)} ${i.unidade}` : c === oNome ? uso.nome(i) : uso.texto(i, c) ? <Valor c={c} i={i} uso={uso} /> : 'Vazio'}</dd></div>)}</dl>
       ) : (
@@ -101,16 +102,19 @@ function ItemAberto({ i, aoFechar }: { i: Item; aoFechar: () => void }) {
                   {c.tipo === 'quantidade' ? <Pedido i={i} c={c} />
                     : c.tipo === 'escolha' || c.tipo === 'pessoa' || c.tipo === 'referencia' ? <EscolherNoCampo c={c} valor={emTexto(i.valores[c.id])} preenchido={preenchido} aoEscolher={(t) => { const erro = gravar(c, t); if (erro) uso.avisar(erro); }} />
                     : <Entrada id={`f-${c.id}`} c={c} valor={emTexto(i.valores[c.id])} aoGravar={(t) => gravar(c, t)} />}
+                  {c.id === prazo?.id && uso.comBaixa && <Atalhos i={i} c={c} uso={uso} />}
                 </>
               )}
               {c.ajuda && <p className="ajuda dica">{c.ajuda}</p>}
             </div>
           ))}
+          <Nota i={i} />
           <div className="campo"><label htmlFor="f-data">Data do pedido</label><input id="f-data" type="date" max="9999-12-31" value={i.dataPedido} onChange={(e) => { if (e.target.value) uso.mudarItem(i, { dataPedido: e.target.value }); }} /></div>
-          {destinos.length > 0 && <div className="campo"><label htmlFor="mv">Está na lista</label><select id="mv" value={lista.id} onChange={(e) => mudarDeLista(e.target.value)}><option value={lista.id}>{lista.nome}</option>{destinos.map((l) => <option key={l.id} value={l.id}>Mover para {l.nome}</option>)}</select></div>}
+          {destinos.length > 0 && <div className="campo"><label htmlFor="mv">Está na lista</label><select id="mv" value={lista.id} onChange={(e) => mudarDeLista(destinos.find((l) => l.id === e.target.value))}><option value={lista.id}>{lista.nome}</option>{destinos.map((l) => <option key={l.id} value={l.id}>Mover para {l.nome}</option>)}</select></div>}
           {uso.configura && <button type="button" className="link" onClick={() => abrirJan({ qual: 'coluna', lista: lista.id, id: null, volta: { qual: 'item', lista: lista.id, id: i.id } })}><Ic n="mais" g={18} />Falta algum dado? Criar coluna</button>}
         </>
       )}
+      {!edita && <Nota i={i} />}
       <Historia i={i} />
     </Folha>
   );
@@ -186,9 +190,12 @@ function Historia({ i }: { i: Item }) {
 }
 
 /** A janela fica aberta para incluir vários. O grupo, a unidade e a data ficam para o próximo, porque quase sempre se repetem. */
-export function NovoItem({ comeca, aoFechar, pagina = false }: { comeca: Record<string, string>; aoFechar: () => void; pagina?: boolean }) {
+/** `vem`: a visão de onde se abriu, que pode ter mandado estrela ou Meu Dia junto e deixa escolher a lista. */
+export function NovoItem({ comeca, aoFechar, vem, pagina = false }: { comeca: Record<string, string>; aoFechar: () => void; vem?: Pronta; pagina?: boolean }) {
   const uso = useUso();
-  const { abrirJan, atual } = useMesa();
+  const { abrirJan, atual, dia } = useMesa();
+  const usos = useUsos();
+  const [, setDestino] = useDestino(usos);
   const { lista, oNome } = uso;
   const meus = `${atual.eu.uid} item ${lista.id} ${pagina ? 'formulário' : ''}`;
   const filtro = () => Object.fromEntries(Object.entries(uso.ver.so).flatMap(([id, marcas]) => {
@@ -216,11 +223,11 @@ export function NovoItem({ comeca, aoFechar, pagina = false }: { comeca: Record<
   const suja = !!oNome && !estaVazio(v[oNome.id] ?? '') && v[oNome.id] !== comeca[oNome.id];
   function fechar() {
     if (!suja) esquecerEscritos(meus);
-    else uso.avisar(`O item que você escrevia em ${lista.nome} está guardado, mas não foi incluído.`, { rotulo: 'Continuar', fazer: () => abrirJan({ qual: 'item', lista: lista.id, id: null, comeca }) });
+    else uso.avisar(`O item que você escrevia em ${lista.nome} está guardado, mas não foi incluído.`, { rotulo: 'Continuar', fazer: () => abrirJan({ qual: 'item', lista: lista.id, id: null, comeca, vem }) });
     aoFechar();
   }
   function incluir() {
-    const faltam = uso.incluirEscrito(v);
+    const faltam = uso.incluirEscrito(v, vem && maisDe(vem, uso, dia));
     if (faltam) return setErros(faltam);
     const nome = uso.nome({ valores: { [oNome!.id]: textos[oNome!.id]! } });
     setEntraram([nome, ...entraram]);
@@ -229,10 +236,20 @@ export function NovoItem({ comeca, aoFechar, pagina = false }: { comeca: Record<
     setV(Object.fromEntries(Object.entries(v).filter(([id]) => [UNIDADE, DATA, ...niveis].includes(id))));
     focar();
   }
+  /** Outra lista, com o nome que já estava escrito. */
+  function trocarDeLista(id: string) {
+    const para = usos.find((u) => u.lista.id === id);
+    if (!para || !vem) return;
+    const nome = oNome?.tipo === 'texto' && para.oNome?.tipo === 'texto' && v[oNome.id];
+    esquecerEscritos(meus);
+    setDestino(para);
+    abrirJan({ qual: 'item', lista: id, id: null, vem, comeca: { ...comecaDe(vem, para, atual.eu.uid), ...(nome && { [para.oNome!.id]: nome }) } });
+  }
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); incluir(); } };
   const miolo = (
       <div ref={caixa}>
         <p className="postos" role="status" hidden={entraram.length === 0}>{entraram.length > 0 && <><Ic n="check" g={18} />{entraram.length === 1 ? `${entraram[0]} entrou na lista` : `${entraram.length} entraram. Último: ${entraram[0]}`}</>}</p>
+        {vem && <div className="campo"><label htmlFor="f-lista">Lista</label><select id="f-lista" value={lista.id} onChange={(e) => trocarDeLista(e.target.value)}>{recebem(vem, usos).map((u) => <option key={u.lista.id} value={u.lista.id}>{u.lista.nome}</option>)}</select></div>}
         {uso.todas.map((c) => {
           const erro = erros[c.tipo === 'quantidade' ? PEDIDA : c.id];
           return (
@@ -254,7 +271,7 @@ export function NovoItem({ comeca, aoFechar, pagina = false }: { comeca: Record<
         })}
         {verData || textos[DATA] !== uso.hoje ? <div className="campo"><label htmlFor="f-data">Data do pedido</label><input id="f-data" type="date" max="9999-12-31" value={textos[DATA]} onChange={(e) => por(DATA, e.target.value)} /></div>
           : <button type="button" className="link cinza" onClick={() => setVerData(true)}><Ic n="data" g={18} />Pedido de hoje. Mudar a data</button>}
-        {uso.configura && !pagina && <button type="button" className="link" onClick={() => abrirJan({ qual: 'coluna', lista: lista.id, id: null, volta: { qual: 'item', lista: lista.id, id: null, comeca: v } })}><Ic n="mais" g={18} />Falta algum dado? Criar coluna</button>}
+        {uso.configura && !pagina && <button type="button" className="link" onClick={() => abrirJan({ qual: 'coluna', lista: lista.id, id: null, volta: { qual: 'item', lista: lista.id, id: null, comeca: v, vem } })}><Ic n="mais" g={18} />Falta algum dado? Criar coluna</button>}
       </div>
   );
   if (pagina) return <>{miolo}<button type="button" className="b cheio grande" onClick={incluir}>Incluir</button></>;
